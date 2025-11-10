@@ -63,12 +63,9 @@ export default function RefereeDashboardPage() {
     return true;
   });
 
-  function handleRecord(matchId: string) {
-    // keep your navigation style
-    window.location.href = `/referee/match/${matchId}`;
-    // or: window.location.href = `/dashboard/referee/${matchId}`;
-  }
-
+    function handleRecord(matchId: string) {
+        window.location.href = `/dashboard/referee/match?matchId=${matchId}`;
+    }
   return (
     <div className="min-h-screen bg-slate-50 p-6">
       <div className="mx-auto max-w-6xl space-y-6">
