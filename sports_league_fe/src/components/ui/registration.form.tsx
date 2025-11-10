@@ -252,14 +252,6 @@ export function RegistrationForm() {
                   />
                 </div>
               </div>
-              <div className="grid gap-6 md:grid-cols-2">
-                <SearchableSelect
-                  label="League"
-                  name="league_name"
-                  options={LEAGUES}
-                  placeholder="Search league..."
-                />
-              </div>
             </div>
           )}
 
