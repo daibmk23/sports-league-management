@@ -132,6 +132,15 @@ export default function LoginPage() {
             <Button type="submit" className="w-full">
               Sign In
             </Button>
+            <p className="text-center text-sm text-gray-600 mt-3">
+              Don’t have an account?{" "}
+              <a
+                href="/register"
+                className="text-blue-600 hover:underline font-medium"
+              >
+                Register here
+              </a>
+            </p>
           </form>
         </CardContent>
         <CardFooter>
