@@ -358,6 +358,119 @@ export const MOCK_TOP_ASSISTS: TopAssister[] = [
   { rank: 5, name: "R. Kent", team: "Bilkent United", assists: 2 },
 ];
 
+// --- PLAYER SEASON STATS (mock) ---
+export type PlayerStats = {
+  playerId: string; // matches Player.id when available
+  name: string;
+  team: string;
+  appearances: number;
+  goals: number;
+  assists: number;
+  yellowCards: number;
+  redCards: number;
+  minutes: number;
+  // optional runtime flags maintained by the referee tools
+  status?: "active" | "injured" | "suspended";
+};
+
+// NOTE: This is temporary mock data for UI development. Replace with backend API / DB queries.
+export const MOCK_PLAYER_STATS: PlayerStats[] = [
+  { playerId: "p4", name: "Emiralp İlgen", team: "CS Wizards", appearances: 12, goals: 5, assists: 2, yellowCards: 1, redCards: 0, minutes: 1030, status: "active" },
+  { playerId: "p2", name: "Barış Pamuksuz", team: "CS Wizards", appearances: 14, goals: 1, assists: 3, yellowCards: 2, redCards: 0, minutes: 1200, status: "active" },
+  { playerId: "p3", name: "Daib Malik", team: "CS Wizards", appearances: 10, goals: 2, assists: 3, yellowCards: 4, redCards: 1, minutes: 830, status: "suspended" },
+  { playerId: "p8", name: "Y. Kemal", team: "DB Strikers", appearances: 13, goals: 4, assists: 5, yellowCards: 2, redCards: 0, minutes: 1100, status: "active" },
+  { playerId: "p13", name: "S. Ali", team: "DB Strikers", appearances: 14, goals: 3, assists: 2, yellowCards: 3, redCards: 0, minutes: 1230, status: "active" },
+  { playerId: "p5", name: "Perhat Amanlyyev", team: "CS Wizards", appearances: 11, goals: 2, assists: 4, yellowCards: 1, redCards: 0, minutes: 930, status: "active" },
+  { playerId: "p22", name: "M. Torun", team: "Join FC", appearances: 9, goals: 2, assists: 1, yellowCards: 0, redCards: 0, minutes: 650, status: "active" },
+  { playerId: "p20", name: "B. Güneş", team: "Index United", appearances: 8, goals: 1, assists: 0, yellowCards: 1, redCards: 0, minutes: 540, status: "active" },
+  { playerId: "p36", name: "E. Karadaş", team: "Ankara FC", appearances: 10, goals: 1, assists: 0, yellowCards: 2, redCards: 0, minutes: 800, status: "active" },
+  { playerId: "p39", name: "P. Bil", team: "Bilkent United", appearances: 12, goals: 1, assists: 0, yellowCards: 1, redCards: 0, minutes: 1050, status: "suspended" },
+  { playerId: "p18", name: "Y. Arslan", team: "SQL Slammers", appearances: 7, goals: 0, assists: 1, yellowCards: 0, redCards: 0, minutes: 400, status: "injured" },
+  { playerId: "p25", name: "G. Koç", team: "Logic Lions", appearances: 6, goals: 0, assists: 0, yellowCards: 1, redCards: 0, minutes: 320, status: "injured" },
+];
+
+// --- INJURIES & SUSPENSIONS (mutable runtime records) ---
+export type InjuryRecord = {
+  id: string;
+  playerId: string;
+  name: string;
+  team: string;
+  severity: "low" | "moderate" | "severe";
+  date: string; // ISO date
+  matchId?: string;
+  notes?: string;
+};
+
+export const MOCK_INJURIES: InjuryRecord[] = [
+  {
+    id: "inj-1",
+    playerId: "p18",
+    name: "Y. Arslan",
+    team: "SQL Slammers",
+    severity: "moderate",
+    date: getTodayDate(),
+    matchId: "m3",
+    notes: "Hamstring strain - under observation",
+  },
+  {
+    id: "inj-2",
+    playerId: "p25",
+    name: "G. Koç",
+    team: "Logic Lions",
+    severity: "low",
+    date: getDateOffset(-2),
+    matchId: "m10",
+    notes: "Rolled ankle, expected return in days",
+  },
+];
+
+export type SuspensionRecord = {
+  id: string;
+  playerId: string;
+  name: string;
+  team: string;
+  reason: "injury" | "card";
+  startDate: string; // ISO date
+  endDate?: string | null; // null if open-ended
+  notes?: string;
+};
+
+export const MOCK_SUSPENSIONS: SuspensionRecord[] = [
+  {
+    id: "sus-1",
+    playerId: "p3",
+    name: "Daib Malik",
+    team: "CS Wizards",
+    reason: "card",
+    startDate: getYesterdayDate(),
+    endDate: getDateOffset(6),
+    notes: "Red card - 2 match suspension",
+  },
+  {
+    id: "sus-2",
+    playerId: "p39",
+    name: "P. Bil",
+    team: "Bilkent United",
+    reason: "injury",
+    startDate: getTodayDate(),
+    endDate: null,
+    notes: "Injury-related suspension until medically cleared",
+  },
+];
+
+// helper functions to mutate the runtime lists (used by referee UI)
+export function addInjury(rec: InjuryRecord) {
+  MOCK_INJURIES.push(rec);
+  const ps = MOCK_PLAYER_STATS.find((p) => p.playerId === rec.playerId);
+  if (ps) ps.status = "injured";
+}
+
+export function addSuspension(rec: SuspensionRecord) {
+  MOCK_SUSPENSIONS.push(rec);
+  const ps = MOCK_PLAYER_STATS.find((p) => p.playerId === rec.playerId);
+  if (ps) ps.status = "suspended";
+}
+
 // --- USERS ---
 // more variety: multiple admins, several coaches on different teams, several referees, and players
 export const MOCK_USERS: User[] = [

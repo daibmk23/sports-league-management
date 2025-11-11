@@ -1,8 +1,6 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-// We'll use window.location for navigation to ensure compatibility
-// import { useRouter } from 'next/navigation'; // Removed for now
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,16 +12,42 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ShieldCheck, User, Lock } from 'lucide-react';
+import { ShieldCheck, User, Lock } from 'lucide-react'; // Added Football icon
 import Image from 'next/image';
 
 // This is the User type we'll use across the app
-// we can move this to a types.ts file later
-type User = {
+type UserType = {
   id: string;
   username: string;
   role: 'Player' | 'Coach' | 'Referee' | 'Administrator' | 'Medical Staff';
 };
+
+// Helper component for input with an icon
+const InputWithIcon = ({ id, label, placeholder, type = 'text', value, onChange, IconComponent }: {
+    id: string;
+    label: string;
+    placeholder: string;
+    type?: string;
+    value: string;
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+    IconComponent: React.ElementType;
+}) => (
+    <div className="space-y-2">
+        <Label htmlFor={id}>{label}</Label>
+        <div className="relative">
+            <IconComponent className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+            <Input
+                id={id}
+                type={type}
+                placeholder={placeholder}
+                className="pl-10"
+                value={value}
+                onChange={onChange}
+            />
+        </div>
+    </div>
+);
+
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -42,7 +66,6 @@ export default function LoginPage() {
       // ignore storage errors
     }
   }, []);
-  // const router = useRouter(); // Removed for compatibility
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +77,7 @@ export default function LoginPage() {
       return;
     }
 
-    let role: User['role'] = 'Player';
+    let role: UserType['role'] = 'Player';
     if (username.toLowerCase().includes('admin')) {
       role = 'Administrator';
     } else if (username.toLowerCase().includes('coach')) {
@@ -65,13 +88,12 @@ export default function LoginPage() {
       role = 'Medical Staff';
     }
 
-    const mockUser: User = {
+    const mockUser: UserType = {
       id: 'user-123',
       username: username,
       role: role,
     };
 
-    //only for now:
     // 1. Save the user to localStorage to simulate a "session"
     try {
       localStorage.setItem('sport_league_user', JSON.stringify(mockUser));
@@ -98,73 +120,74 @@ export default function LoginPage() {
           dashboardPath = 'dashboard/medical-staff';
           break;
         default:
-    }
+      }
     window.location.href = dashboardPath;
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-      <Card className="w-full max-w-sm">
+    <div className="flex min-h-screen items-center justify-center p-4 bg-linear-to-br from-blue-50 to-blue-50">
+      <Card className="w-full max-w-md shadow-2xl border-t-8 border-t-blue-600">
         <CardHeader>
-          <div className="flex justify-center mb-4">
-            <div className="h-30 w-30 rounded-full overflow-hidden">
-                <Image src="/logo.jpg" alt="League logo" width={100} height={100} className="object-cover" />
+          <div className="flex flex-col items-center justify-center p-4 bg-white/70 rounded-lg">
+            {/* Logo area - made slightly larger and centered */}
+            <div className="h-24 w-24 mb-3 relative">
+                {/* Placeholder for a football-related logo if the image path is not available */}
+                <Image src="/logo.jpg" alt="Logo" fill className="object-cover rounded-full" />
             </div>
+            <CardTitle className="text-3xl font-extrabold text-center text-gray-800 mb-1">
+              SLMS
+            </CardTitle>
+            <CardDescription className="text-center text-md text-gray-600">
+              Sports League Management System
+            </CardDescription>
           </div>
-          <CardTitle className="text-2xl text-center">
-            Sports League Management System
-          </CardTitle>
-          <CardDescription className="text-center">
-            Please sign in to access your dashboard
-          </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="username">Username</Label>
-              <Input
+          <CardDescription className="text-center mb-6 font-medium text-gray-700">
+              Please sign in to access your dashboard
+          </CardDescription>
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <InputWithIcon
                 id="username"
-                placeholder="e.g., admin_user"
-                // A standard implementation:
-                // <div className="relative">
-                //   <User className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
-                //   <Input id="username" placeholder="e.g., admin_user" className="pl-9" />
-                // </div> wrapped in a div basically
+                label="Username"
+                placeholder="e.g., coach_user"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
+                IconComponent={User}
+            />
+
+            <InputWithIcon
                 id="password"
+                label="Password"
                 type="password"
                 placeholder="••••••••"
-                // icon={<Lock className="h-4 w-4 text-gray-400" />}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
+                IconComponent={Lock}
+            />
+            
             {error && (
-              <p className="text-sm text-red-600">{error}</p>
+              <p className="text-sm text-red-600 font-medium">{error}</p>
             )}
-            <Button type="submit" className="w-full">
-              Sign In
+            
+            <Button type="submit" className="w-full mt-6 py-2 h-10 bg-blue-600 hover:bg-blue-700 transition-colors">
+              <ShieldCheck className="h-4 w-4 mr-2" /> Sign In Securely
             </Button>
-            <p className="text-center text-sm text-gray-600 mt-3">
+            
+            <p className="text-center text-sm text-gray-600 mt-4">
               Don’t have an account?{" "}
               <a
                 href="/register"
-                className="text-blue-600 hover:underline font-medium"
+                className="text-blue-600 hover:underline font-semibold"
               >
                 Register here
               </a>
             </p>
           </form>
         </CardContent>
-        <CardFooter>
-          <p className="text-xs text-center text-gray-400 w-full">
-            © 2025 CS353 - Group 10
+        <CardFooter className="bg-slate-50 border-t justify-center p-3">
+          <p className="text-xs text-center text-gray-500">
+            © 2025 CS353 - Group 10 | All rights reserved.
           </p>
         </CardFooter>
       </Card>

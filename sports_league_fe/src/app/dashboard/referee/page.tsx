@@ -29,6 +29,8 @@ import {
 export default function RefereeDashboardPage() {
   const [selectedLeague, setSelectedLeague] = useState<string>("all");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [selectedRound, setSelectedRound] = useState<string>("all");
+  const [selectedTeam, setSelectedTeam] = useState<string>("all");
 
   // 🔧 make leagues a clean string[]
   const leagues = useMemo(() => {
@@ -45,6 +47,23 @@ export default function RefereeDashboardPage() {
     return ["all", ...Array.from(set)];
   }, []);
 
+  const rounds = useMemo(() => {
+    const set = new Set<number>();
+    MOCK_MATCHES.forEach((m) => {
+      set.add(m.round);
+    });
+    return ["all", ...Array.from(set).sort((a, b) => (a as number) - (b as number))];
+  }, []);
+
+  const teams = useMemo(() => {
+    const set = new Set<string>();
+    MOCK_MATCHES.forEach((m) => {
+      set.add(m.teamHome.name);
+      set.add(m.teamAway.name);
+    });
+    return ["all", ...Array.from(set).sort()];
+  }, []);
+
   const today = new Date().toISOString().split("T")[0];
 
   const filteredMatches: Match[] = MOCK_MATCHES.filter((m) => {
@@ -59,6 +78,14 @@ export default function RefereeDashboardPage() {
       if (m.league !== selectedLeague) return false;
     }
 
+    // Filter by round
+    if (selectedRound !== "all" && m.round !== parseInt(selectedRound)) return false;
+
+    // Filter by team (either home or away)
+    if (selectedTeam !== "all") {
+      if (m.teamHome.name !== selectedTeam && m.teamAway.name !== selectedTeam) return false;
+    }
+
     return true;
   });
 
@@ -71,7 +98,7 @@ export default function RefereeDashboardPage() {
         <div>
           <h1 className="text-2xl font-semibold">Referee Panel</h1>
           <p className="text-muted-foreground">
-            Today&apos;s assigned matches. Filter by status or league.
+            Today&apos;s assigned matches. Filter by status, league, round, or team.
           </p>
         </div>
 
@@ -80,7 +107,7 @@ export default function RefereeDashboardPage() {
           <CardHeader>
             <CardTitle>Filters</CardTitle>
             <CardDescription>
-              Select league / status to narrow the list.
+              Select league, status, round, or team to narrow the list.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-4">
@@ -112,6 +139,40 @@ export default function RefereeDashboardPage() {
                   {statuses.map((st) => (
                     <SelectItem key={st} value={st}>
                       {st === "all" ? "All statuses" : st}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Round */}
+            <div className="space-y-2">
+              <span className="text-sm font-medium">Round</span>
+              <Select value={selectedRound} onValueChange={setSelectedRound}>
+                <SelectTrigger className="w-48">
+                  <SelectValue placeholder="Select round" />
+                </SelectTrigger>
+                <SelectContent>
+                  {rounds.map((rd) => (
+                    <SelectItem key={rd} value={rd.toString()}>
+                      {rd === "all" ? "All rounds" : `Round ${rd}`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Team */}
+            <div className="space-y-2">
+              <span className="text-sm font-medium">Team</span>
+              <Select value={selectedTeam} onValueChange={setSelectedTeam}>
+                <SelectTrigger className="w-48">
+                  <SelectValue placeholder="Select team" />
+                </SelectTrigger>
+                <SelectContent>
+                  {teams.map((tm) => (
+                    <SelectItem key={tm} value={tm}>
+                      {tm === "all" ? "All teams" : tm}
                     </SelectItem>
                   ))}
                 </SelectContent>

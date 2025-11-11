@@ -1,7 +1,7 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { MOCK_MATCHES, type Match, type Player } from "@/lib/mock-data";
+import { MOCK_MATCHES, type Match, type Player, addInjury, addSuspension } from "@/lib/mock-data";
 import {
   Card,
   CardHeader,
@@ -354,6 +354,50 @@ export default function RefereeMatchPage() {
     // add event, then recompute squads if needed
     const newEvents = [...events, newEvent];
     setEvents(newEvents);
+
+    // Persist injury / suspension records to the runtime mock store so the
+    // incidents dashboard can display them. These helpers also update
+    // MOCK_PLAYER_STATS.status where applicable.
+    if (newEvent.type === "injury") {
+      try {
+        const today = new Date().toISOString().split("T")[0];
+        const playerLabel = getPlayerLabel(newEvent.teamSide, newEvent.playerId);
+        addInjury({
+          id: `inj-${Date.now()}`,
+          playerId: newEvent.playerId,
+          name: playerLabel,
+          team: newEvent.teamSide === "home" ? match.teamHome.name : match.teamAway.name,
+          severity: "moderate",
+          date: today,
+          matchId: match.id,
+        });
+      } catch (err) {
+        // don't block UI on mock persistence failures
+        console.warn("failed to record injury", err);
+      }
+    }
+
+    if (newEvent.type === "card") {
+      // auto-create a suspension record for red cards / second-yellow
+      if (newEvent.cardType === "red" || newEvent.cardType === "second-yellow") {
+        try {
+          const today = new Date().toISOString().split("T")[0];
+          const playerLabel = getPlayerLabel(newEvent.teamSide, newEvent.playerId);
+          addSuspension({
+            id: `sus-${Date.now()}`,
+            playerId: newEvent.playerId,
+            name: playerLabel,
+            team: newEvent.teamSide === "home" ? match.teamHome.name : match.teamAway.name,
+            reason: "card",
+            startDate: today,
+            endDate: null,
+            notes: `Auto suspension due to ${newEvent.cardType}`,
+          });
+        } catch (err) {
+          console.warn("failed to record suspension", err);
+        }
+      }
+    }
 
     // if it was substitution, rebuild squads from all events
     if (newEvent.type === "substitution") {
