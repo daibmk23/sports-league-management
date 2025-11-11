@@ -22,7 +22,7 @@ import Image from 'next/image';
 type User = {
   id: string;
   username: string;
-  role: 'Player' | 'Coach' | 'Referee' | 'Administrator';
+  role: 'Player' | 'Coach' | 'Referee' | 'Administrator' | 'Medical Staff';
 };
 
 export default function LoginPage() {
@@ -61,6 +61,8 @@ export default function LoginPage() {
       role = 'Coach';
     } else if (username.toLowerCase().includes('ref')) {
       role = 'Referee';
+    } else if (username.toLocaleLowerCase().includes('med')){
+      role = 'Medical Staff';
     }
 
     const mockUser: User = {
@@ -78,9 +80,26 @@ export default function LoginPage() {
       return;
     }
 
-    // 2.Redirect to the main dashboard page
-    // router.push('/dashboard'); // Replaced for compatibility
-    window.location.href = '/dashboard';
+    let dashboardPath = '/dashboard';
+      switch (role) {
+        case 'Referee':
+          dashboardPath = 'dashboard/referee';
+          break;
+        case 'Coach':
+          dashboardPath = 'dashboard/coach';
+          break;
+        case 'Administrator':
+          dashboardPath = 'dashboard/admin';
+          break;
+        case 'Player':
+          dashboardPath = 'dashboard/player';
+          break;
+        case 'Medical Staff':
+          dashboardPath = 'dashboard/medical-staff';
+          break;
+        default:
+    }
+    window.location.href = dashboardPath;
   };
 
   return (

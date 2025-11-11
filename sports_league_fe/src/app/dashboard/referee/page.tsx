@@ -1,4 +1,3 @@
-// app/dashboard/referee/page.tsx
 "use client";
 
 import { MOCK_MATCHES, type Match } from "@/lib/mock-data";

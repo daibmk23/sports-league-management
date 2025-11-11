@@ -169,19 +169,19 @@ export default function DashboardLayout({
       text: "Dashboard",
       href: "/dashboard",
       icon: Home,
-      roles: ["Administrator", "Coach", "Referee", "Player"],
+      roles: ["Administrator", "Coach", "Referee", "Player", "Medical Staff"],
     },
     {
       text: "League Standings",
       href: "/dashboard/standings",
       icon: Trophy,
-      roles: ["Administrator", "Coach", "Referee", "Player"],
+      roles: ["Administrator", "Coach", "Referee", "Player", "Medical Staff"],
     },
     {
       text: "Top Players",
       href: "/dashboard/players",
       icon: BarChart2,
-      roles: ["Administrator", "Coach", "Referee", "Player"],
+      roles: ["Administrator", "Coach", "Referee", "Player", "Medical Staff"],
     },
     {
       text: "Log Match Result",
@@ -193,7 +193,7 @@ export default function DashboardLayout({
       text: "Manage Teams",
       href: "/dashboard/teams",
       icon: Users,
-      roles: ["Administrator", "Coach"],
+      roles: ["Administrator", "Coach", "Medical Staff"],
     },
     {
       text: "Manage Users",

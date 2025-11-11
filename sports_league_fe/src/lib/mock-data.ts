@@ -1,4 +1,3 @@
-// src/lib/mock-data.ts
 // This file contains mock data to simulate your backend.
 // When your API is ready, you'll replace this with real fetch calls.
 
@@ -58,7 +57,7 @@ export type TopAssister = {
 export type User = {
   id: string;
   name: string;
-  role: "Administrator" | "Coach" | "Referee" | "Player";
+  role: "Administrator" | "Coach" | "Referee" | "Player" | "Medical Staff";
   team?: string;
 };
 
@@ -384,4 +383,11 @@ export const MOCK_USERS: User[] = [
   { id: "u13", name: "player_oveli", role: "Player", team: "Join FC" },
   { id: "u14", name: "player_rnuri", role: "Player", team: "CS Wizards" },
   { id: "u15", name: "player_pbil", role: "Player", team: "Bilkent United" },
+
+  // medical staff
+  { id: "u16", name: "med_selin", role: "Medical Staff", team: "CS Wizards" },
+  { id: "u17", name: "med_yusuf", role: "Medical Staff", team: "DB Strikers" },
+  { id: "u18", name: "med_elif", role: "Medical Staff", team: "Join FC" },
+  { id: "u19", name: "med_mert", role: "Medical Staff", team: "Schema Ghosts" },
+  { id: "u20", name: "med_ayşe", role: "Medical Staff", team: "Bilkent United" },
 ];
