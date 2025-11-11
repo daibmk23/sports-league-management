@@ -13,6 +13,7 @@ export type Team = {
   id: string;
   name: string;
   roster: Player[];
+  bench?: Player[];
 };
 
 // we extend status AND add optional league
@@ -63,19 +64,28 @@ export type User = {
 
 // --- MOCK DATABASE HELPER FUNCTIONS ---
 
-const getTodayDate = () => new Date().toISOString().split("T")[0];
-const getYesterdayDate = () => {
+const toISO = (d: Date) => d.toISOString().split("T")[0];
+const today = new Date();
+
+const getTodayDate = () => toISO(new Date());
+const getDateOffset = (days: number) => {
   const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return d.toISOString().split("T")[0];
+  d.setDate(d.getDate() + days);
+  return toISO(d);
 };
-const getTomorrowDate = () => {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return d.toISOString().split("T")[0];
-};
+const getYesterdayDate = () => getDateOffset(-1);
+const getTomorrowDate = () => getDateOffset(1);
 
 // --- PLAYERS / TEAMS ---
+
+// base players (your originals)
+const benchPlayersCommon: Player[] = [
+  { id: "bp1", name: "Bench GK", number: 22, status: "eligible" },
+  { id: "bp2", name: "Bench Defender", number: 23, status: "eligible" },
+  { id: "bp3", name: "Bench Midfielder", number: 24, status: "eligible" },
+  { id: "bp4", name: "Bench Winger", number: 25, status: "eligible" },
+  { id: "bp5", name: "Bench Striker", number: 26, status: "injured" },
+];
 
 const team1Players: Player[] = [
   { id: "p1", name: "Anıl Keskin", number: 1, status: "eligible" },
@@ -85,6 +95,31 @@ const team1Players: Player[] = [
   { id: "p5", name: "Perhat Amanlyyev", number: 7, status: "injured" },
   { id: "p11", name: "H. Edip", number: 8, status: "eligible" },
   { id: "p12", name: "R. Nuri", number: 11, status: "eligible" },
+];
+
+// more players to reuse
+const extraPlayersA: Player[] = [
+  { id: "p15", name: "K. Demir", number: 6, status: "eligible" },
+  { id: "p16", name: "M. Çelik", number: 3, status: "eligible" },
+  { id: "p17", name: "O. Şahin", number: 14, status: "injured" },
+  { id: "p18", name: "Y. Arslan", number: 17, status: "eligible" },
+  { id: "p19", name: "S. Kaya", number: 2, status: "eligible" },
+];
+
+const extraPlayersB: Player[] = [
+  { id: "p20", name: "B. Güneş", number: 5, status: "eligible" },
+  { id: "p21", name: "T. Yıldız", number: 13, status: "eligible" },
+  { id: "p22", name: "M. Torun", number: 9, status: "eligible" },
+  { id: "p23", name: "E. Çakır", number: 10, status: "eligible" },
+  { id: "p24", name: "A. Eren", number: 11, status: "suspended" },
+];
+
+const extraPlayersC: Player[] = [
+  { id: "p25", name: "G. Koç", number: 1, status: "eligible" },
+  { id: "p26", name: "R. Ağca", number: 7, status: "eligible" },
+  { id: "p27", name: "S. Korkmaz", number: 12, status: "eligible" },
+  { id: "p28", name: "L. Yavuz", number: 18, status: "injured" },
+  { id: "p29", name: "P. Aydın", number: 15, status: "eligible" },
 ];
 
 const team2Players: Player[] = [
@@ -97,11 +132,91 @@ const team2Players: Player[] = [
   { id: "p14", name: "N. Fazıl", number: 10, status: "eligible" },
 ];
 
-const team1: Team = { id: "t1", name: "CS Wizards", roster: team1Players };
-const team2: Team = { id: "t2", name: "DB Strikers", roster: team2Players };
+const team1: Team = { id: "t1", name: "CS Wizards", roster: team1Players, bench: benchPlayersCommon.slice(0, 3) };
+const team2: Team = { id: "t2", name: "DB Strikers", roster: team2Players, bench: benchPlayersCommon.slice(1, 4), };
+
+// new teams
+const team3: Team = {
+  id: "t3",
+  name: "SQL Slammers",
+  roster: team2Players.slice(0, 5).concat(extraPlayersA.slice(0, 2)),
+  bench: benchPlayersCommon.slice(0, 2),
+};
+const team4: Team = {
+  id: "t4",
+  name: "Schema Ghosts",
+  roster: team1Players.slice(0, 5).concat(extraPlayersB.slice(0, 1)),
+  bench: benchPlayersCommon.slice(2, 5),
+};
+const team5: Team = {
+  id: "t5",
+  name: "Join FC",
+  roster: extraPlayersA,
+};
+const team6: Team = {
+  id: "t6",
+  name: "Index United",
+  roster: extraPlayersB,
+};
+const team7: Team = {
+  id: "t7",
+  name: "Logic Lions",
+  roster: extraPlayersC,
+};
+const team8: Team = {
+  id: "t8",
+  name: "Query Quails",
+  roster: extraPlayersA.slice(1).concat(extraPlayersC.slice(0, 2)),
+};
+const team9: Team = {
+  id: "t9",
+  name: "Youth Wizards",
+  roster: [
+    { id: "p30", name: "U. Karaca", number: 4, status: "eligible" },
+    { id: "p31", name: "R. Şen", number: 6, status: "eligible" },
+    { id: "p32", name: "T. Üstün", number: 9, status: "eligible" },
+  ],
+};
+const team10: Team = {
+  id: "t10",
+  name: "Youth Strikers",
+  roster: [
+    { id: "p33", name: "A. Öz", number: 3, status: "eligible" },
+    { id: "p34", name: "C. Kaplan", number: 7, status: "eligible" },
+    { id: "p35", name: "S. Öztürk", number: 11, status: "injured" },
+  ],
+};
+const team11: Team = {
+  id: "t11",
+  name: "DB Giants",
+  roster: extraPlayersB.slice(0, 4),
+};
+const team12: Team = {
+  id: "t12",
+  name: "Algorithm Eagles",
+  roster: extraPlayersC.slice(0, 4),
+};
+const team13: Team = {
+  id: "t13",
+  name: "Ankara FC",
+  roster: [
+    { id: "p36", name: "E. Karadaş", number: 1, status: "eligible" },
+    { id: "p37", name: "M. Güney", number: 5, status: "eligible" },
+    { id: "p38", name: "S. Duran", number: 10, status: "suspended" },
+  ],
+};
+const team14: Team = {
+  id: "t14",
+  name: "Bilkent United",
+  roster: [
+    { id: "p39", name: "P. Bil", number: 8, status: "eligible" },
+    { id: "p40", name: "R. Kent", number: 6, status: "eligible" },
+    { id: "p41", name: "M. Efe", number: 9, status: "eligible" },
+  ],
+};
 
 // --- MATCHES ---
-// we keep your original 4, but make them richer, and add 2 more
+// we keep your original 6, but make them richer, and add more to cover several leagues
 export const MOCK_MATCHES: Match[] = [
   // TODAY - Pending
   {
@@ -117,40 +232,40 @@ export const MOCK_MATCHES: Match[] = [
   {
     id: "m2",
     round: 5,
-    teamHome: { id: "t3", name: "SQL Slammers", roster: team2Players.slice(0, 5) },
-    teamAway: { id: "t4", name: "Schema Ghosts", roster: team1Players.slice(0, 5) },
+    teamHome: team3,
+    teamAway: team4,
     status: "Completed",
     score: "3 - 1",
     date: getTodayDate(),
     league: "CS League",
   },
-  // TODAY - In Review (admin unlocked)
+  // TODAY - Pending (DB League)
   {
     id: "m3",
     round: 6,
-    teamHome: { id: "t5", name: "Join FC", roster: [] },
-    teamAway: { id: "t6", name: "Index United", roster: [] },
+    teamHome: team5,
+    teamAway: team6,
     status: "Pending",
     score: "1 - 1",
     date: getTodayDate(),
     league: "DB League",
   },
-  // TODAY - Suspended
+  // TODAY - Completed
   {
     id: "m4",
     round: 6,
-    teamHome: { id: "t7", name: "Logic Lions", roster: [] },
-    teamAway: { id: "t8", name: "Query Quails", roster: [] },
+    teamHome: team7,
+    teamAway: team8,
     status: "Completed",
     date: getTodayDate(),
     league: "CS League",
   },
-  // TOMORROW - Pending
+  // TOMORROW - Pending (Youth)
   {
     id: "m5",
     round: 7,
-    teamHome: { id: "t9", name: "Youth Wizards", roster: [] },
-    teamAway: { id: "t10", name: "Youth Strikers", roster: [] },
+    teamHome: team9,
+    teamAway: team10,
     status: "Pending",
     date: getTomorrowDate(),
     league: "Youth League",
@@ -159,33 +274,81 @@ export const MOCK_MATCHES: Match[] = [
   {
     id: "m6",
     round: 4,
-    teamHome: { id: "t11", name: "DB Giants", roster: [] },
-    teamAway: { id: "t12", name: "Algorithm Eagles", roster: [] },
+    teamHome: team11,
+    teamAway: team12,
     status: "Completed",
     score: "2 - 2",
     date: getYesterdayDate(),
     league: "DB League",
   },
+  // 2 days ago - Completed, Women League
+  {
+    id: "m7",
+    round: 4,
+    teamHome: team13,
+    teamAway: team14,
+    status: "Completed",
+    score: "1 - 0",
+    date: getDateOffset(-2),
+    league: "Women League",
+  },
+  // in 2 days - Pending, CS League
+  {
+    id: "m8",
+    round: 8,
+    teamHome: team1,
+    teamAway: team4,
+    status: "Pending",
+    date: getDateOffset(2),
+    league: "CS League",
+  },
+  // in 3 days - Pending, DB League
+  {
+    id: "m9",
+    round: 8,
+    teamHome: team2,
+    teamAway: team5,
+    status: "Pending",
+    date: getDateOffset(3),
+    league: "DB League",
+  },
+  // 3 days ago - Completed, CS League
+  {
+    id: "m10",
+    round: 3,
+    teamHome: team3,
+    teamAway: team1,
+    status: "Completed",
+    score: "0 - 2",
+    date: getDateOffset(-3),
+    league: "CS League",
+  },
 ];
 
 // --- STANDINGS ---
-
+// extend to 10 teams to make standings UI look nicer
 export const MOCK_STANDINGS: Standing[] = [
-  { rank: 1, team: "DB Strikers", played: 4, w: 3, d: 1, l: 0, gf: 10, ga: 2, gd: 8, pts: 10 },
-  { rank: 2, team: "CS Wizards", played: 4, w: 3, d: 0, l: 1, gf: 8, ga: 3, gd: 5, pts: 9 },
-  { rank: 3, team: "Join FC", played: 4, w: 2, d: 2, l: 0, gf: 5, ga: 3, gd: 2, pts: 8 },
-  { rank: 4, team: "Schema Ghosts", played: 4, w: 1, d: 1, l: 2, gf: 3, ga: 7, gd: -4, pts: 4 },
-  { rank: 5, team: "SQL Slammers", played: 4, w: 1, d: 0, l: 3, gf: 2, ga: 6, gd: -4, pts: 3 },
-  { rank: 6, team: "Index United", played: 4, w: 0, d: 0, l: 4, gf: 1, ga: 8, gd: -7, pts: 0 },
+  { rank: 1, team: "DB Strikers", played: 6, w: 5, d: 1, l: 0, gf: 14, ga: 3, gd: 11, pts: 16 },
+  { rank: 2, team: "CS Wizards", played: 6, w: 5, d: 0, l: 1, gf: 12, ga: 4, gd: 8, pts: 15 },
+  { rank: 3, team: "Join FC", played: 6, w: 3, d: 2, l: 1, gf: 7, ga: 4, gd: 3, pts: 11 },
+  { rank: 4, team: "Schema Ghosts", played: 6, w: 3, d: 1, l: 2, gf: 6, ga: 6, gd: 0, pts: 10 },
+  { rank: 5, team: "SQL Slammers", played: 6, w: 3, d: 0, l: 3, gf: 5, ga: 7, gd: -2, pts: 9 },
+  { rank: 6, team: "Index United", played: 6, w: 2, d: 1, l: 3, gf: 4, ga: 6, gd: -2, pts: 7 },
+  { rank: 7, team: "Logic Lions", played: 6, w: 2, d: 0, l: 4, gf: 5, ga: 10, gd: -5, pts: 6 },
+  { rank: 8, team: "Query Quails", played: 6, w: 1, d: 2, l: 3, gf: 3, ga: 6, gd: -3, pts: 5 },
+  { rank: 9, team: "Ankara FC", played: 6, w: 1, d: 1, l: 4, gf: 2, ga: 6, gd: -4, pts: 4 },
+  { rank: 10, team: "Bilkent United", played: 6, w: 0, d: 2, l: 4, gf: 2, ga: 8, gd: -6, pts: 2 },
 ];
 
 // --- TOP SCORERS / ASSISTS ---
-
+// you can map these to your UI for "top players"
 export const MOCK_TOP_SCORERS: TopScorer[] = [
   { rank: 1, name: "Emiralp İlgen", team: "CS Wizards", goals: 5 },
   { rank: 2, name: "A. Tanpınar", team: "DB Strikers", goals: 4 },
   { rank: 3, name: "Y. Kemal", team: "DB Strikers", goals: 3 },
   { rank: 4, name: "O. Veli", team: "Join FC", goals: 2 },
+  { rank: 5, name: "K. Demir", team: "Join FC", goals: 2 },
+  { rank: 6, name: "P. Bil", team: "Bilkent United", goals: 1 },
 ];
 
 export const MOCK_TOP_ASSISTS: TopAssister[] = [
@@ -193,14 +356,32 @@ export const MOCK_TOP_ASSISTS: TopAssister[] = [
   { rank: 2, name: "N. Fazıl", team: "DB Strikers", assists: 3 },
   { rank: 3, name: "Daib Malik", team: "CS Wizards", assists: 3 },
   { rank: 4, name: "S. Ali", team: "DB Strikers", assists: 2 },
+  { rank: 5, name: "R. Kent", team: "Bilkent United", assists: 2 },
 ];
 
 // --- USERS ---
-
+// more variety: multiple admins, several coaches on different teams, several referees, and players
 export const MOCK_USERS: User[] = [
+  // admins
   { id: "u1", name: "admin_user", role: "Administrator" },
-  { id: "u2", name: "coach_daib", role: "Coach", team: "CS Wizards" },
-  { id: "u3", name: "ref_anil", role: "Referee" },
-  { id: "u4", name: "player_baris", role: "Player", team: "CS Wizards" },
-  { id: "u5", name: "coach_emiralp", role: "Coach", team: "DB Strikers" },
+  { id: "u2", name: "super_admin", role: "Administrator" },
+
+  // coaches
+  { id: "u3", name: "coach_daib", role: "Coach", team: "CS Wizards" },
+  { id: "u4", name: "coach_emiralp", role: "Coach", team: "DB Strikers" },
+  { id: "u5", name: "coach_join", role: "Coach", team: "Join FC" },
+  { id: "u6", name: "coach_schema", role: "Coach", team: "Schema Ghosts" },
+  { id: "u7", name: "coach_youth", role: "Coach", team: "Youth Wizards" },
+
+  // referees
+  { id: "u8", name: "ref_anil", role: "Referee" },
+  { id: "u9", name: "ref_perhat", role: "Referee" },
+  { id: "u10", name: "ref_sena", role: "Referee" },
+
+  // players (mapped to some teams)
+  { id: "u11", name: "player_baris", role: "Player", team: "CS Wizards" },
+  { id: "u12", name: "player_ykemal", role: "Player", team: "DB Strikers" },
+  { id: "u13", name: "player_oveli", role: "Player", team: "Join FC" },
+  { id: "u14", name: "player_rnuri", role: "Player", team: "CS Wizards" },
+  { id: "u15", name: "player_pbil", role: "Player", team: "Bilkent United" },
 ];

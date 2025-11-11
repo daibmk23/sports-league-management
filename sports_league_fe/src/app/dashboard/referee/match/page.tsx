@@ -1,6 +1,5 @@
 // src/app/referee/match/page.tsx
 "use client";
-
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { MOCK_MATCHES, type Match, type Player } from "@/lib/mock-data";
@@ -29,7 +28,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-type EventType = "goal" | "assist" | "card" | "substitution" | "injury" | "throw in" | "corner";
+type EventType =
+  | "goal"
+  | "assist"
+  | "card"
+  | "substitution"
+  | "injury"
+  | "throw in"
+  | "corner";
 type TeamSide = "home" | "away";
 
 type BaseEvent = {
@@ -111,22 +117,95 @@ export default function RefereeMatchPage() {
   const [awayActive, setAwayActive] = useState<Player[]>([]);
   const [awayBench, setAwayBench] = useState<Player[]>([]);
 
+  // helper: start squads from match data
+  const initSquadsFromMatch = (m: Match) => {
+    const homeRoster = m.teamHome.roster || [];
+    const awayRoster = m.teamAway.roster || [];
+
+    // 👇 THIS is the important part: use bench from mock-data if exists
+    const initialHomeActive = homeRoster.slice(0, 11);
+    const initialHomeBench =
+      m.teamHome.bench && m.teamHome.bench.length > 0
+        ? [...m.teamHome.bench]
+        : homeRoster.slice(11);
+
+    const initialAwayActive = awayRoster.slice(0, 11);
+    const initialAwayBench =
+      m.teamAway.bench && m.teamAway.bench.length > 0
+        ? [...m.teamAway.bench]
+        : awayRoster.slice(11);
+
+    setHomeActive(initialHomeActive);
+    setHomeBench(initialHomeBench);
+    setAwayActive(initialAwayActive);
+    setAwayBench(initialAwayBench);
+  };
+
+  // re-apply substitutions over a base squad
+  const applyEventsToSquads = (
+    m: Match,
+    evs: MatchEvent[]
+  ): {
+    homeActive: Player[];
+    homeBench: Player[];
+    awayActive: Player[];
+    awayBench: Player[];
+  } => {
+    const homeRoster = m.teamHome.roster || [];
+    const awayRoster = m.teamAway.roster || [];
+
+    let homeActive = homeRoster.slice(0, 11);
+    let homeBench =
+      m.teamHome.bench && m.teamHome.bench.length > 0
+        ? [...m.teamHome.bench]
+        : homeRoster.slice(11);
+
+    let awayActive = awayRoster.slice(0, 11);
+    let awayBench =
+      m.teamAway.bench && m.teamAway.bench.length > 0
+        ? [...m.teamAway.bench]
+        : awayRoster.slice(11);
+
+    // only substitutions change squad
+    for (const ev of evs) {
+      if (ev.type === "substitution") {
+        if (ev.teamSide === "home") {
+          const outIdx = homeActive.findIndex((p) => p.id === ev.outPlayerId);
+          const inIdx = homeBench.findIndex((p) => p.id === ev.inPlayerId);
+          if (outIdx !== -1 && inIdx !== -1) {
+            const outPlayer = homeActive[outIdx];
+            const inPlayer = homeBench[inIdx];
+            homeActive[outIdx] = inPlayer;
+            homeBench.splice(inIdx, 1);
+            homeBench.push(outPlayer);
+          }
+        } else {
+          const outIdx = awayActive.findIndex((p) => p.id === ev.outPlayerId);
+          const inIdx = awayBench.findIndex((p) => p.id === ev.inPlayerId);
+          if (outIdx !== -1 && inIdx !== -1) {
+            const outPlayer = awayActive[outIdx];
+            const inPlayer = awayBench[inIdx];
+            awayActive[outIdx] = inPlayer;
+            awayBench.splice(inIdx, 1);
+            awayBench.push(outPlayer);
+          }
+        }
+      }
+    }
+
+    return { homeActive, homeBench, awayActive, awayBench };
+  };
+
   // re-init when match changes
   useEffect(() => {
     if (match) {
-      const homeRoster = match.teamHome.roster || [];
-      const awayRoster = match.teamAway.roster || [];
-      setHomeActive(homeRoster.slice(0, 11));
-      setHomeBench(homeRoster.slice(11));
-      setAwayActive(awayRoster.slice(0, 11));
-      setAwayBench(awayRoster.slice(11));
+      initSquadsFromMatch(match);
     } else {
       setHomeActive([]);
       setHomeBench([]);
       setAwayActive([]);
       setAwayBench([]);
     }
-    // also clear events when changing match
     setEvents([]);
   }, [match]);
 
@@ -144,9 +223,9 @@ export default function RefereeMatchPage() {
   const [assistPlayer, setAssistPlayer] = useState<string>("");
   const [assistTarget, setAssistTarget] = useState<string>("");
   const [cardPlayer, setCardPlayer] = useState<string>("");
-  const [cardType, setCardType] = useState<"yellow" | "red" | "second-yellow">(
-    "yellow"
-  );
+  const [cardType, setCardType] = useState<
+    "yellow" | "red" | "second-yellow"
+  >("yellow");
   const [subOut, setSubOut] = useState<string>("");
   const [subIn, setSubIn] = useState<string>("");
   const [injuryPlayer, setInjuryPlayer] = useState<string>("");
@@ -156,6 +235,15 @@ export default function RefereeMatchPage() {
       return { active: homeActive, bench: homeBench };
     }
     return { active: awayActive, bench: awayBench };
+  };
+
+  // show real names in table
+  const getPlayerLabel = (side: TeamSide, playerId: string) => {
+    const { active, bench } = getTeamPlayers(side);
+    const all = [...active, ...(bench || [])];
+    const p = all.find((pl) => pl.id === playerId);
+    if (!p) return playerId;
+    return `#${p.number} ${p.name}`;
   };
 
   const handleAddEvent = () => {
@@ -171,25 +259,26 @@ export default function RefereeMatchPage() {
     }
     const id = `e-${events.length + 1}`;
 
+    let newEvent: MatchEvent | null = null;
+
     if (formType === "goal") {
       if (!goalPlayer) {
         alert("Select player who scored.");
         return;
       }
-      const ev: GoalEvent = {
+      newEvent = {
         id,
         time: timeNum,
         type: "goal",
         teamSide: formTeamSide,
         playerId: goalPlayer,
       };
-      setEvents((prev) => [...prev, ev]);
     } else if (formType === "assist") {
       if (!assistPlayer || !assistTarget) {
         alert("Select assisting and target players.");
         return;
       }
-      const ev: AssistEvent = {
+      newEvent = {
         id,
         time: timeNum,
         type: "assist",
@@ -197,13 +286,12 @@ export default function RefereeMatchPage() {
         assistingPlayerId: assistPlayer,
         targetPlayerId: assistTarget,
       };
-      setEvents((prev) => [...prev, ev]);
     } else if (formType === "card") {
       if (!cardPlayer) {
         alert("Select player for the card.");
         return;
       }
-      const ev: CardEvent = {
+      newEvent = {
         id,
         time: timeNum,
         type: "card",
@@ -211,13 +299,12 @@ export default function RefereeMatchPage() {
         playerId: cardPlayer,
         cardType,
       };
-      setEvents((prev) => [...prev, ev]);
     } else if (formType === "substitution") {
       if (!subOut || !subIn) {
         alert("Select both players.");
         return;
       }
-      const ev: SubEvent = {
+      newEvent = {
         id,
         time: timeNum,
         type: "substitution",
@@ -225,75 +312,74 @@ export default function RefereeMatchPage() {
         outPlayerId: subOut,
         inPlayerId: subIn,
       };
-      setEvents((prev) => [...prev, ev]);
-
-      // swap in state
-      if (formTeamSide === "home") {
-        setHomeActive((prev) =>
-          prev.map((p) =>
-            p.id === subOut ? (homeBench.find((b) => b.id === subIn) as Player) : p
-          )
-        );
-        setHomeBench((prev) => {
-          const filtered = prev.filter((p) => p.id !== subIn);
-          const outPlayer = homeActive.find((p) => p.id === subOut);
-          return outPlayer ? [...filtered, outPlayer] : filtered;
-        });
-      } else {
-        setAwayActive((prev) =>
-          prev.map((p) =>
-            p.id === subOut ? (awayBench.find((b) => b.id === subIn) as Player) : p
-          )
-        );
-        setAwayBench((prev) => {
-          const filtered = prev.filter((p) => p.id !== subIn);
-          const outPlayer = awayActive.find((p) => p.id === subOut);
-          return outPlayer ? [...filtered, outPlayer] : filtered;
-        });
-      }
     } else if (formType === "injury") {
       if (!injuryPlayer) {
         alert("Select injured player.");
         return;
       }
-      const ev: InjuryEvent = {
+      newEvent = {
         id,
         time: timeNum,
         type: "injury",
         teamSide: formTeamSide,
         playerId: injuryPlayer,
       };
-      setEvents((prev) => [...prev, ev]);
-    } else if (formType === "throw in"){
+    } else if (formType === "throw in") {
       if (!throwInPlayer) {
         alert("Select player who threw in.");
         return;
       }
-      const ev: ThrowInEvent = {
+      newEvent = {
         id,
         time: timeNum,
         type: "throw in",
         teamSide: formTeamSide,
         playerId: throwInPlayer,
       };
-      setEvents((prev) => [...prev, ev]);
-    } else if (formType === "corner"){
+    } else if (formType === "corner") {
       if (!cornerPlayer) {
         alert("Select player who made corner.");
         return;
       }
-      const ev: CornerEvent = {
+      newEvent = {
         id,
         time: timeNum,
         type: "corner",
         teamSide: formTeamSide,
-        playerId: throwInPlayer,
+        playerId: cornerPlayer,
       };
-      setEvents((prev) => [...prev, ev]);
     }
 
-    // keep current minute as default for next
+    if (!newEvent) return;
+
+    // add event, then recompute squads if needed
+    const newEvents = [...events, newEvent];
+    setEvents(newEvents);
+
+    // if it was substitution, rebuild squads from all events
+    if (newEvent.type === "substitution") {
+      const squads = applyEventsToSquads(match, newEvents);
+      setHomeActive(squads.homeActive);
+      setHomeBench(squads.homeBench);
+      setAwayActive(squads.awayActive);
+      setAwayBench(squads.awayBench);
+    }
+
     setFormTime(String(timeNum));
+  };
+
+  // delete last event and rebuild squads so bench stays correct
+  const handleDeleteLastEvent = () => {
+    if (!events.length || !match) return;
+    const newEvents = events.slice(0, -1);
+    setEvents(newEvents);
+
+    // rebuild squads from scratch based on remaining events
+    const squads = applyEventsToSquads(match, newEvents);
+    setHomeActive(squads.homeActive);
+    setHomeBench(squads.homeBench);
+    setAwayActive(squads.awayActive);
+    setAwayBench(squads.awayBench);
   };
 
   const handleSubmitAll = () => {
@@ -314,7 +400,8 @@ export default function RefereeMatchPage() {
             <CardHeader>
               <CardTitle>No match selected</CardTitle>
               <CardDescription>
-                Open as <code>/referee/match?matchId=m1</code> from your dashboard.
+                Open as <code>/referee/match?matchId=m1</code> from your
+                dashboard.
               </CardDescription>
             </CardHeader>
           </Card>
@@ -336,11 +423,25 @@ export default function RefereeMatchPage() {
             </Card>
 
             <Card>
-              <CardHeader>
-                <CardTitle>Recorded events</CardTitle>
-                <CardDescription>
-                  These will be sent to backend after finalization.
-                </CardDescription>
+              <CardHeader className="flex items-center justify-between gap-4">
+                <div>
+                  <CardTitle>Recorded events</CardTitle>
+                  <CardDescription>
+                    These will be sent to backend after finalization.
+                  </CardDescription>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={handleDeleteLastEvent}
+                    disabled={!events.length}
+                  >
+                    Delete last
+                  </Button>
+                  <Button onClick={handleSubmitAll} disabled={!events.length}>
+                    Submit all to backend
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent>
                 <Table>
@@ -358,30 +459,44 @@ export default function RefereeMatchPage() {
                         ev.teamSide === "home"
                           ? match.teamHome.name
                           : match.teamAway.name;
+
                       return (
                         <TableRow key={ev.id}>
                           <TableCell>{ev.time}'</TableCell>
                           <TableCell>{ev.type}</TableCell>
                           <TableCell>{teamName}</TableCell>
                           <TableCell>
-                            {ev.type === "goal" && <>scorer: {ev.playerId}</>}
+                            {ev.type === "goal" && (
+                              <>scorer: {getPlayerLabel(ev.teamSide, ev.playerId)}</>
+                            )}
                             {ev.type === "assist" && (
                               <>
-                                assister: {ev.assistingPlayerId} → scorer:{" "}
-                                {ev.targetPlayerId}
+                                assister:{" "}
+                                {getPlayerLabel(ev.teamSide, ev.assistingPlayerId)} → scorer:{" "}
+                                {getPlayerLabel(ev.teamSide, ev.targetPlayerId)}
                               </>
                             )}
                             {ev.type === "card" && (
                               <>
-                                player: {ev.playerId} ({ev.cardType})
+                                player: {getPlayerLabel(ev.teamSide, ev.playerId)} (
+                                {ev.cardType})
                               </>
                             )}
                             {ev.type === "substitution" && (
                               <>
-                                out: {ev.outPlayerId} in: {ev.inPlayerId}
+                                out: {getPlayerLabel(ev.teamSide, ev.outPlayerId)} in:{" "}
+                                {getPlayerLabel(ev.teamSide, ev.inPlayerId)}
                               </>
                             )}
-                            {ev.type === "injury" && <>player: {ev.playerId}</>}
+                            {ev.type === "injury" && (
+                              <>player: {getPlayerLabel(ev.teamSide, ev.playerId)}</>
+                            )}
+                            {ev.type === "throw in" && (
+                              <>player: {getPlayerLabel(ev.teamSide, ev.playerId)}</>
+                            )}
+                            {ev.type === "corner" && (
+                              <>player: {getPlayerLabel(ev.teamSide, ev.playerId)}</>
+                            )}
                           </TableCell>
                         </TableRow>
                       );
@@ -398,13 +513,6 @@ export default function RefereeMatchPage() {
                     )}
                   </TableBody>
                 </Table>
-                <Button
-                  className="mt-4"
-                  onClick={handleSubmitAll}
-                  disabled={!events.length}
-                >
-                  Submit all to backend
-                </Button>
               </CardContent>
             </Card>
           </>
@@ -471,7 +579,7 @@ export default function RefereeMatchPage() {
               </Select>
             </div>
 
-            {/* dynamic */}
+            {/* dynamic fields — still only show actives where it makes sense */}
             {formType === "goal" && (
               <div className="space-y-2">
                 <label className="text-sm font-medium">Player who scored</label>
@@ -541,12 +649,16 @@ export default function RefereeMatchPage() {
                           #{p.number} {p.name}
                         </SelectItem>
                       ))}
+                      {/* if you later want to allow cards to bench, you can map bench here too */}
                     </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Card type</label>
-                  <Select value={cardType} onValueChange={(v) => setCardType(v as any)}>
+                  <Select
+                    value={cardType}
+                    onValueChange={(v) => setCardType(v as any)}
+                  >
                     <SelectTrigger className="w-full">
                       <SelectValue />
                     </SelectTrigger>
@@ -621,7 +733,7 @@ export default function RefereeMatchPage() {
             {formType === "throw in" && (
               <div className="space-y-2">
                 <label className="text-sm font-medium">Player who threw in</label>
-                <Select value={goalPlayer} onValueChange={setThrowInPlayer}>
+                <Select value={throwInPlayer} onValueChange={setThrowInPlayer}>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Select player" />
                   </SelectTrigger>
@@ -639,7 +751,7 @@ export default function RefereeMatchPage() {
             {formType === "corner" && (
               <div className="space-y-2">
                 <label className="text-sm font-medium">Player who cornored</label>
-                <Select value={goalPlayer} onValueChange={setCornerPlayer}>
+                <Select value={cornerPlayer} onValueChange={setCornerPlayer}>
                   <SelectTrigger className="w-full">
                     <SelectValue placeholder="Select player" />
                   </SelectTrigger>
