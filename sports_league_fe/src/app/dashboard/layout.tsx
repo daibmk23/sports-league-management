@@ -207,6 +207,12 @@ export default function DashboardLayout({
       icon: ShieldCheck,
       roles: ["Administrator"],
     },
+    {
+      text: "Unlock Results",
+      href: "/dashboard/admin/unlock",
+      icon: ShieldCheck,
+      roles: ["Administrator"],
+    },
   ];
 
   // Filter links based on the current user's role

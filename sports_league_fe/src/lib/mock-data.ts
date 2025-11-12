@@ -25,6 +25,9 @@ export type Match = {
   score?: string;
   date: string; // YYYY-MM-DD
   league?: string; // optional so old code won't explode
+  finalized?: boolean; // whether result is locked/finalized by referee
+  refereeId?: string; // assigned referee (user id)
+  events?: any[]; // optional persisted events for admin editing
 };
 
 export type Standing = {
@@ -236,6 +239,7 @@ export const MOCK_MATCHES: Match[] = [
     status: "Completed",
     score: "3 - 1",
     date: getTodayDate(),
+    finalized: true,
     league: "CS League",
   },
   // TODAY - Pending (DB League)
@@ -257,6 +261,7 @@ export const MOCK_MATCHES: Match[] = [
     teamAway: team8,
     status: "Completed",
     date: getTodayDate(),
+    finalized: true,
     league: "CS League",
   },
   // TOMORROW - Pending (Youth)
