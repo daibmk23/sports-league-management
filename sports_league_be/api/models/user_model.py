@@ -107,4 +107,5 @@ class UserModel:
 
     @staticmethod
     def check_password(plain_password, hashed_password):
-        return check_password(plain_password, hashed_password)
+        # return check_password(plain_password, hashed_password)
+        return plain_password == hashed_password

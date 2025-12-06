@@ -38,8 +38,8 @@ class MatchModel:
                     ELSE 'Pending'
                 END as status
             FROM `match` m
-            JOIN Team th ON m.host_team_ID = th.team_ID
-            JOIN Team ta ON m.away_team_ID = ta.team_ID
+            JOIN team th ON m.host_team_ID = th.team_ID
+            JOIN team ta ON m.away_team_ID = ta.team_ID
         """
         results = execute_query(query)
         

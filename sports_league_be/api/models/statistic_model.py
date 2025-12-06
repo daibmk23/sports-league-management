@@ -44,7 +44,7 @@ class StatisticModel:
             JOIN 
                 player_in_team pit ON p.user_ID = pit.player_ID
             JOIN 
-                Team t ON pit.team_ID = t.team_ID
+                team t ON pit.team_ID = t.team_ID
             LEFT JOIN 
                 match_roster_player mrp ON p.user_ID = mrp.player_ID
             LEFT JOIN 
@@ -64,7 +64,7 @@ class StatisticModel:
         """
         query = """
         SELECT
-            RANK() OVER (ORDER BY pts DESC, gd DESC, gf DESC) as rank_no,
+            RANK() OVER (ORDER BY SUM(combined_stats.pts) DESC, (SUM(combined_stats.gf) - SUM(combined_stats.ga)) DESC, SUM(combined_stats.gf) DESC) as rank_no,
             combined_stats.team_name as team,
             SUM(combined_stats.played) as played,
             SUM(combined_stats.w) as w,
@@ -89,7 +89,7 @@ class StatisticModel:
                     WHEN m.host_team_score = m.away_team_score THEN 1 
                     ELSE 0 
                 END) as pts
-            FROM Team t
+            FROM team t
             LEFT JOIN `match` m ON t.team_ID = m.host_team_ID
             WHERE m.match_id IS NOT NULL -- Only count actually played matches
             GROUP BY t.team_ID, t.name
@@ -110,7 +110,7 @@ class StatisticModel:
                     WHEN m.away_team_score = m.host_team_score THEN 1 
                     ELSE 0 
                 END) as pts
-            FROM Team t
+            FROM team t
             LEFT JOIN `match` m ON t.team_ID = m.away_team_ID
             WHERE m.match_id IS NOT NULL
             GROUP BY t.team_ID, t.name

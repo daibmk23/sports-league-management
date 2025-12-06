@@ -1,4 +1,3 @@
-
 CREATE TABLE user (
     user_ID VARCHAR(8),
     user_name VARCHAR(50) NOT NULL UNIQUE,
@@ -13,7 +12,8 @@ CREATE TABLE medical_staff (
     PRIMARY KEY (user_ID),
     FOREIGN KEY (user_ID) REFERENCES user (user_ID),
     FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE SET NULL,
-    /* Staff is not deleted if team is */ CHECK (year_of_experience >= 0)
+    /* Staff is not deleted if team is */
+    CHECK (year_of_experience >= 0)
 );
 
 CREATE TABLE referee (
@@ -49,8 +49,10 @@ CREATE TABLE player (
     nationality VARCHAR(50) NOT NULL,
     wage DECIMAL(10, 2),
     contract_date DATE,
-    /* Can be NULL */ contract_end_date DATE,
-    /* Can be NULL */ PRIMARY KEY (user_ID),
+    /* Can be NULL */
+    contract_end_date DATE,
+    /* Can be NULL */
+    PRIMARY KEY (user_ID),
     FOREIGN KEY (user_ID) REFERENCES user (user_ID),
     CHECK (height > 0),
     CHECK (weight > 0),
@@ -115,8 +117,10 @@ CREATE TABLE `match` (
     PRIMARY KEY (match_id),
     FOREIGN KEY (leagueID) REFERENCES league (leagueID),
     FOREIGN KEY (host_team_ID) REFERENCES team (team_ID) ON DELETE RESTRICT,
-    /* A team with matches cannot be deleted */ FOREIGN KEY (away_team_ID) REFERENCES team (team_ID) ON DELETE RESTRICT,
-    /* A team with matches cannot be deleted */ CHECK (host_team_score >= 0),
+    /* A team with matches cannot be deleted */
+    FOREIGN KEY (away_team_ID) REFERENCES team (team_ID) ON DELETE RESTRICT,
+    /* A team with matches cannot be deleted */
+    CHECK (host_team_score >= 0),
     CHECK (away_team_score >= 0),
     CHECK (host_team_ID <> away_team_ID),
     CHECK (
@@ -138,12 +142,15 @@ CREATE TABLE team (
     budget DECIMAL(12, 2) DEFAULT 0.00 NOT NULL,
     leagueID VARCHAR(8) NOT NULL,
     stadium_ID VARCHAR(8) UNIQUE,
-    /* Can be NULL */ coach_ID VARCHAR(8) UNIQUE,
-    /* Can be NULL */ PRIMARY KEY (team_ID),
+    /* Can be NULL */
+    coach_ID VARCHAR(8) UNIQUE,
+    /* Can be NULL */
+    PRIMARY KEY (team_ID),
     FOREIGN KEY (leagueID) REFERENCES league (leagueID) ON DELETE RESTRICT,
     FOREIGN KEY (stadium_ID) REFERENCES stadium (stadium_ID) ON DELETE SET NULL,
     FOREIGN KEY (coach_ID) REFERENCES coach (user_ID) ON DELETE SET NULL,
-    /* If coach is deleted, team just loses its coach */ CHECK (league_point >= 0),
+    /* If coach is deleted, team just loses its coach */
+    CHECK (league_point >= 0),
     CHECK (budget >= 0.00)
 );
 
@@ -154,12 +161,11 @@ CREATE TABLE injury_history (
     recovery_time INT NOT NULL,
     injury_start_date DATE NOT NULL,
     match_id VARCHAR(8),
-    /* Can be NULL */ PRIMARY KEY (user_ID, injury_ID),
+    /* Can be NULL */
+    PRIMARY KEY (user_ID, injury_ID),
     FOREIGN KEY (user_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (match_id) REFERENCES `match` (match_id) ON DELETE SET NULL /* Keep injury record if match is deleted */ CHECK (recovery_time >= 0),
-    CHECK (
-        injury_start_date <= CURRENT_DATE
-    )
+    FOREIGN KEY (match_id) REFERENCES `match` (match_id) ON DELETE SET NULL,
+    /* Keep injury record if match is deleted */ CHECK (recovery_time >= 0)
 );
 
 CREATE TABLE statistic (
@@ -229,7 +235,8 @@ CREATE TABLE player_in_team (
     PRIMARY KEY (player_ID),
     FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
     FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE RESTRICT,
-    /* A team with players cannot be deleted */ UNIQUE (team_ID, jersey_number),
+    /* A team with players cannot be deleted */
+    UNIQUE (team_ID, jersey_number),
     CHECK (jersey_number >= 0)
 );
 
@@ -237,8 +244,10 @@ CREATE TABLE match_roster_player (
     match_id VARCHAR(8),
     player_ID VARCHAR(8),
     statistic_ID VARCHAR(8) UNIQUE,
-    /* Can be NULL */ report_ID VARCHAR(8) UNIQUE,
-    /* Can be NULL */ PRIMARY KEY (match_id, player_ID),
+    /* Can be NULL */
+    report_ID VARCHAR(8) UNIQUE,
+    /* Can be NULL */
+    PRIMARY KEY (match_id, player_ID),
     FOREIGN KEY (match_id) REFERENCES `match` (match_id) ON DELETE CASCADE,
     FOREIGN KEY (player_ID) REFERENCES player_in_team (player_ID) ON DELETE CASCADE,
     FOREIGN KEY (statistic_ID) REFERENCES statistic (statistic_ID) ON DELETE SET NULL,
@@ -266,7 +275,8 @@ CREATE TABLE player_card_history (
     player_ID VARCHAR(8) NOT NULL,
     match_id VARCHAR(8) NOT NULL,
     card_type VARCHAR(10) NOT NULL,
-    /* e.g., 'Yellow', 'Red' */ PRIMARY KEY (card_ID),
+    /* e.g., 'Yellow', 'Red' */
+    PRIMARY KEY (card_ID),
     FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
     FOREIGN KEY (match_id) REFERENCES direct (match_id) ON DELETE CASCADE,
     CHECK (
@@ -280,5 +290,6 @@ CREATE TABLE training_roster (
     attended BOOLEAN DEFAULT FALSE NOT NULL,
     PRIMARY KEY (player_ID, training_ID),
     FOREIGN KEY (player_ID) REFERENCES player_in_team (player_ID) ON DELETE CASCADE,
-    /* If player leaves team, remove from rosters */ FOREIGN KEY (training_ID) REFERENCES training (training_ID) ON DELETE CASCADE /* If training is deleted, roster is deleted */
+    /* If player leaves team, remove from rosters */
+    FOREIGN KEY (training_ID) REFERENCES training (training_ID) ON DELETE CASCADE /* If training is deleted, roster is deleted */
 );
