@@ -93,7 +93,7 @@ export default function PlayerPersonalDashboard() {
   return (
     <div className="space-y-8">
       {/* 1. HERO SECTION */}
-      <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-2xl p-6 text-white shadow-lg flex flex-col md:flex-row justify-between items-center gap-6">
+      <div className="bg-linear-to-r from-blue-600 to-indigo-700 rounded-2xl p-6 text-white shadow-lg flex flex-col md:flex-row justify-between items-center gap-6">
          <div>
             <h2 className="text-3xl font-bold">Welcome, {myStats.name}</h2>
             <p className="text-blue-100 mt-1">{myStats.team}</p>

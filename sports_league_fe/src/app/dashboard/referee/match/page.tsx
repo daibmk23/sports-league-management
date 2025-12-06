@@ -1,4 +1,5 @@
 "use client";
+
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { MOCK_MATCHES, type Match, type Player, addInjury, addSuspension } from "@/lib/mock-data";
@@ -26,796 +27,379 @@ import {
   SelectItem,
   SelectValue,
 } from "@/components/ui/select";
+import { ArrowLeft, Plus } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 
-type EventType =
-  | "goal"
-  | "assist"
-  | "card"
-  | "substitution"
-  | "injury"
-  | "throw in"
-  | "corner";
+// --- TYPES ---
+type EventType = "goal" | "assist" | "card" | "substitution" | "injury" | "throw in" | "corner";
 type TeamSide = "home" | "away";
 
-type BaseEvent = {
+interface BaseEvent {
   id: string;
   time: number;
   type: EventType;
-};
-
-type GoalEvent = BaseEvent & {
-  type: "goal";
   teamSide: TeamSide;
-  playerId: string;
-};
+}
 
-type ThrowInEvent = BaseEvent & {
-  type: "throw in";
-  teamSide: TeamSide;
-  playerId: string;
-};
-
-type CornerEvent = BaseEvent & {
-  type: "corner";
-  teamSide: TeamSide;
-  playerId: string;
-};
-
-type AssistEvent = BaseEvent & {
-  type: "assist";
-  teamSide: TeamSide;
-  assistingPlayerId: string;
-  targetPlayerId: string;
-};
-
-type CardEvent = BaseEvent & {
-  type: "card";
-  teamSide: TeamSide;
-  playerId: string;
-  cardType: "yellow" | "red" | "second-yellow";
-};
-
-type SubEvent = BaseEvent & {
-  type: "substitution";
-  teamSide: TeamSide;
-  outPlayerId: string;
-  inPlayerId: string;
-};
-
-type InjuryEvent = BaseEvent & {
-  type: "injury";
-  teamSide: TeamSide;
-  playerId: string;
-};
-
-type MatchEvent =
-  | GoalEvent
-  | AssistEvent
-  | CardEvent
-  | SubEvent
-  | InjuryEvent
-  | ThrowInEvent
-  | CornerEvent;
+interface MatchEvent extends BaseEvent {
+  playerId?: string;         // For goal, card, injury, throw, corner
+  assistingPlayerId?: string;// For assist
+  targetPlayerId?: string;   // For assist
+  outPlayerId?: string;      // For sub
+  inPlayerId?: string;       // For sub
+  cardType?: "yellow" | "red" | "second-yellow";
+}
 
 export default function RefereeMatchPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const matchId = searchParams.get("matchId") || "";
 
-  const match = useMemo<Match | undefined>(() => {
-    return MOCK_MATCHES.find((m) => m.id === matchId);
-  }, [matchId]);
+  // 1. Fetch Match Data
+  const match = useMemo(() => MOCK_MATCHES.find((m) => m.id === matchId), [matchId]);
 
-  // events
+  // 2. State
   const [events, setEvents] = useState<MatchEvent[]>([]);
   const lastTime = events.length ? events[events.length - 1].time : 0;
-
-  // active/bench per team
+  
+  // Squad State (Calculated)
   const [homeActive, setHomeActive] = useState<Player[]>([]);
   const [homeBench, setHomeBench] = useState<Player[]>([]);
   const [awayActive, setAwayActive] = useState<Player[]>([]);
   const [awayBench, setAwayBench] = useState<Player[]>([]);
 
-  // helper: start squads from match data
-  const initSquadsFromMatch = (m: Match) => {
-    const homeRoster = m.teamHome.roster || [];
-    const awayRoster = m.teamAway.roster || [];
-
-    // 👇 THIS is the important part: use bench from mock-data if exists
-    const initialHomeActive = homeRoster.slice(0, 11);
-    const initialHomeBench =
-      m.teamHome.bench && m.teamHome.bench.length > 0
-        ? [...m.teamHome.bench]
-        : homeRoster.slice(11);
-
-    const initialAwayActive = awayRoster.slice(0, 11);
-    const initialAwayBench =
-      m.teamAway.bench && m.teamAway.bench.length > 0
-        ? [...m.teamAway.bench]
-        : awayRoster.slice(11);
-
-    setHomeActive(initialHomeActive);
-    setHomeBench(initialHomeBench);
-    setAwayActive(initialAwayActive);
-    setAwayBench(initialAwayBench);
-  };
-
-  // re-apply substitutions over a base squad
-  const applyEventsToSquads = (
-    m: Match,
-    evs: MatchEvent[]
-  ): {
-    homeActive: Player[];
-    homeBench: Player[];
-    awayActive: Player[];
-    awayBench: Player[];
-  } => {
-    const homeRoster = m.teamHome.roster || [];
-    const awayRoster = m.teamAway.roster || [];
-
-    let homeActive = homeRoster.slice(0, 11);
-    let homeBench =
-      m.teamHome.bench && m.teamHome.bench.length > 0
-        ? [...m.teamHome.bench]
-        : homeRoster.slice(11);
-
-    let awayActive = awayRoster.slice(0, 11);
-    let awayBench =
-      m.teamAway.bench && m.teamAway.bench.length > 0
-        ? [...m.teamAway.bench]
-        : awayRoster.slice(11);
-
-    // only substitutions change squad
-    for (const ev of evs) {
-      if (ev.type === "substitution") {
-        if (ev.teamSide === "home") {
-          const outIdx = homeActive.findIndex((p) => p.id === ev.outPlayerId);
-          const inIdx = homeBench.findIndex((p) => p.id === ev.inPlayerId);
-          if (outIdx !== -1 && inIdx !== -1) {
-            const outPlayer = homeActive[outIdx];
-            const inPlayer = homeBench[inIdx];
-            homeActive[outIdx] = inPlayer;
-            homeBench.splice(inIdx, 1);
-            homeBench.push(outPlayer);
-          }
-        } else {
-          const outIdx = awayActive.findIndex((p) => p.id === ev.outPlayerId);
-          const inIdx = awayBench.findIndex((p) => p.id === ev.inPlayerId);
-          if (outIdx !== -1 && inIdx !== -1) {
-            const outPlayer = awayActive[outIdx];
-            const inPlayer = awayBench[inIdx];
-            awayActive[outIdx] = inPlayer;
-            awayBench.splice(inIdx, 1);
-            awayBench.push(outPlayer);
-          }
-        }
-      }
-    }
-
-    return { homeActive, homeBench, awayActive, awayBench };
-  };
-
-  // re-init when match changes
-  useEffect(() => {
-    if (match) {
-      initSquadsFromMatch(match);
-    } else {
-      setHomeActive([]);
-      setHomeBench([]);
-      setAwayActive([]);
-      setAwayBench([]);
-    }
-    setEvents([]);
-  }, [match]);
-
-  // modal open only if we have match
-  const [open, setOpen] = useState(false);
-
-  // form
+  // Modal / Form State
+  const [isModalOpen, setIsModalOpen] = useState(false);
   const [formTime, setFormTime] = useState<string>("");
   const [formType, setFormType] = useState<EventType>("goal");
   const [formTeamSide, setFormTeamSide] = useState<TeamSide>("home");
+  
+  // Generic Form Fields
+  const [primaryPlayerId, setPrimaryPlayerId] = useState("");
+  const [secondaryPlayerId, setSecondaryPlayerId] = useState("");
+  const [cardType, setCardType] = useState<"yellow" | "red" | "second-yellow">("yellow");
 
-  const [goalPlayer, setGoalPlayer] = useState<string>("");
-  const [throwInPlayer, setThrowInPlayer] = useState<string>("");
-  const [cornerPlayer, setCornerPlayer] = useState<string>("");
-  const [assistPlayer, setAssistPlayer] = useState<string>("");
-  const [assistTarget, setAssistTarget] = useState<string>("");
-  const [cardPlayer, setCardPlayer] = useState<string>("");
-  const [cardType, setCardType] = useState<
-    "yellow" | "red" | "second-yellow"
-  >("yellow");
-  const [subOut, setSubOut] = useState<string>("");
-  const [subIn, setSubIn] = useState<string>("");
-  const [injuryPlayer, setInjuryPlayer] = useState<string>("");
+  // 3. Initialize / Calculate Squads
+  useEffect(() => {
+    if (!match) return;
 
+    // Helper to calculate squads based on current event history
+    const calculateSquads = () => {
+        const hRoster = match.teamHome.roster || [];
+        const aRoster = match.teamAway.roster || [];
+
+        // Initial state (first 11 active, rest bench)
+        let hActive = hRoster.slice(0, 11);
+        let hBench = match.teamHome.bench?.length ? [...match.teamHome.bench] : hRoster.slice(11);
+        
+        let aActive = aRoster.slice(0, 11);
+        let aBench = match.teamAway.bench?.length ? [...match.teamAway.bench] : aRoster.slice(11);
+
+        // Replay events
+        events.forEach(ev => {
+            if (ev.type === "substitution") {
+                if (ev.teamSide === "home") {
+                    const outIdx = hActive.findIndex(p => p.id === ev.outPlayerId);
+                    const inIdx = hBench.findIndex(p => p.id === ev.inPlayerId);
+                    if (outIdx !== -1 && inIdx !== -1) {
+                        const outP = hActive[outIdx];
+                        hActive[outIdx] = hBench[inIdx]; // Swap in
+                        hBench.splice(inIdx, 1);         // Remove from bench
+                        hBench.push(outP);               // Add out-player to bench
+                    }
+                } else {
+                    const outIdx = aActive.findIndex(p => p.id === ev.outPlayerId);
+                    const inIdx = aBench.findIndex(p => p.id === ev.inPlayerId);
+                    if (outIdx !== -1 && inIdx !== -1) {
+                        const outP = aActive[outIdx];
+                        aActive[outIdx] = aBench[inIdx];
+                        aBench.splice(inIdx, 1);
+                        aBench.push(outP);
+                    }
+                }
+            }
+        });
+
+        setHomeActive([...hActive]);
+        setHomeBench([...hBench]);
+        setAwayActive([...aActive]);
+        setAwayBench([...aBench]);
+    };
+
+    calculateSquads();
+  }, [match, events]);
+
+  // 4. Helpers
   const getTeamPlayers = (side: TeamSide) => {
-    if (side === "home") {
-      return { active: homeActive, bench: homeBench };
-    }
-    return { active: awayActive, bench: awayBench };
+    return side === "home" 
+        ? { active: homeActive, bench: homeBench, name: match?.teamHome.name }
+        : { active: awayActive, bench: awayBench, name: match?.teamAway.name };
   };
 
-  // show real names in table
-  const getPlayerLabel = (side: TeamSide, playerId: string) => {
+  const getPlayerName = (side: TeamSide, id?: string) => {
+    if (!id) return "-";
     const { active, bench } = getTeamPlayers(side);
-    const all = [...active, ...(bench || [])];
-    const p = all.find((pl) => pl.id === playerId);
-    if (!p) return playerId;
-    return `#${p.number} ${p.name}`;
+    const p = [...active, ...bench].find(p => p.id === id);
+    return p ? `#${p.number} ${p.name}` : id;
   };
 
+  // 5. Handlers
   const handleAddEvent = () => {
     if (!match) return;
     const timeNum = Number(formTime);
-    if (Number.isNaN(timeNum) || timeNum < 0) {
-      alert("Time must be a non-negative number.");
-      return;
-    }
-    if (timeNum < lastTime) {
-      alert(`Time must be ≥ previous event time (${lastTime}).`);
-      return;
-    }
-    const id = `e-${events.length + 1}`;
+    
+    // Validation
+    if (isNaN(timeNum) || timeNum < 0) { alert("Invalid time"); return; }
+    if (timeNum < lastTime) { alert(`Time cannot be earlier than last event (${lastTime}')`); return; }
 
-    let newEvent: MatchEvent | null = null;
+    const newEvent: MatchEvent = {
+        id: `evt-${Date.now()}`,
+        time: timeNum,
+        type: formType,
+        teamSide: formTeamSide,
+        // Map generic state fields to specific event fields
+        playerId: ["goal", "card", "injury", "throw in", "corner"].includes(formType) ? primaryPlayerId : undefined,
+        assistingPlayerId: formType === "assist" ? primaryPlayerId : undefined, // Primary is assister
+        targetPlayerId: formType === "assist" ? secondaryPlayerId : undefined, // Secondary is scorer
+        outPlayerId: formType === "substitution" ? primaryPlayerId : undefined, // Primary is OUT (Active)
+        inPlayerId: formType === "substitution" ? secondaryPlayerId : undefined, // Secondary is IN (Bench)
+        cardType: formType === "card" ? cardType : undefined
+    };
 
-    if (formType === "goal") {
-      if (!goalPlayer) {
-        alert("Select player who scored.");
-        return;
-      }
-      newEvent = {
-        id,
-        time: timeNum,
-        type: "goal",
-        teamSide: formTeamSide,
-        playerId: goalPlayer,
-      };
-    } else if (formType === "assist") {
-      if (!assistPlayer || !assistTarget) {
-        alert("Select assisting and target players.");
-        return;
-      }
-      newEvent = {
-        id,
-        time: timeNum,
-        type: "assist",
-        teamSide: formTeamSide,
-        assistingPlayerId: assistPlayer,
-        targetPlayerId: assistTarget,
-      };
-    } else if (formType === "card") {
-      if (!cardPlayer) {
-        alert("Select player for the card.");
-        return;
-      }
-      newEvent = {
-        id,
-        time: timeNum,
-        type: "card",
-        teamSide: formTeamSide,
-        playerId: cardPlayer,
-        cardType,
-      };
-    } else if (formType === "substitution") {
-      if (!subOut || !subIn) {
-        alert("Select both players.");
-        return;
-      }
-      newEvent = {
-        id,
-        time: timeNum,
-        type: "substitution",
-        teamSide: formTeamSide,
-        outPlayerId: subOut,
-        inPlayerId: subIn,
-      };
-    } else if (formType === "injury") {
-      if (!injuryPlayer) {
-        alert("Select injured player.");
-        return;
-      }
-      newEvent = {
-        id,
-        time: timeNum,
-        type: "injury",
-        teamSide: formTeamSide,
-        playerId: injuryPlayer,
-      };
-    } else if (formType === "throw in") {
-      if (!throwInPlayer) {
-        alert("Select player who threw in.");
-        return;
-      }
-      newEvent = {
-        id,
-        time: timeNum,
-        type: "throw in",
-        teamSide: formTeamSide,
-        playerId: throwInPlayer,
-      };
-    } else if (formType === "corner") {
-      if (!cornerPlayer) {
-        alert("Select player who made corner.");
-        return;
-      }
-      newEvent = {
-        id,
-        time: timeNum,
-        type: "corner",
-        teamSide: formTeamSide,
-        playerId: cornerPlayer,
-      };
-    }
+    // Basic required field checks
+    if (formType === "goal" && !newEvent.playerId) { alert("Select scorer"); return; }
+    if (formType === "card" && !newEvent.playerId) { alert("Select player"); return; }
+    if (formType === "substitution" && (!newEvent.outPlayerId || !newEvent.inPlayerId)) { alert("Select both players"); return; }
 
-    if (!newEvent) return;
+    // Update Local State
+    setEvents([...events, newEvent]);
 
-    // add event, then recompute squads if needed
-    const newEvents = [...events, newEvent];
-    setEvents(newEvents);
-
-    // Persist injury / suspension records to the runtime mock store so the
-    // incidents dashboard can display them. These helpers also update
-    // MOCK_PLAYER_STATS.status where applicable.
-    if (newEvent.type === "injury") {
-      try {
-        const today = new Date().toISOString().split("T")[0];
-        const playerLabel = getPlayerLabel(newEvent.teamSide, newEvent.playerId);
+    // Side Effects (Mock DB updates)
+    if (formType === "injury" && newEvent.playerId) {
         addInjury({
-          id: `inj-${Date.now()}`,
-          playerId: newEvent.playerId,
-          name: playerLabel,
-          team: newEvent.teamSide === "home" ? match.teamHome.name : match.teamAway.name,
-          severity: "moderate",
-          date: today,
-          matchId: match.id,
+            id: `inj-${Date.now()}`,
+            playerId: newEvent.playerId,
+            name: getPlayerName(formTeamSide, newEvent.playerId),
+            team: getTeamPlayers(formTeamSide).name || "",
+            severity: "moderate",
+            date: new Date().toISOString().split("T")[0],
+            matchId: match.id
         });
-      } catch (err) {
-        // don't block UI on mock persistence failures
-        console.warn("failed to record injury", err);
-      }
     }
 
-    if (newEvent.type === "card") {
-      // auto-create a suspension record for red cards / second-yellow
-      if (newEvent.cardType === "red" || newEvent.cardType === "second-yellow") {
-        try {
-          const today = new Date().toISOString().split("T")[0];
-          const playerLabel = getPlayerLabel(newEvent.teamSide, newEvent.playerId);
-          addSuspension({
+    if (formType === "card" && (cardType === "red" || cardType === "second-yellow") && newEvent.playerId) {
+        addSuspension({
             id: `sus-${Date.now()}`,
             playerId: newEvent.playerId,
-            name: playerLabel,
-            team: newEvent.teamSide === "home" ? match.teamHome.name : match.teamAway.name,
+            name: getPlayerName(formTeamSide, newEvent.playerId),
+            team: getTeamPlayers(formTeamSide).name || "",
             reason: "card",
-            startDate: today,
+            startDate: new Date().toISOString().split("T")[0],
             endDate: null,
-            notes: `Auto suspension due to ${newEvent.cardType}`,
-          });
-        } catch (err) {
-          console.warn("failed to record suspension", err);
-        }
-      }
+            notes: `Auto-suspension: ${cardType}`
+        });
     }
 
-    // if it was substitution, rebuild squads from all events
-    if (newEvent.type === "substitution") {
-      const squads = applyEventsToSquads(match, newEvents);
-      setHomeActive(squads.homeActive);
-      setHomeBench(squads.homeBench);
-      setAwayActive(squads.awayActive);
-      setAwayBench(squads.awayBench);
-    }
-
-    setFormTime(String(timeNum));
+    // Reset Form
+    setIsModalOpen(false);
+    setPrimaryPlayerId("");
+    setSecondaryPlayerId("");
   };
 
-  // delete last event and rebuild squads so bench stays correct
-  const handleDeleteLastEvent = () => {
-    if (!events.length || !match) return;
-    const newEvents = events.slice(0, -1);
-    setEvents(newEvents);
-
-    // rebuild squads from scratch based on remaining events
-    const squads = applyEventsToSquads(match, newEvents);
-    setHomeActive(squads.homeActive);
-    setHomeBench(squads.homeBench);
-    setAwayActive(squads.awayActive);
-    setAwayBench(squads.awayBench);
+  const handleDeleteLast = () => {
+    setEvents(prev => prev.slice(0, -1));
   };
 
-  const handleSubmitAll = () => {
-    if (!match) return;
-    console.log("Submitting events for match:", match.id, events);
-    alert("Events ready to send to backend. Check console.");
-  };
+  if (!match) return <div className="p-8">Match not found.</div>;
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <Button variant="ghost" onClick={() => router.push("/dashboard/referee")}>
-          ← Back to referee dashboard
-        </Button>
-
-        {!match ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>No match selected</CardTitle>
-              <CardDescription>
-                Open as <code>/referee/match?matchId=m1</code> from your
-                dashboard.
-              </CardDescription>
-            </CardHeader>
-          </Card>
-        ) : (
-          <>
-            <Card>
-              <CardHeader className="flex items-center justify-between gap-4">
-                <div>
-                  <CardTitle>
-                    {match.teamHome.name} vs {match.teamAway.name}
-                  </CardTitle>
-                  <CardDescription>
-                    Match ID: {match.id} • Date: {match.date} • Status:{" "}
-                    {match.status}
-                  </CardDescription>
-                </div>
-                <Button onClick={() => setOpen(true)}>Add event</Button>
-              </CardHeader>
-            </Card>
-
-            <Card>
-              <CardHeader className="flex items-center justify-between gap-4">
-                <div>
-                  <CardTitle>Recorded events</CardTitle>
-                  <CardDescription>
-                    These will be sent to backend after finalization.
-                  </CardDescription>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={handleDeleteLastEvent}
-                    disabled={!events.length}
-                  >
-                    Delete last
-                  </Button>
-                  <Button onClick={handleSubmitAll} disabled={!events.length}>
-                    Submit all to backend
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Time</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead>Team</TableHead>
-                      <TableHead>Details</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {events.map((ev) => {
-                      const teamName =
-                        ev.teamSide === "home"
-                          ? match.teamHome.name
-                          : match.teamAway.name;
-
-                      return (
-                        <TableRow key={ev.id}>
-                          <TableCell>{ev.time}'</TableCell>
-                          <TableCell>{ev.type}</TableCell>
-                          <TableCell>{teamName}</TableCell>
-                          <TableCell>
-                            {ev.type === "goal" && (
-                              <>scorer: {getPlayerLabel(ev.teamSide, ev.playerId)}</>
-                            )}
-                            {ev.type === "assist" && (
-                              <>
-                                assister:{" "}
-                                {getPlayerLabel(ev.teamSide, ev.assistingPlayerId)} → scorer:{" "}
-                                {getPlayerLabel(ev.teamSide, ev.targetPlayerId)}
-                              </>
-                            )}
-                            {ev.type === "card" && (
-                              <>
-                                player: {getPlayerLabel(ev.teamSide, ev.playerId)} (
-                                {ev.cardType})
-                              </>
-                            )}
-                            {ev.type === "substitution" && (
-                              <>
-                                out: {getPlayerLabel(ev.teamSide, ev.outPlayerId)} in:{" "}
-                                {getPlayerLabel(ev.teamSide, ev.inPlayerId)}
-                              </>
-                            )}
-                            {ev.type === "injury" && (
-                              <>player: {getPlayerLabel(ev.teamSide, ev.playerId)}</>
-                            )}
-                            {ev.type === "throw in" && (
-                              <>player: {getPlayerLabel(ev.teamSide, ev.playerId)}</>
-                            )}
-                            {ev.type === "corner" && (
-                              <>player: {getPlayerLabel(ev.teamSide, ev.playerId)}</>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                    {events.length === 0 && (
-                      <TableRow>
-                        <TableCell
-                          colSpan={4}
-                          className="text-center py-6 text-muted-foreground"
-                        >
-                          No events yet.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
-          </>
-        )}
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+          <Button variant="ghost" onClick={() => router.back()} className="gap-2">
+              <ArrowLeft className="w-4 h-4" /> Back to List
+          </Button>
+          <div className="flex gap-2">
+              <Button variant="destructive" onClick={handleDeleteLast} disabled={!events.length}>Undo Last</Button>
+              <Button onClick={() => alert("Simulated: Data sent to backend.")} className="bg-green-600 hover:bg-green-700">Finalize Match</Button>
+          </div>
       </div>
 
-      {open && match && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-xl shadow-lg w-full max-w-xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Add match event</h2>
-              <Button variant="ghost" size="icon" onClick={() => setOpen(false)}>
-                ✕
-              </Button>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium">
-                Time (minute) — must be ≥ {lastTime}
-              </label>
-              <Input
-                type="number"
-                min={0}
-                value={formTime}
-                onChange={(e) => setFormTime(e.target.value)}
-                placeholder="e.g. 23"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Event type</label>
-              <Select
-                value={formType}
-                onValueChange={(val) => setFormType(val as EventType)}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select event type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="goal">Goal</SelectItem>
-                  <SelectItem value="throw in">Throw in</SelectItem>
-                  <SelectItem value="corner">Corner</SelectItem>
-                  <SelectItem value="assist">Assist</SelectItem>
-                  <SelectItem value="card">Card</SelectItem>
-                  <SelectItem value="substitution">Substitution</SelectItem>
-                  <SelectItem value="injury">Injury</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Team</label>
-              <Select
-                value={formTeamSide}
-                onValueChange={(val) => setFormTeamSide(val as TeamSide)}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="home">{match.teamHome.name}</SelectItem>
-                  <SelectItem value="away">{match.teamAway.name}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* dynamic fields — still only show actives where it makes sense */}
-            {formType === "goal" && (
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Player who scored</label>
-                <Select value={goalPlayer} onValueChange={setGoalPlayer}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select player" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {getTeamPlayers(formTeamSide).active.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        #{p.number} {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+      {/* Scoreboard Card */}
+      <Card className="bg-slate-900 text-white border-none">
+          <CardContent className="p-6">
+              <div className="flex justify-between items-center text-center">
+                  <div className="flex-1">
+                      <h2 className="text-2xl font-bold">{match.teamHome.name}</h2>
+                      <div className="text-sm text-slate-400">Home</div>
+                  </div>
+                  <div className="bg-slate-800 px-6 py-3 rounded-lg text-3xl font-mono font-bold tracking-widest">
+                      {events.filter(e => e.type === "goal" && e.teamSide === "home").length} 
+                      {" - "}
+                      {events.filter(e => e.type === "goal" && e.teamSide === "away").length}
+                  </div>
+                  <div className="flex-1">
+                      <h2 className="text-2xl font-bold">{match.teamAway.name}</h2>
+                      <div className="text-sm text-slate-400">Away</div>
+                  </div>
               </div>
-            )}
+          </CardContent>
+      </Card>
 
-            {formType === "assist" && (
-              <>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Assisting player</label>
-                  <Select value={assistPlayer} onValueChange={setAssistPlayer}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select assisting player" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {getTeamPlayers(formTeamSide).active.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          #{p.number} {p.name}
-                        </SelectItem>
+      {/* Events Table */}
+      <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>Match Events Log</CardTitle>
+                <CardDescription>Chronological list of all recorded incidents.</CardDescription>
+              </div>
+              <Button onClick={() => setIsModalOpen(true)} className="gap-2">
+                  <Plus className="w-4 h-4" /> Add Event
+              </Button>
+          </CardHeader>
+          <CardContent>
+              <Table>
+                  <TableHeader>
+                      <TableRow>
+                          <TableHead className="w-[80px]">Time</TableHead>
+                          <TableHead className="w-[120px]">Type</TableHead>
+                          <TableHead>Team</TableHead>
+                          <TableHead>Description</TableHead>
+                      </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                      {events.map((ev) => (
+                          <TableRow key={ev.id}>
+                              <TableCell className="font-mono font-medium">{ev.time}'</TableCell>
+                              <TableCell className="capitalize">
+                                  <Badge variant="outline">{ev.type}</Badge>
+                              </TableCell>
+                              <TableCell>{ev.teamSide === "home" ? match.teamHome.name : match.teamAway.name}</TableCell>
+                              <TableCell>
+                                  {ev.type === "goal" && `Goal by ${getPlayerName(ev.teamSide, ev.playerId)}`}
+                                  {ev.type === "card" && `${ev.cardType} Card: ${getPlayerName(ev.teamSide, ev.playerId)}`}
+                                  {ev.type === "substitution" && `OUT: ${getPlayerName(ev.teamSide, ev.outPlayerId)} | IN: ${getPlayerName(ev.teamSide, ev.inPlayerId)}`}
+                                  {ev.type === "injury" && `Injury: ${getPlayerName(ev.teamSide, ev.playerId)}`}
+                                  {ev.type === "assist" && `Assist: ${getPlayerName(ev.teamSide, ev.assistingPlayerId)} -> ${getPlayerName(ev.teamSide, ev.targetPlayerId)}`}
+                                  {(ev.type === "corner" || ev.type === "throw in") && `${ev.type} by ${getPlayerName(ev.teamSide, ev.playerId)}`}
+                              </TableCell>
+                          </TableRow>
                       ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">
-                    Player to whom was assisted
-                  </label>
-                  <Select value={assistTarget} onValueChange={setAssistTarget}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select target player" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {getTeamPlayers(formTeamSide).active.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          #{p.number} {p.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </>
-            )}
-
-            {formType === "card" && (
-              <>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Player</label>
-                  <Select value={cardPlayer} onValueChange={setCardPlayer}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select player" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {getTeamPlayers(formTeamSide).active.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          #{p.number} {p.name}
-                        </SelectItem>
-                      ))}
-                      {/* if you later want to allow cards to bench, you can map bench here too */}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Card type</label>
-                  <Select
-                    value={cardType}
-                    onValueChange={(v) => setCardType(v as any)}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="yellow">Yellow</SelectItem>
-                      <SelectItem value="second-yellow">Second yellow</SelectItem>
-                      <SelectItem value="red">Red</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </>
-            )}
-
-            {formType === "substitution" && (
-              <>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Player out (active)</label>
-                  <Select value={subOut} onValueChange={setSubOut}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select player to change" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {getTeamPlayers(formTeamSide).active.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          #{p.number} {p.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Player in (bench)</label>
-                  <Select value={subIn} onValueChange={setSubIn}>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select player from bench" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {getTeamPlayers(formTeamSide).bench.length === 0 && (
-                        <SelectItem value="__none" disabled>
-                          No bench players
-                        </SelectItem>
+                      {events.length === 0 && (
+                          <TableRow>
+                              <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">No events recorded yet.</TableCell>
+                          </TableRow>
                       )}
-                      {getTeamPlayers(formTeamSide).bench.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          #{p.number} {p.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </>
-            )}
+                  </TableBody>
+              </Table>
+          </CardContent>
+      </Card>
 
-            {formType === "injury" && (
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Injured player</label>
-                <Select value={injuryPlayer} onValueChange={setInjuryPlayer}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select player" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {getTeamPlayers(formTeamSide).active.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        #{p.number} {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+      {/* Add Event Modal Overlay */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+            <Card className="w-full max-w-lg shadow-2xl">
+                <CardHeader>
+                    <CardTitle>Record New Event</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                    
+                    <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium">Time (min)</label>
+                            <Input type="number" value={formTime} onChange={e => setFormTime(e.target.value)} placeholder="e.g. 45" />
+                        </div>
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium">Team</label>
+                            <Select value={formTeamSide} onValueChange={(v) => setFormTeamSide(v as TeamSide)}>
+                                <SelectTrigger><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="home">{match.teamHome.name} (Home)</SelectItem>
+                                    <SelectItem value="away">{match.teamAway.name} (Away)</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </div>
 
-            {formType === "throw in" && (
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Player who threw in</label>
-                <Select value={throwInPlayer} onValueChange={setThrowInPlayer}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select player" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {getTeamPlayers(formTeamSide).active.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        #{p.number} {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium">Event Type</label>
+                        <Select value={formType} onValueChange={(v) => setFormType(v as EventType)}>
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="goal">Goal</SelectItem>
+                                <SelectItem value="card">Card</SelectItem>
+                                <SelectItem value="substitution">Substitution</SelectItem>
+                                <SelectItem value="assist">Assist</SelectItem>
+                                <SelectItem value="injury">Injury</SelectItem>
+                                <SelectItem value="corner">Corner</SelectItem>
+                                <SelectItem value="throw in">Throw In</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
 
-            {formType === "corner" && (
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Player who cornored</label>
-                <Select value={cornerPlayer} onValueChange={setCornerPlayer}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select player" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {getTeamPlayers(formTeamSide).active.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        #{p.number} {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+                    {/* DYNAMIC FIELDS BASED ON TYPE */}
+                    <div className="p-4 bg-slate-50 rounded-lg space-y-4 border">
+                        
+                        {/* Primary Player Selection (Scorer, Carded, Injured, Sub Out, Assister) */}
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium">
+                                {formType === "goal" ? "Scorer" : 
+                                 formType === "substitution" ? "Player OUT (Active)" : 
+                                 formType === "assist" ? "Assisting Player" :
+                                 "Player"}
+                            </label>
+                            <Select value={primaryPlayerId} onValueChange={setPrimaryPlayerId}>
+                                <SelectTrigger><SelectValue placeholder="Select Player" /></SelectTrigger>
+                                <SelectContent>
+                                    {getTeamPlayers(formTeamSide).active.map(p => (
+                                        <SelectItem key={p.id} value={p.id}>#{p.number} {p.name}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
 
-            <div className="flex justify-end gap-3 pt-2">
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleAddEvent}>Add event</Button>
-            </div>
-          </div>
+                        {/* Secondary Player Selection (Sub In, Target of Assist) */}
+                        {["substitution", "assist"].includes(formType) && (
+                            <div className="space-y-2">
+                                <label className="text-sm font-medium">
+                                    {formType === "substitution" ? "Player IN (Bench)" : "Goal Scorer (Target)"}
+                                </label>
+                                <Select value={secondaryPlayerId} onValueChange={setSecondaryPlayerId}>
+                                    <SelectTrigger><SelectValue placeholder="Select Player" /></SelectTrigger>
+                                    <SelectContent>
+                                        {(formType === "substitution" 
+                                            ? getTeamPlayers(formTeamSide).bench 
+                                            : getTeamPlayers(formTeamSide).active // Target of assist must be on field
+                                        ).map(p => (
+                                            <SelectItem key={p.id} value={p.id}>#{p.number} {p.name}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        )}
+
+                        {/* Card Specifics */}
+                        {formType === "card" && (
+                            <div className="space-y-2">
+                                <label className="text-sm font-medium">Card Color</label>
+                                <Select value={cardType} onValueChange={(v: any) => setCardType(v)}>
+                                    <SelectTrigger><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="yellow">Yellow</SelectItem>
+                                        <SelectItem value="second-yellow">Second Yellow (Red)</SelectItem>
+                                        <SelectItem value="red">Straight Red</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex justify-end gap-3 pt-4">
+                        <Button variant="outline" onClick={() => setIsModalOpen(false)}>Cancel</Button>
+                        <Button onClick={handleAddEvent}>Confirm Event</Button>
+                    </div>
+                </CardContent>
+            </Card>
         </div>
       )}
     </div>

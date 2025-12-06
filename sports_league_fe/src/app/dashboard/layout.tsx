@@ -167,6 +167,13 @@ export default function DashboardLayout({
       icon: LayoutDashboard,
       roles: ["Player"],
     },
+    // referee SPECIFIC
+     {
+      text: "My Dashboard",
+      href: "/dashboard/referee",
+      icon: ClipboardList,
+      roles: ["Referee"],
+    },
     // SHARED STATS
     {
       text: "League Standings",
@@ -181,12 +188,6 @@ export default function DashboardLayout({
       roles: ["Administrator", "Coach", "Referee", "Player", "Medical Staff"],
     },
     // ROLE SPECIFIC
-    {
-      text: "Log Match Result",
-      href: "/dashboard/referee",
-      icon: ClipboardList,
-      roles: ["Referee"],
-    },
     {
       text: "Manage Teams",
       href: "/dashboard/teams",
