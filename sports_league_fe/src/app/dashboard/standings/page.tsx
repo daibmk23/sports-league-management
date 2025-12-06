@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   Card,
   CardContent,
@@ -16,13 +16,23 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { MOCK_STANDINGS } from "@/lib/mock-data";
+import api from "@/lib/api";
 
 export default function LeagueStandingsPage() {
-  // In the final application, MOCK_STANDINGS will be replaced by an
-  // API fetch call to your Django backend, which retrieves the computed
-  // league standings data (FR-4.11.2, FR-4.12.1).
-  const standings = MOCK_STANDINGS;
+  const [standings, setStandings] = useState<any[]>([]);
+
+  useEffect(() => {
+    const fetchStandings = async () => {
+      try {
+        const response = await api.get('/statistics/standings/');
+        // Backend returns: { standings: [...] }
+        setStandings(response.data.standings || []);
+      } catch (error) {
+        console.error("Failed to fetch standings", error);
+      }
+    };
+    fetchStandings();
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -52,7 +62,7 @@ export default function LeagueStandingsPage() {
             <TableBody>
               {standings.map((team) => (
                 <TableRow key={team.team}>
-                  <TableCell className="font-medium">{team.rank}</TableCell>
+                  <TableCell className="font-medium">{team.rank_no || team.rank}</TableCell>
                   <TableCell className="font-semibold">{team.team}</TableCell>
                   <TableCell className="text-right">{team.played}</TableCell>
                   <TableCell className="text-right">{team.w}</TableCell>

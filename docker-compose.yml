@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  backend:
+    build: 
+      context: ./sports_league_be
+    volumes:
+      - ./sports_league_be:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+    environment:
+      - DB_HOST=db
+      - DB_NAME=sports_league
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - DB_PORT=3306
+    command: python manage.py runserver 0.0.0.0:8000
+
+  db:
+    image: mysql:8.0
+    environment:
+      - MYSQL_DATABASE=sports_league
+      - MYSQL_USER=user
+      - MYSQL_PASSWORD=password
+      - MYSQL_ROOT_PASSWORD=rootpassword
+    ports:
+      - "3307:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./sports_league_be/api/schemas/init.sql:/docker-entrypoint-initdb.d/init.sql
+    # Basic healthcheck to ensure db is ready before backend tries to connect (though depends_on doesn't wait for health, it helps)
+    healthcheck:
+      test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+volumes:
+  db_data:
