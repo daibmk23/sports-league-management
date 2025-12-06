@@ -12,17 +12,18 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ShieldCheck, User, Lock } from 'lucide-react'; // Added Football icon
+import { ShieldCheck, User, Lock } from 'lucide-react';
 import Image from 'next/image';
+import { MOCK_USERS } from "@/lib/mock-data"; 
 
-// This is the User type we'll use across the app
+// FIXED: Changed 'username' to 'name' to match MOCK_USERS and Dashboard expectations
 type UserType = {
   id: string;
-  username: string;
+  name: string; 
   role: 'Player' | 'Coach' | 'Referee' | 'Administrator' | 'Medical Staff';
+  team?: string;
 };
 
-// Helper component for input with an icon
 const InputWithIcon = ({ id, label, placeholder, type = 'text', value, onChange, IconComponent }: {
     id: string;
     label: string;
@@ -48,22 +49,19 @@ const InputWithIcon = ({ id, label, placeholder, type = 'text', value, onChange,
     </div>
 );
 
-
 export default function LoginPage() {
-  const [username, setUsername] = useState('');
+  const [inputName, setInputName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   
-  // If a user is already stored in localStorage, auto-redirect to dashboard
   useEffect(() => {
     try {
       const existing = localStorage.getItem('sport_league_user');
       if (existing) {
-        // Send them to their dashboard automatically
         window.location.href = '/dashboard';
       }
     } catch (e) {
-      // ignore storage errors
+      // ignore
     }
   }, []);
 
@@ -71,91 +69,90 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
 
-    //mock authentication:
-    if (!username || !password) {
-      setError('Please enter both username and password.');
+    if (!inputName) {
+      setError('Please enter a username.');
       return;
     }
 
-    let role: UserType['role'] = 'Player';
-    if (username.toLowerCase().includes('admin')) {
-      role = 'Administrator';
-    } else if (username.toLowerCase().includes('coach')) {
-      role = 'Coach';
-    } else if (username.toLowerCase().includes('ref')) {
-      role = 'Referee';
-    } else if (username.toLocaleLowerCase().includes('med')){
-      role = 'Medical Staff';
+    // 1. SEARCH MOCK DATA
+    const foundUser = MOCK_USERS.find(
+        (u) => u.name.toLowerCase() === inputName.toLowerCase()
+    );
+
+    let userToStore: UserType;
+
+    if (foundUser) {
+        // FIXED: Mapping foundUser.name to 'name' property
+        userToStore = {
+            id: foundUser.id,
+            name: foundUser.name, 
+            role: foundUser.role,
+            team: foundUser.team,
+        };
+    } else {
+        // Fallback for random names not in mock DB
+        let role: UserType['role'] = 'Player';
+        if (inputName.toLowerCase().includes('admin')) role = 'Administrator';
+        else if (inputName.toLowerCase().includes('coach')) role = 'Coach';
+        else if (inputName.toLowerCase().includes('ref')) role = 'Referee';
+        else if (inputName.toLowerCase().includes('med')) role = 'Medical Staff';
+
+        userToStore = {
+            id: 'user-generic-' + Date.now(),
+            name: inputName,
+            role: role,
+        };
     }
 
-    const mockUser: UserType = {
-      id: 'user-123',
-      username: username,
-      role: role,
-    };
-
-    // 1. Save the user to localStorage to simulate a "session"
+    // 2. Save session
     try {
-      localStorage.setItem('sport_league_user', JSON.stringify(mockUser));
+      localStorage.setItem('sport_league_user', JSON.stringify(userToStore));
     } catch (e) {
-      setError('Failed to log in. Please enable cookies and local storage.');
+      setError('LocalStorage failed.');
       return;
     }
 
+    // 3. Redirect
     let dashboardPath = '/dashboard';
-      switch (role) {
-        case 'Referee':
-          dashboardPath = 'dashboard/referee';
-          break;
-        case 'Coach':
-          dashboardPath = 'dashboard/coach';
-          break;
-        case 'Administrator':
-          dashboardPath = 'dashboard/admin';
-          break;
-        case 'Player':
-          dashboardPath = 'dashboard/player';
-          break;
-        case 'Medical Staff':
-          dashboardPath = 'dashboard/medical-staff';
-          break;
-        default:
+      switch (userToStore.role) {
+        case 'Referee': dashboardPath = '/dashboard/referee'; break;
+        case 'Coach': dashboardPath = '/dashboard/coach'; break;
+        case 'Administrator': dashboardPath = '/dashboard/admin'; break;
+        case 'Player': dashboardPath = '/dashboard/player-view'; break;
+        case 'Medical Staff': dashboardPath = '/dashboard/medical-staff'; break;
+        default: dashboardPath = '/dashboard';
       }
     window.location.href = dashboardPath;
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4 bg-linear-to-br from-blue-50 to-blue-50">
+    <div className="flex min-h-screen items-center justify-center p-4 bg-gradient-to-br from-blue-50 to-indigo-50">
       <Card className="w-full max-w-md shadow-2xl border-t-8 border-t-blue-600">
         <CardHeader>
-          <div className="flex flex-col items-center justify-center p-4 bg-white/70 rounded-lg">
-            {/* Logo area - made slightly larger and centered */}
-            <div className="h-24 w-24 mb-3 relative">
-                {/* Placeholder for a football-related logo if the image path is not available */}
-                <Image src="/logo.jpg" alt="Logo" fill className="object-cover rounded-full" />
+          <div className="flex flex-col items-center justify-center p-4">
+            <div className="h-24 w-24 mb-3 relative bg-gray-200 rounded-full flex items-center justify-center overflow-hidden">
+                {/* Fallback if image missing */}
+                <ShieldCheck className="w-12 h-12 text-gray-400"/>
             </div>
             <CardTitle className="text-3xl font-extrabold text-center text-gray-800 mb-1">
               SLMS
             </CardTitle>
-            <CardDescription className="text-center text-md text-gray-600">
-              Sports League Management System
-            </CardDescription>
+            <CardDescription>Sports League Management System</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
-          <CardDescription className="text-center mb-6 font-medium text-gray-700">
-              Please sign in to access your dashboard
+          <CardDescription className="text-center mb-6 font-medium text-gray-700 bg-yellow-50 p-2 rounded border border-yellow-200">
+              Dev Hint: Login as <b>player_baris</b> or <b>emiralp ilgen</b>
           </CardDescription>
           <form onSubmit={handleSubmit} className="space-y-6">
             <InputWithIcon
                 id="username"
                 label="Username"
-                placeholder="e.g., coach_user"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                placeholder="e.g., player_baris"
+                value={inputName}
+                onChange={(e) => setInputName(e.target.value)}
                 IconComponent={User}
             />
-
             <InputWithIcon
                 id="password"
                 label="Password"
@@ -165,30 +162,15 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 IconComponent={Lock}
             />
+            {error && <p className="text-sm text-red-600 font-medium">{error}</p>}
             
-            {error && (
-              <p className="text-sm text-red-600 font-medium">{error}</p>
-            )}
-            
-            <Button type="submit" className="w-full mt-6 py-2 h-10 bg-blue-600 hover:bg-blue-700 transition-colors">
-              <ShieldCheck className="h-4 w-4 mr-2" /> Sign In Securely
+            <Button type="submit" className="w-full mt-6 bg-blue-600 hover:bg-blue-700">
+              <ShieldCheck className="h-4 w-4 mr-2" /> Sign In
             </Button>
-            
-            <p className="text-center text-sm text-gray-600 mt-4">
-              Don’t have an account?{" "}
-              <a
-                href="/register"
-                className="text-blue-600 hover:underline font-semibold"
-              >
-                Register here
-              </a>
-            </p>
           </form>
         </CardContent>
         <CardFooter className="bg-slate-50 border-t justify-center p-3">
-          <p className="text-xs text-center text-gray-500">
-            © 2025 CS353 - Group 10 | All rights reserved.
-          </p>
+          <p className="text-xs text-gray-500">© 2025 CS353 - Group 10</p>
         </CardFooter>
       </Card>
     </div>
