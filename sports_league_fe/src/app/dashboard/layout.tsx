@@ -178,7 +178,7 @@ export default function DashboardLayout({
       roles: ["Administrator", "Coach", "Referee", "Player", "Medical Staff"],
     },
     {
-      text: "Top Players",
+      text: "Players Stats",
       href: "/dashboard/players",
       icon: BarChart2,
       roles: ["Administrator", "Coach", "Referee", "Player", "Medical Staff"],
@@ -186,6 +186,12 @@ export default function DashboardLayout({
     {
       text: "Log Match Result",
       href: "/dashboard/matches",
+      icon: ClipboardList,
+      roles: ["Referee"],
+    },
+    {
+      text: "Player Incidents",
+      href: "/dashboard/incidents",
       icon: ClipboardList,
       roles: ["Referee"],
     },
@@ -198,6 +204,12 @@ export default function DashboardLayout({
     {
       text: "Manage Users",
       href: "/dashboard/users",
+      icon: ShieldCheck,
+      roles: ["Administrator"],
+    },
+    {
+      text: "Unlock Results",
+      href: "/dashboard/admin/unlock",
       icon: ShieldCheck,
       roles: ["Administrator"],
     },

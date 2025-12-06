@@ -5,7 +5,6 @@ import {
   Card,
   CardHeader,
   CardTitle,
-  CardDescription,
   CardContent,
   CardFooter,
 } from "@/components/ui/card";
@@ -14,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { ShieldCheck } from "lucide-react"; // Added icons
+import Image from 'next/image';
 
 type Role = "player" | "coach" | "referee" | "medical_staff";
 
@@ -111,21 +112,34 @@ export function RegistrationForm() {
   }
 
   return (
-    <Card className="max-w-4xl mx-auto">
-      <CardHeader>
-        <CardTitle>User Registration</CardTitle>
+    <Card className="max-w-4xl mx-auto border-4 border-t-8 border-t-blue-600 shadow-xl">
+      <CardHeader className="bg-slate-50 border-b p-4">
+        <div className="flex items-center gap-4">
+          <Image src="/logo.jpg" alt="Logo" width={50} height={50} className="rounded-full"/>
+          <div>
+            <CardTitle className="text-xl">
+              League Member Registration
+            </CardTitle>
+            <p className="text-sm text-gray-500">
+              Create your account to join the **Sports League Management System**.
+            </p>
+          </div>
+        </div>
       </CardHeader>
 
       <form onSubmit={handleSubmit}>
-        <CardContent className="space-y-8">
+        <CardContent className="space-y-8 pt-6">
+          <h3 className="text-lg font-semibold border-b pb-2">
+            Personal & Account Details
+          </h3>
           {/* COMMON FIELDS */}
           <div className="grid gap-6 md:grid-cols-2">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="user_ID">User ID</Label>
+              <Label htmlFor="user_ID">User ID (Max 8 characters)</Label>
               <Input id="user_ID" name="user_ID" maxLength={8} required />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="user_name">User name</Label>
+              <Label htmlFor="user_name">Full Name</Label>
               <Input id="user_name" name="user_name" required />
             </div>
           </div>
@@ -138,15 +152,17 @@ export function RegistrationForm() {
           <Separator />
 
           {/* ROLE SELECTOR */}
-          <div className="space-y-3">
-            <Label>Role</Label>
+          <div className="space-y-4">
+            <Label className="block text-lg font-semibold">
+              Select Your Role
+            </Label>
             <RadioGroup
-              className="flex flex-wrap gap-6"
+              className="flex flex-wrap gap-8"
               value={role}
               onValueChange={(val) => setRole(val as Role)}
             >
               {Object.entries(ROLE_LABELS).map(([value, label]) => (
-                <label key={value} className="flex items-center gap-2 cursor-pointer">
+                <label key={value} className="flex items-center gap-2 cursor-pointer font-medium">
                   <RadioGroupItem value={value} id={value} />
                   <span>{label}</span>
                 </label>
@@ -159,7 +175,9 @@ export function RegistrationForm() {
           {/* ROLE-SPECIFIC BLOCKS */}
           {role === "player" && (
             <div className="space-y-6">
-              <h3 className="text-sm font-semibold">Player info:</h3>
+              <h3 className="text-lg font-semibold border-b pb-2 text-blue-700">
+                Player Details
+              </h3>
               <div className="grid gap-6 md:grid-cols-3">
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="position">Position</Label>
@@ -184,17 +202,17 @@ export function RegistrationForm() {
                   <Input id="weight" name="weight" type="number" min={1} />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="wage">Wage</Label>
-                  <Input id="wage" name="wage" type="number" step="0.01" min={0} />
+                  <Label htmlFor="wage">Wage (Annual)</Label>
+                  <Input id="wage" name="wage" type="number" step="0.01" min={0} placeholder="0.00" />
                 </div>
               </div>
               <div className="grid gap-6 md:grid-cols-2">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="contract_date">Contract start date</Label>
+                  <Label htmlFor="contract_date">Contract Start Date</Label>
                   <Input id="contract_date" name="contract_date" type="date" />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="contract_end_date">Contract end date</Label>
+                  <Label htmlFor="contract_end_date">Contract End Date</Label>
                   <Input id="contract_end_date" name="contract_end_date" type="date" />
                 </div>
               </div>
@@ -203,10 +221,12 @@ export function RegistrationForm() {
 
           {role === "coach" && (
             <div className="space-y-6">
-              <h3 className="text-sm font-semibold">Coach info:</h3>
+              <h3 className="text-lg font-semibold border-b pb-2 text-red-700">
+                Coach Details
+              </h3>
               <div className="grid gap-6 md:grid-cols-2">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="prefferred_formation">Preferred formation</Label>
+                  <Label htmlFor="prefferred_formation">Preferred Formation</Label>
                   <Input
                     id="prefferred_formation"
                     name="prefferred_formation"
@@ -215,7 +235,7 @@ export function RegistrationForm() {
                 </div>
                 {/* league */}
                 <SearchableSelect
-                    label="League"
+                    label="League Affiliation"
                     name="league_name"
                     options={LEAGUES}
                     placeholder="Search league..."
@@ -224,7 +244,7 @@ export function RegistrationForm() {
               <div className="grid gap-6 md:grid-cols-2">
                 {/* team */}
                 <SearchableSelect
-                  label="Team"
+                  label="Team Affiliation"
                   name="team_name"
                   options={TEAMS}
                   placeholder="Search team..."
@@ -235,14 +255,16 @@ export function RegistrationForm() {
 
           {role === "referee" && (
             <div className="space-y-6">
-              <h3 className="text-sm font-semibold">Referee info:</h3>
+              <h3 className="text-lg font-semibold border-b pb-2 text-yellow-700">
+                Referee Details
+              </h3>
               <div className="grid gap-6 md:grid-cols-3">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="licence_no">Licence no</Label>
+                  <Label htmlFor="licence_no">Licence No</Label>
                   <Input id="licence_no" name="licence_no" required />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="years_of_experience">Years of experience</Label>
+                  <Label htmlFor="years_of_experience">Years of Experience</Label>
                   <Input
                     id="years_of_experience"
                     name="years_of_experience"
@@ -257,12 +279,12 @@ export function RegistrationForm() {
 
           {role === "medical_staff" && (
             <div className="space-y-6">
-              <h3 className="text-sm font-semibold">
-                Medical staff info:
+              <h3 className="text-lg font-semibold border-b pb-2 text-indigo-700">
+                Medical Staff Details
               </h3>
               <div className="grid gap-6 md:grid-cols-3">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="year_of_experience">Years of experience</Label>
+                  <Label htmlFor="year_of_experience">Years of Experience</Label>
                   <Input
                     id="year_of_experience"
                     name="year_of_experience"
@@ -272,13 +294,13 @@ export function RegistrationForm() {
                   />
                 </div>
                 <SearchableSelect
-                  label="League"
+                  label="League Affiliation"
                   name="league_name"
                   options={LEAGUES}
                   placeholder="Search league..."
                 />
                 <SearchableSelect
-                  label="Team"
+                  label="Team Affiliation"
                   name="team_name"
                   options={TEAMS}
                   placeholder="Search team..."
@@ -288,8 +310,13 @@ export function RegistrationForm() {
           )}
         </CardContent>
 
-        <CardFooter className="flex justify-end">
-          <Button type="submit">Register</Button>
+        <CardFooter className="flex justify-between bg-slate-50 border-t p-4">
+          <p className="text-sm text-gray-500">
+            By registering, you agree to the league's terms and conditions.
+          </p>
+          <Button type="submit" className="px-8 bg-blue-600 hover:bg-blue-500 text-white">
+            Register Account
+          </Button>
         </CardFooter>
       </form>
     </Card>
