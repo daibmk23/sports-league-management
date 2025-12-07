@@ -1,8 +1,9 @@
 -- 1) Base user table
 CREATE TABLE IF NOT EXISTS user (
     user_ID VARCHAR(8),
-    user_name VARCHAR(50) NOT NULL UNIQUE,
+    user_name VARCHAR(50) NOT NULL,
     password VARCHAR(100) NOT NULL,
+    is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
     PRIMARY KEY (user_ID)
 );
 
@@ -186,6 +187,56 @@ CREATE TABLE IF NOT EXISTS `match` (
     CHECK (week >= 0)
 );
 
+-- Ensure non-negative scores on update
+DELIMITER //
+CREATE TRIGGER IF NOT EXISTS trg_check_nonnegative_score BEFORE UPDATE ON `match`
+FOR EACH ROW
+BEGIN
+    IF NEW.host_team_score < 0 OR NEW.away_team_score < 0 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Scores cannot be negative';
+    END IF;
+END//
+DELIMITER ;
+
+-- Auto-suspend player on red card (sets canPlay = FALSE)
+DELIMITER //
+CREATE TRIGGER IF NOT EXISTS trg_red_card_suspend AFTER INSERT ON player_card_history
+FOR EACH ROW
+BEGIN
+    IF NEW.card_type IN ('Red', 'Yellow-Red') THEN
+        UPDATE player SET canPlay = FALSE WHERE user_ID = NEW.player_ID;
+    END IF;
+END//
+DELIMITER ;
+
+-- League standings view
+CREATE OR REPLACE VIEW league_standing_view AS
+SELECT
+    t.team_ID,
+    t.name AS team_name,
+    t.leagueID,
+    m.season,
+    SUM(CASE WHEN m.match_id IS NOT NULL THEN 1 ELSE 0 END) AS played,
+    SUM(CASE WHEN m.host_team_ID = t.team_ID AND m.host_team_score > m.away_team_score THEN 1
+             WHEN m.away_team_ID = t.team_ID AND m.away_team_score > m.host_team_score THEN 1
+             ELSE 0 END) AS wins,
+    SUM(CASE WHEN m.host_team_score = m.away_team_score AND m.match_id IS NOT NULL THEN 1 ELSE 0 END) AS draws,
+    SUM(CASE WHEN m.host_team_ID = t.team_ID AND m.host_team_score < m.away_team_score THEN 1
+             WHEN m.away_team_ID = t.team_ID AND m.away_team_score < m.host_team_score THEN 1
+             ELSE 0 END) AS losses,
+    SUM(CASE WHEN m.host_team_ID = t.team_ID THEN m.host_team_score ELSE m.away_team_score END) AS goals_for,
+    SUM(CASE WHEN m.host_team_ID = t.team_ID THEN m.away_team_score ELSE m.host_team_score END) AS goals_against,
+    (SUM(CASE WHEN m.host_team_ID = t.team_ID THEN m.host_team_score ELSE m.away_team_score END) -
+     SUM(CASE WHEN m.host_team_ID = t.team_ID THEN m.away_team_score ELSE m.host_team_score END)) AS goal_diff,
+    (SUM(CASE
+         WHEN (m.host_team_ID = t.team_ID AND m.host_team_score > m.away_team_score) OR (m.away_team_ID = t.team_ID AND m.away_team_score > m.host_team_score) THEN 3
+         WHEN m.host_team_score = m.away_team_score AND m.match_id IS NOT NULL THEN 1
+         ELSE 0 END)) AS points
+FROM team t
+LEFT JOIN `match` m
+  ON (m.host_team_ID = t.team_ID OR m.away_team_ID = t.team_ID)
+GROUP BY t.team_ID, t.name, t.leagueID, m.season;
+
 -- 13) Player report – depends on admin
 CREATE TABLE IF NOT EXISTS player_report (
     report_ID VARCHAR(8),
@@ -290,3 +341,81 @@ CREATE TABLE IF NOT EXISTS training_roster (
     FOREIGN KEY (training_ID) REFERENCES training (training_ID) ON DELETE CASCADE
     -- If training is deleted, roster is deleted
 );
+
+-- 21) Medical approval (optional workflow)
+CREATE TABLE IF NOT EXISTS medical_approval (
+    approval_ID INT AUTO_INCREMENT,
+    player_ID VARCHAR(8) NOT NULL,
+    injury_ID INT,
+    match_id VARCHAR(8),
+    training_ID VARCHAR(8),
+    coach_ID VARCHAR(8),
+    staff_ID VARCHAR(8),
+    approved BOOLEAN DEFAULT FALSE,
+    note VARCHAR(255),
+    PRIMARY KEY (approval_ID),
+    FOREIGN KEY (player_ID, injury_ID) REFERENCES injury_history (user_ID, injury_ID) ON DELETE CASCADE,
+    FOREIGN KEY (match_id) REFERENCES `match` (match_id) ON DELETE SET NULL,
+    FOREIGN KEY (training_ID) REFERENCES training (training_ID) ON DELETE SET NULL,
+    FOREIGN KEY (coach_ID) REFERENCES coach (user_ID) ON DELETE SET NULL,
+    FOREIGN KEY (staff_ID) REFERENCES medical_staff (user_ID) ON DELETE SET NULL
+);
+
+-- Prevent inserting injured players into match roster without approval
+DELIMITER //
+CREATE TRIGGER IF NOT EXISTS trg_block_injured_roster BEFORE INSERT ON match_roster_player
+FOR EACH ROW
+BEGIN
+    DECLARE inj_count INT DEFAULT 0;
+    DECLARE appr_count INT DEFAULT 0;
+    SELECT COUNT(*) INTO inj_count FROM injury_history WHERE user_ID = NEW.player_ID AND recovery_time > 0;
+    IF inj_count > 0 THEN
+        SELECT COUNT(*) INTO appr_count FROM medical_approval 
+          WHERE player_ID = NEW.player_ID AND match_id = NEW.match_id AND approved = TRUE;
+        IF appr_count = 0 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Player is injured and lacks medical approval for this match';
+        END IF;
+    END IF;
+END//
+DELIMITER ;
+
+-- Update canPlay when league week changes
+DELIMITER //
+CREATE TRIGGER IF NOT EXISTS trg_league_week_update AFTER UPDATE ON league
+FOR EACH ROW
+BEGIN
+    IF NEW.week <> OLD.week THEN
+        -- Injured players remain unavailable
+        UPDATE player p
+        SET p.canPlay = FALSE
+        WHERE EXISTS (SELECT 1 FROM injury_history ih WHERE ih.user_ID = p.user_ID AND ih.recovery_time > 0);
+
+        -- Players with red/yellow-red in previous week of this league become unavailable
+        UPDATE player p
+        SET p.canPlay = FALSE
+        WHERE EXISTS (
+            SELECT 1
+            FROM player_card_history pch
+            JOIN `match` m ON m.match_id = pch.match_id
+            WHERE pch.player_ID = p.user_ID
+              AND m.leagueID = NEW.leagueID
+              AND m.week = NEW.week - 1
+              AND pch.card_type IN ('Red','Yellow-Red')
+        );
+
+        -- Everyone else can play
+        UPDATE player p
+        SET p.canPlay = TRUE
+        WHERE NOT EXISTS (SELECT 1 FROM injury_history ih WHERE ih.user_ID = p.user_ID AND ih.recovery_time > 0)
+          AND NOT EXISTS (
+            SELECT 1
+            FROM player_card_history pch
+            JOIN `match` m ON m.match_id = pch.match_id
+            WHERE pch.player_ID = p.user_ID
+              AND m.leagueID = NEW.leagueID
+              AND m.week = NEW.week - 1
+              AND pch.card_type IN ('Red','Yellow-Red')
+          );
+    END IF;
+END//
+DELIMITER ;
