@@ -75,6 +75,7 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
 interface SidebarProfileProps {
   name: string;
   role: string; // display label
+  userId?: string;
   isExpanded: boolean;
   onSignOut: () => void;
 }
@@ -82,6 +83,7 @@ interface SidebarProfileProps {
 const SidebarProfile: React.FC<SidebarProfileProps> = ({
   name,
   role,
+  userId,
   isExpanded,
   onSignOut,
 }) => {
@@ -109,6 +111,11 @@ const SidebarProfile: React.FC<SidebarProfileProps> = ({
               {safeName}
             </h4>
             <span className="text-xs text-gray-500 truncate">{role}</span>
+            {userId && (
+              <span className="text-[11px] text-gray-400 truncate">
+                ID: {userId}
+              </span>
+            )}
           </div>
         </div>
 
@@ -133,7 +140,7 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [user, setUser] = useState<{ name: string; role: UserRole } | null>(
+  const [user, setUser] = useState<{ name: string; role: UserRole; id?: string } | null>(
     null
   );
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
@@ -144,7 +151,7 @@ export default function DashboardLayout({
     const userJson = localStorage.getItem("sport_league_user");
     if (userJson) {
       try {
-        const parsed = JSON.parse(userJson) as { name?: string; role?: string };
+        const parsed = JSON.parse(userJson) as { name?: string; role?: string; id?: string; user_id?: string };
 
         const rawRole = (parsed.role || "").toString().toLowerCase();
         let normalizedRole: UserRole = "player";
@@ -174,6 +181,7 @@ export default function DashboardLayout({
         setUser({
           name: parsed.name || "User",
           role: normalizedRole,
+          id: parsed.id || parsed.user_id,
         });
       } catch (e) {
         console.error("Error parsing user json", e);
@@ -197,6 +205,13 @@ export default function DashboardLayout({
     admin: "Administrator",
     medical_staff: "Medical Staff",
   };
+
+  const manageTeamText =
+    user?.role === "admin"
+      ? "Manage Teams"
+      : user?.role === "coach"
+        ? "Manage Team"
+        : "Manage Team";
 
   const allLinks: {
     text: string;
@@ -235,7 +250,7 @@ export default function DashboardLayout({
       roles: ["admin", "coach", "referee", "player", "medical_staff"],
     },
     {
-      text: "Manage Teams",
+      text: manageTeamText,
       href: "/dashboard/teams",
       icon: Users,
       roles: ["admin", "coach"],
@@ -309,6 +324,7 @@ export default function DashboardLayout({
         <SidebarProfile
           name={user?.name || "Guest"}
           role={displayRole}
+          userId={user?.id}
           isExpanded={isSidebarExpanded}
           onSignOut={handleSignOut}
         />

@@ -3,6 +3,7 @@
 import React from "react";
 import { useRouter } from "next/navigation";
 import { MOCK_MATCHES, MOCK_USERS } from "@/lib/mock-data";
+import api from "@/lib/api";
 import {
   Card,
   CardHeader,
@@ -42,24 +43,41 @@ function deriveUniqueTeams() {
 
 export default function AdminMatchesPage() {
   const router = useRouter();
+  const [error, setError] = React.useState<string | null>(null);
+
   React.useEffect(() => {
     try {
       const raw = localStorage.getItem("sport_league_user");
       if (!raw) return router.push("/dashboard");
       const parsed = JSON.parse(raw);
-      if (parsed.role !== "Administrator") router.push("/dashboard");
+      const role = (parsed.role || "").toString().toLowerCase();
+      if (role !== "administrator" && role !== "admin") router.push("/dashboard");
     } catch (err) {
       router.push("/dashboard");
     }
   }, [router]);
   const [matches, setMatches] = React.useState(() => MOCK_MATCHES.map((m) => ({ ...m })));
+
+  React.useEffect(() => {
+    const fetchMatches = async () => {
+      try {
+        const res = await api.get("/match/list/");
+        if (res.data?.matches) {
+          setMatches(res.data.matches);
+        }
+      } catch (err) {
+        setError("Backend fetch failed. Showing mock data.");
+      }
+    };
+    fetchMatches();
+  }, []);
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [creating, setCreating] = React.useState(false);
   const [form, setForm] = React.useState<Partial<EditableMatch>>({});
 
   const referees = MOCK_USERS.filter((u) => u.role === "Referee");
   const teams = deriveUniqueTeams();
-  const currentMatch = editingId ? MOCK_MATCHES.find((m) => m.id === editingId) ?? null : null;
+  const currentMatch = editingId ? matches.find((m) => m.id === editingId) ?? null : null;
 
   const getPlayersForSide = (side: "home" | "away") => {
     // Prefer currentMatch rosters when editing
@@ -80,7 +98,7 @@ export default function AdminMatchesPage() {
   };
 
   function startEdit(mId: string) {
-    const m = MOCK_MATCHES.find((x) => x.id === mId);
+    const m = matches.find((x) => x.id === mId);
     if (!m) return;
     setForm({
       id: m.id,
@@ -115,12 +133,31 @@ export default function AdminMatchesPage() {
     setEditingId(null);
   }
 
-  function save() {
+  async function save() {
     // Minimal validation
     if (!form.date || !form.teamHomeName || !form.teamAwayName) return;
+    setError(null);
+
+    // Map team names to ids if available
+    const teamIdByName = new Map<string, string>();
+    matches.forEach((m) => {
+      if (m.teamHome?.name) teamIdByName.set(m.teamHome.name, m.teamHome.id);
+      if (m.teamAway?.name) teamIdByName.set(m.teamAway.name, m.teamAway.id);
+    });
+    teams.forEach((t) => teamIdByName.set(t.name, t.id));
+
+    const hostId = teamIdByName.get(form.teamHomeName || "");
+    const awayId = teamIdByName.get(form.teamAwayName || "");
+
+    const dateParts = form.date.split("-");
+    const day = Number(dateParts[2] || 1);
+    const month = Number(dateParts[1] || 1);
+    const year = Number(dateParts[0] || 2025);
+    const week = form.round ?? 1;
+    const season = "2025/26";
 
     if (creating) {
-      const newId = `m${MOCK_MATCHES.length + 1}`;
+      const newId = `m${matches.length + 1}`;
       const newMatch: any = {
         id: newId,
         round: form.round ?? 1,
@@ -134,41 +171,79 @@ export default function AdminMatchesPage() {
         refereeId: form.refereeId,
         events: form.events ?? [],
       };
-      MOCK_MATCHES.push(newMatch);
-      setMatches(MOCK_MATCHES.map((m) => ({ ...m })));
+      try {
+        if (hostId && awayId) {
+          await api.post("/admin/matches/", {
+            match_id: newId,
+            host_team_ID: hostId,
+            away_team_ID: awayId,
+            day,
+            month,
+            year,
+            week,
+            season,
+            leagueID: form.league || null,
+            host_team_score: form.homeScore ?? 0,
+            away_team_score: form.awayScore ?? 0,
+          });
+        }
+      } catch (err: any) {
+        setError(err?.response?.data?.error || "Backend create failed; using mock only.");
+      }
+      const updatedList = matches.concat(newMatch);
+      setMatches(updatedList);
       setCreating(false);
       setForm({});
       return;
     }
 
     if (editingId) {
-      const idx = MOCK_MATCHES.findIndex((m) => m.id === editingId);
+      const idx = matches.findIndex((m) => m.id === editingId);
       if (idx === -1) return;
       const updated: any = {
-        ...MOCK_MATCHES[idx],
-        round: form.round ?? MOCK_MATCHES[idx].round,
-        date: form.date ?? MOCK_MATCHES[idx].date,
+        ...matches[idx],
+        round: form.round ?? matches[idx].round,
+        date: form.date ?? matches[idx].date,
         league: form.league,
-        teamHome: { ...MOCK_MATCHES[idx].teamHome, name: form.teamHomeName ?? MOCK_MATCHES[idx].teamHome.name },
-        teamAway: { ...MOCK_MATCHES[idx].teamAway, name: form.teamAwayName ?? MOCK_MATCHES[idx].teamAway.name },
-        status: form.status ?? MOCK_MATCHES[idx].status,
-        score: typeof form.homeScore !== "undefined" || typeof form.awayScore !== "undefined" ? `${form.homeScore ?? 0} - ${form.awayScore ?? 0}` : MOCK_MATCHES[idx].score,
+        teamHome: { ...matches[idx].teamHome, name: form.teamHomeName ?? matches[idx].teamHome.name },
+        teamAway: { ...matches[idx].teamAway, name: form.teamAwayName ?? matches[idx].teamAway.name },
+        status: form.status ?? matches[idx].status,
+        score: typeof form.homeScore !== "undefined" || typeof form.awayScore !== "undefined" ? `${form.homeScore ?? 0} - ${form.awayScore ?? 0}` : matches[idx].score,
         finalized: !!form.finalized,
         refereeId: form.refereeId,
-        events: form.events ?? MOCK_MATCHES[idx].events,
+        events: form.events ?? matches[idx].events,
       };
-      MOCK_MATCHES[idx] = updated;
-      setMatches(MOCK_MATCHES.map((m) => ({ ...m })));
+      try {
+        await api.put(`/admin/matches/${editingId}/`, {
+          host_team_score: form.homeScore,
+          away_team_score: form.awayScore,
+          day,
+          month,
+          year,
+          week,
+          season,
+          leagueID: form.league,
+          host_team_ID: hostId,
+          away_team_ID: awayId,
+        });
+      } catch (err: any) {
+        setError(err?.response?.data?.error || "Backend update failed; mock updated locally.");
+      }
+      const copy = matches.slice();
+      copy[idx] = updated;
+      setMatches(copy);
       setEditingId(null);
       setForm({});
     }
   }
 
-  function remove(id: string) {
-    const idx = MOCK_MATCHES.findIndex((m) => m.id === id);
+  async function remove(id: string) {
+    // Optional: not implemented in backend; just remove locally for now.
+    const idx = matches.findIndex((m) => m.id === id);
     if (idx === -1) return;
-    MOCK_MATCHES.splice(idx, 1);
-    setMatches(MOCK_MATCHES.map((m) => ({ ...m })));
+    const copy = matches.slice();
+    copy.splice(idx, 1);
+    setMatches(copy);
     setEditingId(null);
   }
 
@@ -180,6 +255,11 @@ export default function AdminMatchesPage() {
           <CardDescription>Create and edit matches, assign referees, and correct finalized results.</CardDescription>
         </CardHeader>
         <CardContent>
+          {error && (
+            <div className="mb-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </div>
+          )}
           <div className="mb-4 flex justify-between">
             <div />
             <div className="flex gap-2">

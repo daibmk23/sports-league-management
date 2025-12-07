@@ -50,7 +50,7 @@ const InputWithIcon = ({ id, label, placeholder, type = 'text', value, onChange,
 );
 
 export default function LoginPage() {
-  const [inputName, setInputName] = useState('');
+  const [inputUserId, setInputUserId] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
@@ -69,8 +69,8 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
 
-    if (!inputName || !password) {
-      setError('Please enter both username and password.');
+    if (!inputUserId || !password) {
+      setError('Please enter both user ID and password.');
       return;
     }
 
@@ -78,7 +78,7 @@ export default function LoginPage() {
       const { default: api } = await import('@/lib/api');
 
       const response = await api.post('/auth/login/', {
-        username: inputName,
+        user_id: inputUserId,
         password: password
       });
 
@@ -89,8 +89,8 @@ export default function LoginPage() {
       // We might want to decode token or just use the role returned.
 
       const userToStore = {
-        id: data.id || 'unknown-id', // Backend might not return ID directly in login, but we can verify
-        name: inputName,
+        id: data.user_id || data.id || inputUserId || 'unknown-id', // Backend now returns user_id
+        name: data.username || inputUserId,
         role: normalizedRole, // Capitalize for consistency
         token: data.token
       };
@@ -142,16 +142,13 @@ export default function LoginPage() {
           </div>
         </CardHeader>
         <CardContent>
-          <CardDescription className="text-center mb-6 font-medium text-gray-700 bg-yellow-50 p-2 rounded border border-yellow-200">
-            Dev Hint: Login as <b>player_baris</b> or <b>emiralp ilgen</b>
-          </CardDescription>
           <form onSubmit={handleSubmit} className="space-y-6">
             <InputWithIcon
-              id="username"
-              label="Username"
-              placeholder="e.g., player_baris"
-              value={inputName}
-              onChange={(e) => setInputName(e.target.value)}
+              id="user_id"
+              label="User ID"
+              placeholder="e.g., 12345678"
+              value={inputUserId}
+              onChange={(e) => setInputUserId(e.target.value)}
               IconComponent={User}
             />
             <InputWithIcon

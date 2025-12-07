@@ -11,8 +11,21 @@ import {
 } from "@/components/ui/card";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
+import { useRouter } from "next/navigation";
 
 export default function UnlockResultsPage() {
+  const router = useRouter();
+  React.useEffect(() => {
+    try {
+      const raw = localStorage.getItem("sport_league_user");
+      if (!raw) return router.push("/dashboard");
+      const parsed = JSON.parse(raw);
+      const role = (parsed.role || "").toString().toLowerCase();
+      if (role !== "administrator" && role !== "admin") router.push("/dashboard");
+    } catch (err) {
+      router.push("/dashboard");
+    }
+  }, [router]);
   // For the mock: operate directly on the in-memory MOCK_MATCHES array.
   const [matches, setMatches] = React.useState(() => MOCK_MATCHES.slice());
 
