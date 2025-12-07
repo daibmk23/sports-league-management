@@ -17,12 +17,13 @@ import {
   ClipboardList,
   BarChart2,
   LayoutDashboard,
-  Calendar
+  Calendar,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-// --- Helper Components ---
+type UserRole = "player" | "coach" | "referee" | "admin" | "medical_staff";
+
 
 interface SidebarItemProps {
   icon: React.ElementType;
@@ -53,7 +54,11 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
           }
         `}
       >
-        <Icon className={`w-5 h-5 flex-shrink-0 ${active ? "text-white" : "text-gray-500"}`} />
+        <Icon
+          className={`w-5 h-5 flex-shrink-0 ${
+            active ? "text-white" : "text-gray-500"
+          }`}
+        />
         <span
           className={`
             overflow-hidden transition-all duration-300 whitespace-nowrap font-medium text-sm
@@ -69,7 +74,7 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
 
 interface SidebarProfileProps {
   name: string;
-  role: string;
+  role: string; // display label
   isExpanded: boolean;
   onSignOut: () => void;
 }
@@ -80,14 +85,15 @@ const SidebarProfile: React.FC<SidebarProfileProps> = ({
   isExpanded,
   onSignOut,
 }) => {
-  // SAFEGUARD: Handle undefined/null name to prevent charAt crash
   const safeName = name || "User";
   const initial = safeName.charAt(0).toUpperCase();
 
   return (
     <div className="border-t border-gray-200 mt-auto pt-4 pb-4 px-2">
       <div
-        className={`flex items-center ${isExpanded ? "justify-between" : "justify-center"}`}
+        className={`flex items-center ${
+          isExpanded ? "justify-between" : "justify-center"
+        }`}
       >
         <div className="flex items-center overflow-hidden">
           <div className="flex-shrink-0 w-9 h-9 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center font-bold">
@@ -99,35 +105,37 @@ const SidebarProfile: React.FC<SidebarProfileProps> = ({
               ${isExpanded ? "w-32 opacity-100" : "w-0 opacity-0"}
             `}
           >
-            <h4 className="text-sm font-semibold text-gray-800 truncate">{safeName}</h4>
-            <span className="text-xs text-gray-500 truncate capitalize">{role}</span>
+            <h4 className="text-sm font-semibold text-gray-800 truncate">
+              {safeName}
+            </h4>
+            <span className="text-xs text-gray-500 truncate">{role}</span>
           </div>
         </div>
-        
+
         {isExpanded && (
-            <Button
-              onClick={onSignOut}
-              variant="ghost"
-              size="icon"
-              className="text-gray-400 hover:text-red-500 hover:bg-red-50"
-              title="Sign Out"
-            >
-              <LogOut className="w-4 h-4" />
-            </Button>
+          <Button
+            onClick={onSignOut}
+            variant="ghost"
+            size="icon"
+            className="text-gray-400 hover:text-red-500 hover:bg-red-50"
+            title="Sign Out"
+          >
+            <LogOut className="w-4 h-4" />
+          </Button>
         )}
       </div>
     </div>
   );
 };
 
-// --- Main Layout ---
-
 export default function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [user, setUser] = useState<{ name: string; role: string } | null>(null);
+  const [user, setUser] = useState<{ name: string; role: UserRole } | null>(
+    null
+  );
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
@@ -135,76 +143,119 @@ export default function DashboardLayout({
   useEffect(() => {
     const userJson = localStorage.getItem("sport_league_user");
     if (userJson) {
-        try {
-            setUser(JSON.parse(userJson));
-        } catch (e) {
-            console.error("Error parsing user json", e);
+      try {
+        const parsed = JSON.parse(userJson) as { name?: string; role?: string };
+
+        const rawRole = (parsed.role || "").toString().toLowerCase();
+        let normalizedRole: UserRole = "player";
+
+        switch (rawRole) {
+          case "player":
+            normalizedRole = "player";
+            break;
+          case "admin":
+          case "administrator":
+            normalizedRole = "admin";
+            break;
+          case "coach":
+            normalizedRole = "coach";
+            break;
+          case "referee":
+            normalizedRole = "referee";
+            break;
+          case "medical staff":
+          case "medical_staff":
+            normalizedRole = "medical_staff";
+            break;
+          default:
+            normalizedRole = "player";
         }
+
+        setUser({
+          name: parsed.name || "User",
+          role: normalizedRole,
+        });
+      } catch (e) {
+        console.error("Error parsing user json", e);
+      }
     } else {
-        // DEFAULT MOCK LOGIN for development
-        // This matches the top scorer in your mock data
-        setUser({ name: "Emiralp İlgen", role: "Player" });
+      // DEV fallback user
+      setUser({ name: "Emiralp İlgen", role: "player" });
     }
   }, []);
+
 
   const handleSignOut = () => {
     localStorage.removeItem("sport_league_user");
     router.push("/");
   };
 
-  const allLinks = [
-    // Shared / Admin Portal
+  const roleLabelMap: Record<UserRole, string> = {
+    player: "Player",
+    coach: "Coach",
+    referee: "Referee",
+    admin: "Administrator",
+    medical_staff: "Medical Staff",
+  };
+
+  const allLinks: {
+    text: string;
+    href: string;
+    icon: React.ElementType;
+    roles: UserRole[];
+  }[] = [
     {
       text: "Main Portal",
       href: "/dashboard",
       icon: Home,
-      roles: ["Administrator", "Coach", "Medical Staff"], 
+      roles: ["admin", "coach", "medical_staff"],
     },
-    // PLAYER SPECIFIC
     {
       text: "My Dashboard",
       href: "/dashboard/player-view",
       icon: LayoutDashboard,
-      roles: ["Player"],
+      roles: ["player"],
     },
-    // referee SPECIFIC
-     {
+    {
       text: "My Dashboard",
       href: "/dashboard/referee",
       icon: ClipboardList,
-      roles: ["Referee"],
+      roles: ["referee"],
     },
-    // SHARED STATS
     {
       text: "League Standings",
       href: "/dashboard/standings",
       icon: Trophy,
-      roles: ["Administrator", "Coach", "Referee", "Player", "Medical Staff"],
+      roles: ["admin", "coach", "referee", "player", "medical_staff"],
     },
     {
       text: "League Stats",
       href: "/dashboard/players",
       icon: BarChart2,
-      roles: ["Administrator", "Coach", "Referee", "Player", "Medical Staff"],
+      roles: ["admin", "coach", "referee", "player", "medical_staff"],
     },
-    // ROLE SPECIFIC
     {
       text: "Manage Teams",
       href: "/dashboard/teams",
       icon: Users,
-      roles: ["Administrator", "Coach"],
+      roles: ["admin", "coach"],
     },
     {
       text: "System Admin",
       href: "/dashboard/admin",
       icon: ShieldCheck,
-      roles: ["Administrator"],
+      roles: ["admin"],
     },
   ];
 
   const sidebarLinks = user
     ? allLinks.filter((link) => link.roles.includes(user.role))
     : [];
+
+  const displayRole =
+    user && roleLabelMap[user.role as UserRole]
+      ? roleLabelMap[user.role as UserRole]
+      : "Visitor";
 
   return (
     <div className="flex min-h-screen bg-slate-50">
@@ -215,13 +266,18 @@ export default function DashboardLayout({
           ${isSidebarExpanded ? "w-64" : "w-20"}
         `}
       >
-        {/* Header */}
         <div className="flex items-center h-16 px-4 border-b border-gray-100">
-          <div className={`flex items-center gap-2 ${isSidebarExpanded ? "opacity-100" : "opacity-0 w-0 overflow-hidden"}`}>
-             <div className="bg-blue-600 p-1.5 rounded text-white">
-                <Trophy className="w-5 h-5" />
-             </div>
-             <span className="font-bold text-lg text-slate-800 tracking-tight whitespace-nowrap">LeagueManager</span>
+          <div
+            className={`flex items-center gap-2 ${
+              isSidebarExpanded ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
+            }`}
+          >
+            <div className="bg-blue-600 p-1.5 rounded text-white">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <span className="font-bold text-lg text-slate-800 tracking-tight whitespace-nowrap">
+              LeagueManager
+            </span>
           </div>
           <Button
             variant="ghost"
@@ -229,11 +285,14 @@ export default function DashboardLayout({
             onClick={() => setIsSidebarExpanded(!isSidebarExpanded)}
             className={`ml-auto ${!isSidebarExpanded && "mx-auto"}`}
           >
-            {isSidebarExpanded ? <ChevronLeft className="w-4 h-4"/> : <ChevronRight className="w-4 h-4"/>}
+            {isSidebarExpanded ? (
+              <ChevronLeft className="w-4 h-4" />
+            ) : (
+              <ChevronRight className="w-4 h-4" />
+            )}
           </Button>
         </div>
 
-        {/* Navigation */}
         <nav className="flex-1 px-3 py-6 space-y-1">
           {sidebarLinks.map((link) => (
             <SidebarItem
@@ -247,32 +306,28 @@ export default function DashboardLayout({
           ))}
         </nav>
 
-        {/* User Profile */}
         <SidebarProfile
           name={user?.name || "Guest"}
-          role={user?.role || "Visitor"}
+          role={displayRole}
           isExpanded={isSidebarExpanded}
           onSignOut={handleSignOut}
         />
       </aside>
 
-      {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Top Header */}
         <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-8 sticky top-0 z-10">
-           <h1 className="text-xl font-bold text-gray-800">
-             {sidebarLinks.find(l => l.href === pathname)?.text || "Dashboard"}
-           </h1>
-           <div className="flex items-center gap-4">
-               <Badge variant="outline" className="px-3 py-1 bg-slate-50">Season 2025/26</Badge>
-           </div>
+          <h1 className="text-xl font-bold text-gray-800">
+            {sidebarLinks.find((l) => l.href === pathname)?.text || "Dashboard"}
+          </h1>
+          <div className="flex items-center gap-4">
+            <Badge variant="outline" className="px-3 py-1 bg-slate-50">
+              Season 2025/26
+            </Badge>
+          </div>
         </header>
 
-        {/* Scrollable Page Content */}
         <div className="flex-1 overflow-y-auto p-8">
-            <div className="max-w-7xl mx-auto">
-                {children}
-            </div>
+          <div className="max-w-7xl mx-auto">{children}</div>
         </div>
       </main>
     </div>

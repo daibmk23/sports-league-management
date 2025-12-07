@@ -4,43 +4,73 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
+type UserRole =
+  | "player"
+  | "coach"
+  | "referee"
+  | "admin"
+  | "medical_staff";
+
 export default function DashboardRedirect() {
   const router = useRouter();
 
   useEffect(() => {
-    // 1. Get user from storage
     const userJson = localStorage.getItem("sport_league_user");
-    
+
     if (!userJson) {
-      // No user? Go back to login
       router.replace("/");
       return;
     }
 
     try {
-      const user = JSON.parse(userJson);
-      
-      // 2. Redirect based on Role
-      switch (user.role) {
-        case "Player":
-          router.replace("/dashboard/player-view");
+      const user = JSON.parse(userJson) as { role?: string };
+
+      // support both old ("Admin", "Medical Staff") and new ("admin", "medical_staff") values
+      const rawRole = (user.role || "").toString().toLowerCase();
+
+      let normalizedRole: UserRole = "player";
+      switch (rawRole) {
+        case "player":
+          normalizedRole = "player";
           break;
-        case "Administrator":
-          router.replace("/dashboard/admin");
+        case "admin":
+        case "administrator":
+          normalizedRole = "admin";
           break;
-        case "Coach":
-          router.replace("/dashboard/coach");
+        case "coach":
+          normalizedRole = "coach";
           break;
-        case "Referee":
-          router.replace("/dashboard/referee");
+        case "referee":
+          normalizedRole = "referee";
           break;
-        case "Medical Staff":
-          router.replace("/dashboard/medical-staff");
+        case "medical staff":
+        case "medical_staff":
+          normalizedRole = "medical_staff";
           break;
         default:
-          // Fallback if role is unknown
-          console.error("Unknown role:", user.role);
+          console.error("Unknown role in storage:", user.role);
+          localStorage.removeItem("sport_league_user");
           router.replace("/");
+          return;
+      }
+
+      // redirect based on normalizedRole
+      switch (normalizedRole) {
+        case "player":
+          router.replace("/dashboard/player-view");
+          break;
+        case "admin":
+          router.replace("/dashboard/admin");
+          break;
+        case "coach":
+          router.replace("/dashboard/coach");
+          break;
+        case "referee":
+          router.replace("/dashboard/referee");
+          break;
+        case "medical_staff":
+          router.replace("/dashboard/medical-staff");
+          break;
       }
     } catch (error) {
       console.error("Error parsing user data:", error);
@@ -49,7 +79,6 @@ export default function DashboardRedirect() {
     }
   }, [router]);
 
-  // Show a loading spinner while redirecting
   return (
     <div className="flex h-screen w-full items-center justify-center bg-gray-50">
       <div className="flex flex-col items-center gap-4">

@@ -1,5 +1,5 @@
 "use client";
-
+import Link from "next/link";
 import React, { useState, useEffect } from 'react';
 import { Button } from "@/components/ui/button";
 import {
@@ -84,13 +84,14 @@ export default function LoginPage() {
 
       const data = response.data;
 
+      const normalizedRole = (data.role || 'player').toLowerCase();
       // Data should contain: { token, message, role, ... }
       // We might want to decode token or just use the role returned.
 
       const userToStore = {
         id: data.id || 'unknown-id', // Backend might not return ID directly in login, but we can verify
         name: inputName,
-        role: data.role ? data.role.charAt(0).toUpperCase() + data.role.slice(1) : 'Player', // Capitalize for consistency
+        role: normalizedRole, // Capitalize for consistency
         token: data.token
       };
 
@@ -169,8 +170,14 @@ export default function LoginPage() {
             </Button>
           </form>
         </CardContent>
-        <CardFooter className="bg-slate-50 border-t justify-center p-3">
-          <p className="text-xs text-gray-500">© 2025 CS353 - Group 10</p>
+        <CardFooter className="bg-slate-50 border-t justify-between p-3 text-xs text-gray-500">
+          <p>© 2025 CS353 - Group 10</p>
+            <div>
+                Don&apos;t have an account?{" "}
+              <Link href="/register" className="text-blue-600 hover:underline">
+                Register
+              </Link>
+            </div>
         </CardFooter>
       </Card>
     </div>

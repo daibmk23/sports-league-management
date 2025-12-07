@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Card,
   CardHeader,
@@ -104,11 +105,57 @@ const ROLE_LABELS: Record<Role, string> = {
 
 export function RegistrationForm() {
   const [role, setRole] = useState<Role>("player");
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const router = useRouter();
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    console.log("role=", role, "data=", Object.fromEntries(formData.entries()));
+    setError(null);
+    setSuccess(null);
+
+    const username =
+      (formData.get("user_name") as string | null)?.trim() ||
+      (formData.get("user_ID") as string | null)?.trim() ||
+      "";
+    const password = (formData.get("password") as string | null) || "";
+
+    if (!username || !password) {
+      setError("Username and password are required.");
+      return;
+    }
+
+    const payload: Record<string, any> = {
+      username,
+      password,
+      role,
+    };
+
+    if (role === "player") {
+      payload.position = (formData.get("position") as string | null) || undefined;
+      payload.age = formData.get("age")
+        ? Number(formData.get("age"))
+        : undefined;
+      payload.nationality =
+        (formData.get("nationality") as string | null) || undefined;
+    }
+
+    try {
+      setSubmitting(true);
+      const { default: api } = await import("@/lib/api");
+      await api.post("/auth/register/", payload);
+      setSuccess("Account created. You can now sign in.");
+      // Small delay so the user can read the success message
+      setTimeout(() => router.push("/login"), 500);
+    } catch (err: any) {
+      const message =
+        err?.response?.data?.error || "Registration failed. Please try again.";
+      setError(message);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -314,9 +361,17 @@ export function RegistrationForm() {
           <p className="text-sm text-gray-500">
             By registering, you agree to the league's terms and conditions.
           </p>
-          <Button type="submit" className="px-8 bg-blue-600 hover:bg-blue-500 text-white">
-            Register Account
-          </Button>
+          <div className="flex items-center gap-3">
+            {error && <span className="text-sm text-red-600 font-medium">{error}</span>}
+            {success && <span className="text-sm text-green-600 font-medium">{success}</span>}
+            <Button
+              type="submit"
+              className="px-8 bg-blue-600 hover:bg-blue-500 text-white"
+              disabled={submitting}
+            >
+              {submitting ? "Submitting..." : "Register Account"}
+            </Button>
+          </div>
         </CardFooter>
       </form>
     </Card>

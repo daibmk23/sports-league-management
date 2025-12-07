@@ -18,7 +18,9 @@ def register(request):
     data = parse_body(request)
     username = data.get('username') # Frontend still sends 'username'
     password = data.get('password')
-    role = data.get('role', 'player') # Default to player
+    # Normalize roles such as "Administrator" -> "admin"
+    raw_role = data.get('role', 'player')
+    role = str(raw_role).lower().replace(' ', '_')
     
     # Collect extra data for specific roles
     extra_data = {

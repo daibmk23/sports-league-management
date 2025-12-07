@@ -17,7 +17,8 @@ class UserModel:
         Uses a transaction to ensure integrity.
         """
         user_id = UserModel.generate_id()
-        hashed_password = password # no hashing for now
+        # Hash the password before persisting so we never store plaintext
+        hashed_password = make_password(password)
         
         # Define role table map
         role_tables = {
@@ -107,5 +108,10 @@ class UserModel:
 
     @staticmethod
     def check_password(plain_password, hashed_password):
-        # return check_password(plain_password, hashed_password)
-        return plain_password == hashed_password
+        # Support both hashed (new) and legacy plaintext entries
+        return check_password(plain_password, hashed_password) or plain_password == hashed_password
+
+    @staticmethod
+    def generate_id(length=8):
+        """Generate a random alphanumeric ID for new users."""
+        return ''.join(random.choices(string.ascii_letters + string.digits, k=length))
