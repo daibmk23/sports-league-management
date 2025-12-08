@@ -2,6 +2,20 @@ from api.utils.db_utils import execute_query
 from django.db import connection
 from datetime import date
 import uuid
+from django.db import connection
+
+
+def ensure_status_column():
+    """Add status_code column if it doesn't exist (for compatibility with older DBs)."""
+    with connection.cursor() as cursor:
+        cursor.execute("SHOW COLUMNS FROM `match` LIKE 'status_code';")
+        exists = cursor.fetchone()
+        if not exists:
+            try:
+                cursor.execute("ALTER TABLE `match` ADD COLUMN status_code TINYINT DEFAULT 0 NOT NULL;")
+            except Exception:
+                # Ignore if another process added it concurrently
+                pass
 import time
 
 class MatchModel:
@@ -14,6 +28,7 @@ class MatchModel:
         """
         Returns matches compatible with MOCK_MATCHES structure.
         """
+        ensure_status_column()
         # We need to construct the date string and infer status.
         # MySQL CONCAT for date: CONCAT(day, ' ', month, ' ', year) - needs month name?
         # Frontend expects "YYYY-MM-DD" or similar accessible format.
@@ -74,6 +89,7 @@ class MatchModel:
         """
         Insert a new match row. Expects host_team_ID, away_team_ID, day, month, year, week, season, leagueID.
         """
+        ensure_status_column()
         host = payload.get("host_team_ID")
         away = payload.get("away_team_ID")
         if not host or not away:
