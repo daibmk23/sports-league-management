@@ -2,7 +2,6 @@
 
 import React, { useMemo, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { MOCK_MATCHES } from "@/lib/mock-data";
 import {
   Card,
   CardHeader,
@@ -28,7 +27,7 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { 
+import {
   CircleGauge, 
   Files, 
   RectangleVertical, 
@@ -37,10 +36,23 @@ import {
   MapPin,
   ChevronRight
 } from "lucide-react";
+import { Match } from "@/lib/mock-data";
+import WeeklyCalendar from "@/components/dashboard/weekly-calendar";
+import {
+  LEAGUE_DATE_KEY,
+  loadLeagueDate,
+  statusLabelFrom,
+  statusCodeFrom,
+} from "@/lib/match-utils";
+import api from "@/lib/api";
 
 export default function RefereeDashboardPage() {
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<{name: string} | null>(null);
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [leagueDate, setLeagueDate] = useState<Date>(() => loadLeagueDate());
+  const [selectedDate, setSelectedDate] = useState<Date>(() => loadLeagueDate());
+  const [error, setError] = useState<string | null>(null);
 
   // 1. Simulate getting logged-in Referee
   useEffect(() => {
@@ -52,37 +64,76 @@ export default function RefereeDashboardPage() {
     }
   }, []);
 
+  useEffect(() => {
+    const fetchMatches = async () => {
+      try {
+        const res = await api.get("/referee/matches/");
+        if (res.data?.matches) {
+          const mapped = res.data.matches.map((m: any) => ({
+            id: m.match_id,
+            round: m.week,
+            date: m.match_date,
+            league: m.leagueID,
+            status: m.status || "Pending",
+            status_code: statusCodeFrom(m.status),
+            teamHome: { name: m.host_team },
+            teamAway: { name: m.away_team },
+            refereeId: m.referee_id || m.refereeId,
+            score: `${m.host_team_score ?? 0} - ${m.away_team_score ?? 0}`,
+            kickoffTime: m.kickoff_time,
+            location: m.venue,
+          }));
+          setMatches(mapped);
+        }
+      } catch (err: any) {
+        setError("Failed to load assignments from backend.");
+      }
+    };
+    fetchMatches();
+  }, []);
+
   // 2. Filters State
   const [selectedLeague, setSelectedLeague] = useState<string>("all");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
 
   // 3. Data Processing
   // Extract Unique Filter Options
-  const leagues = useMemo(() => ["all", ...Array.from(new Set(MOCK_MATCHES.map(m => m.league ?? "").filter(Boolean)))], []);
-  const statuses = useMemo(() => ["all", ...Array.from(new Set(MOCK_MATCHES.map(m => m.status)))], []);
+  const leagues = useMemo(() => ["all", ...Array.from(new Set(matches.map(m => m.league ?? "").filter(Boolean)))], [matches]);
+  const statuses = useMemo(
+    () => ["all", ...Array.from(new Set(matches.map((m) => statusLabelFrom(m.status_code, m.status))))],
+    [matches]
+  );
 
   // Filter Logic
   const filteredMatches = useMemo(() => {
-    // For demo: showing all matches. In real app, filter by ref assignment ID
-    return MOCK_MATCHES.filter((m) => {
-      if (selectedStatus !== "all" && m.status !== selectedStatus) return false;
+    return matches.filter((m) => {
+      const label = statusLabelFrom(m.status_code, m.status);
+      if (selectedStatus !== "all" && label !== selectedStatus) return false;
       if (selectedLeague !== "all" && m.league !== selectedLeague) return false;
       return true;
     });
-  }, [selectedStatus, selectedLeague]);
+  }, [selectedStatus, selectedLeague, matches]);
 
   // Find "Next Match" (First Pending match)
   const nextMatch = useMemo(() => {
-      return MOCK_MATCHES.find(m => m.status === "Pending");
-  }, []);
+      return matches.find((m) => {
+        const code = m.status_code ?? statusCodeFrom(m.status);
+        return code === 0 || code === 1;
+      });
+  }, [matches]);
 
   // Calculate Mock Stats (In real app, fetch these from backend)
   const stats = {
-      matchesOfficiated: 14,
-      pendingReports: filteredMatches.filter(m => m.status === "Pending").length,
+      matchesOfficiated: matches.length,
+      pendingReports: filteredMatches.filter((m) => {
+        const code = m.status_code ?? statusCodeFrom(m.status);
+        return code === 0 || code === 1 || code === 2;
+      }).length,
       yellowCardsGiven: 23,
       redCardsGiven: 2
   };
+
+  const refereeId = (currentUser as any)?.id || (currentUser as any)?.user_id;
 
   const handleRecord = (matchId: string) => {
     router.push(`/dashboard/referee/match?matchId=${matchId}`);
@@ -186,6 +237,18 @@ export default function RefereeDashboardPage() {
           </Card>
       </div>
 
+      <WeeklyCalendar
+        matches={matches}
+        role="referee"
+        leagueDate={leagueDate}
+        currentWeekDate={leagueDate}
+        allowPastWeeks
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+        focusRefereeId={refereeId}
+        onViewMatch={(match) => handleRecord(match.id)}
+      />
+
       {/* 3. WORKBOARD (Match List) */}
       <div id="workboard" className="space-y-4">
         <div className="flex items-center justify-between">
@@ -227,32 +290,38 @@ export default function RefereeDashboardPage() {
                 </TableHeader>
                 <TableBody>
                 {filteredMatches.length > 0 ? (
-                    filteredMatches.map((m) => (
-                    <TableRow key={m.id}>
-                        <TableCell>
-                            <div className="flex flex-col">
-                                <span className="font-bold text-slate-700">{m.teamHome.name} vs {m.teamAway.name}</span>
-                                <span className="text-xs text-muted-foreground">ID: {m.id} • {m.date}</span>
-                            </div>
-                        </TableCell>
-                        <TableCell>{m.league || "General"}</TableCell>
-                        <TableCell>
-                            <Badge variant={m.status === 'Completed' ? 'secondary' : 'default'} className={m.status === 'Pending' ? 'bg-blue-100 text-blue-700 hover:bg-blue-200' : ''}>
-                                {m.status}
-                            </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                        <Button
-                            size="sm"
-                            variant={m.status === "Completed" ? "outline" : "default"}
-                            onClick={() => handleRecord(m.id)}
-                            className={m.status !== "Completed" ? "bg-slate-900 text-white" : ""}
-                        >
-                            {m.status === "Completed" ? "View Report" : "Enter Result"}
-                        </Button>
-                        </TableCell>
-                    </TableRow>
-                    ))
+                    filteredMatches.map((m) => {
+                      const statusLabel = statusLabelFrom(m.status_code, m.status);
+                      const code = m.status_code ?? statusCodeFrom(m.status);
+                      const isEnded = code === 3;
+                      const isPending = code === 0 || code === 1;
+                      return (
+                        <TableRow key={m.id}>
+                            <TableCell>
+                                <div className="flex flex-col">
+                                    <span className="font-bold text-slate-700">{m.teamHome.name} vs {m.teamAway.name}</span>
+                                    <span className="text-xs text-muted-foreground">ID: {m.id} • {m.date}</span>
+                                </div>
+                            </TableCell>
+                            <TableCell>{m.league || "General"}</TableCell>
+                            <TableCell>
+                                <Badge variant={isEnded ? 'secondary' : 'default'} className={isPending ? 'bg-blue-100 text-blue-700 hover:bg-blue-200' : ''}>
+                                    {statusLabel}
+                                </Badge>
+                            </TableCell>
+                            <TableCell className="text-right">
+                            <Button
+                                size="sm"
+                                variant={isEnded ? "outline" : "default"}
+                                onClick={() => handleRecord(m.id)}
+                                className={!isEnded ? "bg-slate-900 text-white" : ""}
+                            >
+                                {isEnded ? "View Report" : "Enter Result"}
+                            </Button>
+                            </TableCell>
+                        </TableRow>
+                      );
+                    })
                 ) : (
                     <TableRow>
                         <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">

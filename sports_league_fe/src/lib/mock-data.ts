@@ -15,15 +15,21 @@ export type Team = {
   bench?: Player[];
 };
 
+export type MatchStatusCode = 0 | 1 | 2 | 3;
+
 // we extend status AND add optional league
 export type Match = {
   id: string;
   round: number;
+  week?: number;
   teamHome: Team;
   teamAway: Team;
-  status: "Pending" | "Completed";
+  status: "Pending" | "Roster Uploaded" | "Playing" | "Ended" | "Completed" | string;
+  status_code?: MatchStatusCode;
   score?: string;
   date: string; // YYYY-MM-DD
+  kickoffTime?: string;
+  location?: string;
   league?: string; // optional so old code won't explode
   finalized?: boolean; // whether result is locked/finalized by referee
   refereeId?: string; // assigned referee (user id)
@@ -67,7 +73,6 @@ export type User = {
 // --- MOCK DATABASE HELPER FUNCTIONS ---
 
 const toISO = (d: Date) => d.toISOString().split("T")[0];
-const today = new Date();
 
 const getTodayDate = () => toISO(new Date());
 const getDateOffset = (days: number) => {
@@ -224,43 +229,62 @@ export const MOCK_MATCHES: Match[] = [
   {
     id: "m1",
     round: 5,
+    week: 5,
     teamHome: team1,
     teamAway: team2,
     status: "Pending",
+    status_code: 0,
     date: getTodayDate(),
+    kickoffTime: "14:00",
+    location: "Main Stadium",
+    refereeId: "u8",
     league: "CS League",
   },
   // TODAY - Completed
   {
     id: "m2",
     round: 5,
+    week: 5,
     teamHome: team3,
     teamAway: team4,
-    status: "Completed",
+    status: "Ended",
+    status_code: 3,
     score: "3 - 1",
     date: getTodayDate(),
+    kickoffTime: "16:00",
+    location: "City Pitch",
     finalized: true,
+    refereeId: "u9",
     league: "CS League",
   },
   // TODAY - Pending (DB League)
   {
     id: "m3",
     round: 6,
+    week: 6,
     teamHome: team5,
     teamAway: team6,
-    status: "Pending",
+    status: "Roster Uploaded",
+    status_code: 1,
     score: "1 - 1",
     date: getTodayDate(),
+    kickoffTime: "18:00",
+    location: "DB Arena",
+    refereeId: "u10",
     league: "DB League",
   },
   // TODAY - Completed
   {
     id: "m4",
     round: 6,
+    week: 6,
     teamHome: team7,
     teamAway: team8,
-    status: "Completed",
+    status: "Ended",
+    status_code: 3,
     date: getTodayDate(),
+    kickoffTime: "20:00",
+    location: "Training Ground 2",
     finalized: true,
     league: "CS League",
   },
@@ -268,63 +292,92 @@ export const MOCK_MATCHES: Match[] = [
   {
     id: "m5",
     round: 7,
+    week: 7,
     teamHome: team9,
     teamAway: team10,
     status: "Pending",
+    status_code: 0,
     date: getTomorrowDate(),
+    kickoffTime: "12:00",
+    location: "Youth Field",
     league: "Youth League",
   },
   // YESTERDAY - Completed
   {
     id: "m6",
     round: 4,
+    week: 4,
     teamHome: team11,
     teamAway: team12,
-    status: "Completed",
+    status: "Ended",
+    status_code: 3,
     score: "2 - 2",
     date: getYesterdayDate(),
+    kickoffTime: "17:00",
+    location: "DB Arena",
+    refereeId: "u8",
     league: "DB League",
   },
   // 2 days ago - Completed, Women League
   {
     id: "m7",
     round: 4,
+    week: 4,
     teamHome: team13,
     teamAway: team14,
-    status: "Completed",
+    status: "Ended",
+    status_code: 3,
     score: "1 - 0",
     date: getDateOffset(-2),
+    kickoffTime: "15:00",
+    location: "Women Stadium",
+    refereeId: "u9",
     league: "Women League",
   },
   // in 2 days - Pending, CS League
   {
     id: "m8",
     round: 8,
+    week: 8,
     teamHome: team1,
     teamAway: team4,
-    status: "Pending",
+    status: "Roster Uploaded",
+    status_code: 1,
     date: getDateOffset(2),
+    kickoffTime: "19:00",
+    location: "Main Stadium",
+    refereeId: "u10",
     league: "CS League",
   },
   // in 3 days - Pending, DB League
   {
     id: "m9",
     round: 8,
+    week: 8,
     teamHome: team2,
     teamAway: team5,
-    status: "Pending",
+    status: "Playing",
+    status_code: 2,
     date: getDateOffset(3),
+    kickoffTime: "21:00",
+    location: "DB Arena",
+    refereeId: "u8",
     league: "DB League",
   },
   // 3 days ago - Completed, CS League
   {
     id: "m10",
     round: 3,
+    week: 3,
     teamHome: team3,
     teamAway: team1,
-    status: "Completed",
+    status: "Ended",
+    status_code: 3,
     score: "0 - 2",
     date: getDateOffset(-3),
+    kickoffTime: "13:00",
+    location: "City Pitch",
+    refereeId: "u10",
     league: "CS League",
   },
 ];

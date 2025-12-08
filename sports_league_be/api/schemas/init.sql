@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS `match` (
     match_id VARCHAR(8),
     host_team_score INT DEFAULT 0 NOT NULL,
     away_team_score INT DEFAULT 0 NOT NULL,
+    status_code TINYINT DEFAULT 0 NOT NULL,
     day INT NOT NULL,
     month INT NOT NULL,
     year INT NOT NULL,

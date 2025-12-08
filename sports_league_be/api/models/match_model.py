@@ -1,6 +1,8 @@
 from api.utils.db_utils import execute_query
 from django.db import connection
 from datetime import date
+import uuid
+import time
 
 class MatchModel:
     """
@@ -15,7 +17,7 @@ class MatchModel:
         # We need to construct the date string and infer status.
         # MySQL CONCAT for date: CONCAT(day, ' ', month, ' ', year) - needs month name?
         # Frontend expects "YYYY-MM-DD" or similar accessible format.
-        # Status: logic to determine if Pending or Finished. 
+        # Status: use stored status_code; fallback to pending.
         # For this sample, we'll check if date < current_date -> Finished, else Pending.
         
         query = """
@@ -23,6 +25,7 @@ class MatchModel:
                 m.match_id as id,
                 m.week as round,
                 m.leagueID as league, -- Or join League table to get name
+                m.status_code,
                 -- JSON objects for teams to match specific structure if needed, 
                 -- but flat structure is easier to map in Controller. 
                 -- We will return flat and map in Python if needed, or JSON_OBJECT in MySQL 8.
@@ -78,28 +81,53 @@ class MatchModel:
         if host == away:
             raise ValueError("host_team_ID and away_team_ID must differ")
 
-        params = [
-            payload.get("match_id"),
-            int(payload.get("host_team_score", 0) or 0),
-            int(payload.get("away_team_score", 0) or 0),
-            int(payload.get("day")),
-            int(payload.get("month")),
-            int(payload.get("year")),
-            int(payload.get("week")),
-            payload.get("season"),
-            payload.get("leagueID"),
-            host,
-            away,
+        def to_int(value, default=0):
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return default
+        # Generate/accept an 8-char match_id (table is VARCHAR(8))
+        match_id = payload.get("match_id")
+        if not match_id:
+            match_id = uuid.uuid4().hex[:8]
+        match_id = str(match_id)[:8]
+        cols = ["match_id"]
+        vals = [match_id]
+        placeholders = ["%s"]
+
+        numeric_fields = [
+            ("host_team_score", to_int(payload.get("host_team_score"), 0)),
+            ("away_team_score", to_int(payload.get("away_team_score"), 0)),
+            ("day", to_int(payload.get("day"))),
+            ("month", to_int(payload.get("month"))),
+            ("year", to_int(payload.get("year"))),
+            ("week", to_int(payload.get("week"), 0)),
+            ("status_code", to_int(payload.get("status_code"), 0)),
         ]
+        for col, val in numeric_fields:
+            cols.append(col)
+            vals.append(val)
+            placeholders.append("%s")
+
+        # Season / league with safe defaults to satisfy NOT NULL/FK constraints
+        season_val = payload.get("season") or "2025/26"
+        league_val = (payload.get("leagueID") or "").strip()
+        if not league_val:
+            raise ValueError("leagueID is required")
+        league_val = league_val[:8]  # table is VARCHAR(8)
+        cols.extend(["season", "leagueID"])
+        vals.extend([season_val, league_val])
+        placeholders.extend(["%s", "%s"])
+
+        # Required team fields
+        cols.extend(["host_team_ID", "away_team_ID"])
+        vals.extend([host, away])
+        placeholders.extend(["%s", "%s"])
+
         with connection.cursor() as cursor:
             cursor.execute(
-                """
-                INSERT INTO `match`
-                  (match_id, host_team_score, away_team_score, day, month, year, week, season, leagueID, host_team_ID, away_team_ID)
-                VALUES
-                  (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                params,
+                f"INSERT INTO `match` ({', '.join(cols)}) VALUES ({', '.join(placeholders)})",
+                vals,
             )
             return cursor.lastrowid
 
@@ -117,6 +145,7 @@ class MatchModel:
             ("month", "month"),
             ("year", "year"),
             ("week", "week"),
+            ("status_code", "status_code"),
             ("season", "season"),
             ("leagueID", "leagueID"),
             ("host_team_ID", "host_team_ID"),

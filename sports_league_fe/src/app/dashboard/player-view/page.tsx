@@ -21,6 +21,9 @@ import {
     Timer
 } from "lucide-react";
 import api from "@/lib/api";
+import { Match } from "@/lib/mock-data";
+import WeeklyCalendar from "@/components/dashboard/weekly-calendar";
+import { loadLeagueDate, statusCodeFrom } from "@/lib/match-utils";
 
 // --- MAPPING CONFIGURATION ---
 // Keys: The 'name' from MOCK_USERS (Login ID)
@@ -39,6 +42,9 @@ export default function PlayerPersonalDashboard() {
     const [currentUser, setCurrentUser] = useState<{ name: string, team: string } | null>(null);
     const [myStats, setMyStats] = useState<any>(null);
     const [nextMatch, setNextMatch] = useState<any>(null);
+    const [matches, setMatches] = useState<Match[]>([]);
+    const [leagueDate, setLeagueDate] = useState<Date>(() => loadLeagueDate());
+    const [selectedDate, setSelectedDate] = useState<Date>(() => loadLeagueDate());
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -75,12 +81,25 @@ export default function PlayerPersonalDashboard() {
 
                 // Fetch Matches
                 const matchesRes = await api.get('/matches/list/');
-                const allMatches = matchesRes.data.matches || [];
+                const apiMatches: Match[] = (matchesRes.data?.matches || matchesRes.data || []).map((m: any) => ({
+                    id: m.id || m.match_id,
+                    round: m.round || m.week || 1,
+                    week: m.week,
+                    date: m.date_iso || m.date,
+                    league: m.league,
+                    status: m.status || "Pending",
+                    status_code: m.status_code ?? statusCodeFrom(m.status),
+                    teamHome: m.teamHome || { id: m.home_id, name: m.home_name, roster: [] },
+                    teamAway: m.teamAway || { id: m.away_id, name: m.away_name, roster: [] },
+                    score: m.score,
+                  }));
+                setMatches(apiMatches);
 
                 const teamName = user.team || foundStats?.team || "Unknown Team";
-                const foundMatch = allMatches.find((m: any) =>
-                    (m.teamHome.name === teamName || m.teamAway.name === teamName) && m.status === "Pending"
-                );
+                const foundMatch = apiMatches.find((m: any) => {
+                    const code = m.status_code ?? statusCodeFrom(m.status);
+                    return (m.teamHome.name === teamName || m.teamAway.name === teamName) && code !== 3;
+                });
                 setNextMatch(foundMatch);
 
             } catch (error) {
@@ -186,6 +205,17 @@ export default function PlayerPersonalDashboard() {
                     </CardContent>
                 </Card>
             </div>
+
+            <WeeklyCalendar
+                matches={matches}
+                role="player"
+                leagueDate={leagueDate}
+                currentWeekDate={leagueDate}
+                allowPastWeeks
+                selectedDate={selectedDate}
+                onSelectDate={setSelectedDate}
+                focusTeam={teamName}
+            />
 
             {/* 3. SCHEDULE */}
             <Card>

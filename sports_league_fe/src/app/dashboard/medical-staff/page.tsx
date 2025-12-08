@@ -26,6 +26,10 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import WeeklyCalendar from "@/components/dashboard/weekly-calendar";
+import { Match } from "@/lib/mock-data";
+import { loadLeagueDate } from "@/lib/match-utils";
+import api from "@/lib/api";
 
 type InjurySeverity = "Critical" | "Severe" | "Moderate" | "Minor" | "Healed";
 
@@ -103,6 +107,9 @@ const MOCK_MEDICAL_STAFF = {
 };
 
 export default function MedicalStaffPage() {
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [leagueDate, setLeagueDate] = useState<Date>(() => loadLeagueDate());
+  const [selectedDate, setSelectedDate] = useState<Date>(() => loadLeagueDate());
   const [injuries, setInjuries] = useState<InjuryRecord[]>(MOCK_INJURIES);
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState<"all" | InjurySeverity>(
@@ -119,6 +126,30 @@ export default function MedicalStaffPage() {
   );
 
   const selectedInjury = injuries.find((i) => i.id === selectedId) ?? null;
+
+  useEffect(() => {
+    const fetchMatches = async () => {
+      try {
+        const res = await api.get("/matches/list/");
+        const apiMatches: Match[] = (res.data?.matches || res.data || []).map((m: any) => ({
+          id: m.id || m.match_id,
+          round: m.round || m.week || 1,
+          week: m.week,
+          date: m.date_iso || m.date,
+          league: m.league,
+          status: m.status || "Pending",
+          status_code: m.status_code,
+          teamHome: m.teamHome || { id: m.home_id, name: m.home_name, roster: [] },
+          teamAway: m.teamAway || { id: m.away_id, name: m.away_name, roster: [] },
+          score: m.score,
+        }));
+        setMatches(apiMatches);
+      } catch (err) {
+        setMatches([]);
+      }
+    };
+    fetchMatches();
+  }, []);
 
   // modal for treatment (only end date now)
   const [isTreatmentOpen, setIsTreatmentOpen] = useState(false);
@@ -252,6 +283,17 @@ export default function MedicalStaffPage() {
     });
   }
 
+  const teamName = React.useMemo(() => {
+    const id = MOCK_MEDICAL_STAFF.teamId;
+    const match = matches.find(
+      (m) => m.teamHome.id === id || m.teamAway.id === id
+    );
+    if (match) {
+      return match.teamHome.id === id ? match.teamHome.name : match.teamAway.name;
+    }
+    return id;
+  }, [matches]);
+
   const stagedCount = Object.keys(pendingCanPlay).length;
 
   return (
@@ -262,6 +304,17 @@ export default function MedicalStaffPage() {
           Observe & update injured players of your team.
         </p>
       </div>
+
+      <WeeklyCalendar
+        matches={matches}
+        role="medical_staff"
+        leagueDate={leagueDate}
+        currentWeekDate={leagueDate}
+        allowPastWeeks
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+        focusTeam={teamName}
+      />
 
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         {/* LEFT */}

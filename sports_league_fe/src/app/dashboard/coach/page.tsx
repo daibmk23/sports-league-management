@@ -11,7 +11,14 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { MOCK_MATCHES, MOCK_USERS } from "@/lib/mock-data";
+import { Match, MOCK_USERS } from "@/lib/mock-data";
+import WeeklyCalendar from "@/components/dashboard/weekly-calendar";
+import {
+  MATCH_STATUS_META,
+  loadLeagueDate,
+  statusCodeFrom,
+  statusLabelFrom,
+} from "@/lib/match-utils";
 import api from "@/lib/api";
 
 export default function CoachDashboardPage() {
@@ -19,6 +26,9 @@ export default function CoachDashboardPage() {
   const [coachName, setCoachName] = useState<string>("Coach");
   const [squad, setSquad] = useState<any[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [leagueDate, setLeagueDate] = useState<Date>(() => loadLeagueDate());
+  const [selectedDate, setSelectedDate] = useState<Date>(() => loadLeagueDate());
 
   useEffect(() => {
     try {
@@ -37,6 +47,29 @@ export default function CoachDashboardPage() {
   }, [router]);
 
   useEffect(() => {
+    const fetchMatches = async () => {
+      try {
+        const res = await api.get("/matches/list/");
+        const apiMatches: Match[] = (res.data?.matches || res.data || []).map((m: any) => ({
+          id: m.id || m.match_id,
+          round: m.week || m.round || 1,
+          week: m.week,
+          date: m.date_iso || m.date,
+          league: m.league,
+          status: m.status || "Pending",
+          status_code: m.status_code ?? statusCodeFrom(m.status),
+          teamHome: m.teamHome || { id: m.home_id, name: m.home_name, roster: [] },
+          teamAway: m.teamAway || { id: m.away_id, name: m.away_name, roster: [] },
+        }));
+        setMatches(apiMatches);
+      } catch (err) {
+        setMatches([]);
+      }
+    };
+    fetchMatches();
+  }, []);
+
+  useEffect(() => {
     const fetchSquad = async () => {
       try {
         const res = await api.get("/coach/squad/");
@@ -49,9 +82,15 @@ export default function CoachDashboardPage() {
   }, []);
 
   const myTeam = MOCK_USERS.find((u) => u.name === coachName)?.team;
-  const teamMatches = MOCK_MATCHES.filter(
-    (m) => m.teamHome.name === myTeam || m.teamAway.name === myTeam
+  const teamMatches = matches.filter(
+    (m) => myTeam && (m.teamHome.name === myTeam || m.teamAway.name === myTeam)
   );
+
+  const handleRosterUploaded = (match: Match) => {
+    const updated = { ...match, status_code: 1, status: MATCH_STATUS_META[1].label };
+    const next = upsertMatch(matches, updated);
+    setMatches(next);
+  };
 
   return (
     <div className="space-y-6">
@@ -106,14 +145,26 @@ export default function CoachDashboardPage() {
               {squad.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="text-center text-sm text-muted-foreground">
-                    No players loaded.
-                  </TableCell>
-                </TableRow>
+            No players loaded.
+          </TableCell>
+        </TableRow>
               )}
             </TableBody>
           </Table>
         </CardContent>
       </Card>
+
+      <WeeklyCalendar
+        matches={matches}
+        role="coach"
+        leagueDate={leagueDate}
+        currentWeekDate={leagueDate}
+        allowPastWeeks
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+        focusTeam={myTeam}
+        onRosterUpload={handleRosterUploaded}
+      />
 
       <Card>
         <CardHeader>
@@ -135,7 +186,7 @@ export default function CoachDashboardPage() {
                 <TableRow key={m.id}>
                   <TableCell>{m.teamHome.name} vs {m.teamAway.name}</TableCell>
                   <TableCell>{m.date}</TableCell>
-                  <TableCell>{m.status}</TableCell>
+                  <TableCell>{statusLabelFrom(m.status_code, m.status)}</TableCell>
                   <TableCell>{m.score || "—"}</TableCell>
                 </TableRow>
               ))}

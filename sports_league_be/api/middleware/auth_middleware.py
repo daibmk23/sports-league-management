@@ -53,16 +53,18 @@ def auth_wrapper(view_func, required_roles=None):
         
         # 2. Check Roles
         if required_roles:
-            user_role = actor.get('role')
-            if user_role not in required_roles:
-                 return JsonResponse({'message': f'Forbidden! Requires one of {required_roles} Role!'}, status=403)
+            user_role = (actor.get('role') or "").lower()
+            allowed = [r.lower() for r in required_roles]
+            if user_role not in allowed:
+                 return JsonResponse({'message': f'Forbidden! Requires one of {allowed} Role!'}, status=403)
         
         return view_func(request, *args, **kwargs)
     return _wrapped_view
 
 # Specific Role Wrappers (shortcuts)
 def is_admin(view_func):
-    return auth_wrapper(view_func, required_roles=['admin'])
+    # Accept both "admin" and "administrator" roles to match frontend payloads.
+    return auth_wrapper(view_func, required_roles=['admin', 'administrator'])
 
 def is_player(view_func):
     return auth_wrapper(view_func, required_roles=['player'])

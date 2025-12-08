@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Card,
@@ -19,7 +19,9 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { MOCK_MATCHES } from "@/lib/mock-data";
+import { Match } from "@/lib/mock-data";
+import { statusCodeFrom, statusLabelFrom } from "@/lib/match-utils";
+import api from "@/lib/api";
 import { ArrowRight, Filter, Calendar } from "lucide-react";
 
 // Helper to get today's date in YYYY-MM-DD format for comparison
@@ -27,11 +29,34 @@ const getTodayDateString = () => new Date().toISOString().split('T')[0];
 
 export default function LogMatchResultPage() {
   // Filters: Status, Round, and default to Today's date
+  const [matches, setMatches] = useState<Match[]>([]);
   const [statusFilter, setStatusFilter] = useState("Pending");
   const [roundFilter, setRoundFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("today"); // Default to today's matches
 
-  const matches = MOCK_MATCHES;
+  useEffect(() => {
+    const fetchMatches = async () => {
+      try {
+        const res = await api.get("/matches/list/");
+        const apiMatches: Match[] = (res.data?.matches || res.data || []).map((m: any) => ({
+          id: m.id || m.match_id,
+          round: m.round || m.week || 1,
+          week: m.week,
+          date: m.date_iso || m.date,
+          league: m.league,
+          status: m.status || "Pending",
+          status_code: m.status_code ?? statusCodeFrom(m.status),
+          teamHome: m.teamHome || { id: m.home_id, name: m.home_name, roster: [] },
+          teamAway: m.teamAway || { id: m.away_id, name: m.away_name, roster: [] },
+          score: m.score,
+        }));
+        setMatches(apiMatches);
+      } catch (err) {
+        setMatches([]);
+      }
+    };
+    fetchMatches();
+  }, []);
   const todayDate = getTodayDateString();
 
   const filteredMatches = matches
@@ -45,7 +70,8 @@ export default function LogMatchResultPage() {
     })
     // SECOND: Filter by status
     .filter((match) => {
-      return statusFilter === "all" || match.status === statusFilter;
+      const statusLabel = statusLabelFrom(match.status_code, match.status);
+      return statusFilter === "all" || statusLabel === statusFilter;
     })
     // THIRD: Filter by round
     .filter((match) => {
@@ -92,7 +118,9 @@ export default function LogMatchResultPage() {
               <SelectContent>
                 <SelectItem value="all">All Statuses</SelectItem>
                 <SelectItem value="Pending">Pending</SelectItem>
-                <SelectItem value="Completed">Completed</SelectItem>
+                <SelectItem value="Roster Uploaded">Roster Uploaded</SelectItem>
+                <SelectItem value="Playing">Playing</SelectItem>
+                <SelectItem value="Ended">Ended</SelectItem>
               </SelectContent>
             </Select>
 
@@ -116,34 +144,34 @@ export default function LogMatchResultPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {filteredMatches.length > 0 ? (
-          filteredMatches.map((match) => (
-            <Card key={match.id} className="flex flex-col justify-between">
-              <CardHeader>
-                <CardDescription>Round {match.round} | Date: {match.date}</CardDescription>
-                <CardTitle className="text-2xl">
-                  {match.teamHome.name} vs {match.teamAway.name}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {match.status === "Completed" ? (
-                  <Badge variant="secondary">Completed ({match.score})</Badge>
-                ) : (
-                  <Badge variant="default">Pending</Badge>
-                )}
-              </CardContent>
-              <CardFooter>
-                {/* Fulfills requirement 1.b ("Select a match") */}
-                <Button asChild>
-                  <Link href={`/dashboard/matches/${match.id}`}>
-                    {match.status === "Pending"
-                      ? "Log Events"
-                      : "View Result"}
-                    <ArrowRight className="w-4 h-4 ml-2" />
-                  </Link>
-                </Button>
-              </CardFooter>
-            </Card>
-          ))
+          filteredMatches.map((match) => {
+            const statusLabel = statusLabelFrom(match.status_code, match.status);
+            const code = match.status_code ?? statusCodeFrom(match.status);
+            const isEnded = code === 3;
+            return (
+              <Card key={match.id} className="flex flex-col justify-between">
+                <CardHeader>
+                  <CardDescription>Round {match.round} | Date: {match.date}</CardDescription>
+                  <CardTitle className="text-2xl">
+                    {match.teamHome.name} vs {match.teamAway.name}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Badge variant={isEnded ? "secondary" : "default"}>
+                    {statusLabel} {isEnded && match.score ? `(${match.score})` : ""}
+                  </Badge>
+                </CardContent>
+                <CardFooter>
+                  <Button asChild>
+                    <Link href={`/dashboard/matches/${match.id}`}>
+                      {isEnded ? "View Result" : "Open Match"}
+                      <ArrowRight className="w-4 h-4 ml-2" />
+                    </Link>
+                  </Button>
+                </CardFooter>
+              </Card>
+            );
+          })
         ) : (
           <p className="text-gray-500">No matches found for the selected filters.</p>
         )}

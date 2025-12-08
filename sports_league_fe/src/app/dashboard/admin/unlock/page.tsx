@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { MOCK_MATCHES } from "@/lib/mock-data";
+import { Match } from "@/lib/mock-data";
 import {
   Card,
   CardHeader,
@@ -12,6 +12,7 @@ import {
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
+import api from "@/lib/api";
 
 export default function UnlockResultsPage() {
   const router = useRouter();
@@ -26,13 +27,35 @@ export default function UnlockResultsPage() {
       router.push("/dashboard");
     }
   }, [router]);
-  // For the mock: operate directly on the in-memory MOCK_MATCHES array.
-  const [matches, setMatches] = React.useState(() => MOCK_MATCHES.slice());
+  const [matches, setMatches] = React.useState<Match[]>([]);
+
+  React.useEffect(() => {
+    const fetchMatches = async () => {
+      try {
+        const res = await api.get("/admin/matches/");
+        const mapped: Match[] = (res.data?.matches || res.data || []).map((m: any) => ({
+          id: m.match_id || m.id,
+          round: m.week,
+          date: m.match_date || m.date,
+          league: m.leagueID,
+          status: m.status || "Pending",
+          teamHome: { id: m.host_team_ID, name: m.host_team || m.host_team_name || m.teamHome?.name, roster: [] },
+          teamAway: { id: m.away_team_ID, name: m.away_team || m.away_team_name || m.teamAway?.name, roster: [] },
+          score: m.score || `${m.host_team_score ?? 0} - ${m.away_team_score ?? 0}`,
+          finalized: m.finalized || false,
+        }));
+        setMatches(mapped);
+      } catch (err) {
+        setMatches([]);
+      }
+    };
+    fetchMatches();
+  }, []);
 
   function toggleFinalize(idx: number) {
-    const copy = matches.slice();
-    copy[idx] = { ...copy[idx], finalized: !copy[idx].finalized };
-    setMatches(copy);
+    setMatches((prev) =>
+      prev.map((m, i) => (i === idx ? { ...m, finalized: !m.finalized } : m))
+    );
   }
 
   return (

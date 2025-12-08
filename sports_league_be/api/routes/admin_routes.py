@@ -10,4 +10,7 @@ urlpatterns = [
     path('matches/<str:match_id>/referee/', is_admin(admin_controller.match_referee), name='admin_match_referee'),
     path('league/<str:league_id>/standings/', is_admin(admin_controller.league_standings), name='admin_league_standings'),
     path('teams/', is_admin(admin_controller.teams), name='admin_teams'),
+    path('players/', is_admin(admin_controller.players), name='admin_players'),
+    path('teams/assign/', is_admin(admin_controller.assign_player_team), name='admin_assign_player_team'),
+    path('referees/', is_admin(admin_controller.referees), name='admin_referees'),
 ]

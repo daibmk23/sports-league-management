@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { MOCK_MATCHES, type Match, type Player, addInjury, addSuspension } from "@/lib/mock-data";
 import {
   Card,
   CardHeader,
@@ -29,6 +28,7 @@ import {
 } from "@/components/ui/select";
 import { ArrowLeft, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import api from "@/lib/api";
 
 // --- TYPES ---
 type EventType = "goal" | "assist" | "card" | "substitution" | "injury" | "throw in" | "corner";
@@ -55,8 +55,7 @@ export default function RefereeMatchPage() {
   const router = useRouter();
   const matchId = searchParams.get("matchId") || "";
 
-  // 1. Fetch Match Data
-  const match = useMemo(() => MOCK_MATCHES.find((m) => m.id === matchId), [matchId]);
+  const [match, setMatch] = useState<any | null>(null);
 
   // 2. State
   const [events, setEvents] = useState<MatchEvent[]>([]);
@@ -174,32 +173,6 @@ export default function RefereeMatchPage() {
     // Update Local State
     setEvents([...events, newEvent]);
 
-    // Side Effects (Mock DB updates)
-    if (formType === "injury" && newEvent.playerId) {
-        addInjury({
-            id: `inj-${Date.now()}`,
-            playerId: newEvent.playerId,
-            name: getPlayerName(formTeamSide, newEvent.playerId),
-            team: getTeamPlayers(formTeamSide).name || "",
-            severity: "moderate",
-            date: new Date().toISOString().split("T")[0],
-            matchId: match.id
-        });
-    }
-
-    if (formType === "card" && (cardType === "red" || cardType === "second-yellow") && newEvent.playerId) {
-        addSuspension({
-            id: `sus-${Date.now()}`,
-            playerId: newEvent.playerId,
-            name: getPlayerName(formTeamSide, newEvent.playerId),
-            team: getTeamPlayers(formTeamSide).name || "",
-            reason: "card",
-            startDate: new Date().toISOString().split("T")[0],
-            endDate: null,
-            notes: `Auto-suspension: ${cardType}`
-        });
-    }
-
     // Reset Form
     setIsModalOpen(false);
     setPrimaryPlayerId("");
@@ -210,7 +183,30 @@ export default function RefereeMatchPage() {
     setEvents(prev => prev.slice(0, -1));
   };
 
-  if (!match) return <div className="p-8">Match not found.</div>;
+  // Fetch match from backend
+  useEffect(() => {
+    const fetchMatch = async () => {
+      if (!matchId) return;
+      try {
+        const res = await api.get(`/referee/matches/${matchId}/`);
+        const m = res.data?.match;
+        const roster = res.data?.roster || [];
+        setMatch({
+          id: matchId,
+          teamHome: { name: m?.host_team || "Home", roster: [], bench: [] },
+          teamAway: { name: m?.away_team || "Away", roster: [], bench: [] },
+          date: m?.match_date || "",
+          status: "Pending",
+          roster,
+        });
+      } catch (err) {
+        setMatch(null);
+      }
+    };
+    fetchMatch();
+  }, [matchId]);
+
+  if (!match) return <div className="p-8">Match not found or failed to load.</div>;
 
   return (
     <div className="space-y-6">

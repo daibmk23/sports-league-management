@@ -2,11 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
-import {
-  MOCK_MATCHES,
-  Match,
-  Player,
-} from "@/lib/mock-data";
+import { Match, Player } from "@/lib/mock-data";
 import {
   Card,
   CardContent,
@@ -146,16 +142,36 @@ export default function RecordMatchEventPage() {
   
   useEffect(() => {
     const matchId = params.id as string;
-    const foundMatch = MOCK_MATCHES.find((m) => m.id === matchId);
-    
-    if (foundMatch) {
-      setMatch(foundMatch);
-      const allPlayers = [
-        ...foundMatch.teamHome.roster,
-        ...foundMatch.teamAway.roster,
-      ].filter(p => p.status === 'eligible'); // Only eligible players can participate
-      setCombinedRoster(allPlayers);
-    }
+    const fetchMatch = async () => {
+      try {
+        const res = await api.get("/matches/list/");
+        const list: Match[] = (res.data?.matches || res.data || []).map((m: any) => ({
+          id: m.id || m.match_id,
+          round: m.round || m.week || 1,
+          week: m.week,
+          date: m.date_iso || m.date,
+          league: m.league,
+          status: m.status || "Pending",
+          teamHome: m.teamHome || { id: m.home_id, name: m.home_name, roster: [] },
+          teamAway: m.teamAway || { id: m.away_id, name: m.away_name, roster: [] },
+          score: m.score,
+        }));
+        const foundMatch = list.find((m) => m.id === matchId);
+        if (foundMatch) {
+          setMatch(foundMatch);
+          const allPlayers = [
+            ...(foundMatch.teamHome.roster || []),
+            ...(foundMatch.teamAway.roster || []),
+          ].filter((p) => p.status === "eligible");
+          setCombinedRoster(allPlayers);
+        } else {
+          setMatch(null);
+        }
+      } catch (err) {
+        setMatch(null);
+      }
+    };
+    fetchMatch();
   }, [params.id]);
 
   const getPlayerName = (playerId: string) => {

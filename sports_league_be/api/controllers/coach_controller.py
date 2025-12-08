@@ -1,9 +1,8 @@
 import json
-import uuid
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from api.utils.db_utils import execute_query
-from django.db import connection
+from api.models.coach_model import CoachModel
+import uuid
 
 
 def parse_body(request):
@@ -27,30 +26,7 @@ def squad(request):
     if not coach_id:
         return JsonResponse({"error": "Missing coach id in token"}, status=401)
 
-    sql = """
-    SELECT 
-        u.user_ID,
-        u.user_name,
-        p.position,
-        p.canPlay,
-        p.height,
-        p.weight,
-        p.age,
-        p.nationality,
-        p.wage,
-        p.contract_date,
-        p.contract_end_date,
-        pit.jersey_number,
-        CASE WHEN ih.recovery_time IS NOT NULL AND ih.recovery_time > 0 THEN 'injured' ELSE 'available' END AS availability
-    FROM coach c
-    JOIN team t ON t.coach_ID = c.user_ID
-    JOIN player_in_team pit ON pit.team_ID = t.team_ID
-    JOIN player p ON p.user_ID = pit.player_ID
-    JOIN user u ON u.user_ID = p.user_ID
-    LEFT JOIN injury_history ih ON ih.user_ID = p.user_ID AND ih.recovery_time > 0
-    WHERE c.user_ID = %s;
-    """
-    rows = execute_query(sql, [coach_id])
+    rows = CoachModel.get_squad(coach_id)
     return JsonResponse({"players": rows}, safe=False)
 
 
@@ -64,16 +40,7 @@ def transfers(request):
 
     if request.method == "GET":
         player_id = request.GET.get("player_ID") or request.GET.get("player_id")
-        if player_id:
-            rows = execute_query(
-                "SELECT * FROM transfer_offer WHERE player_ID = %s ORDER BY contract_date DESC",
-                [player_id],
-            )
-        else:
-            rows = execute_query(
-                "SELECT * FROM transfer_offer WHERE coach_ID = %s ORDER BY contract_date DESC",
-                [coach_id],
-            )
+        rows = CoachModel.get_transfer_offers(coach_id, player_id)
         return JsonResponse({"offers": rows}, safe=False)
 
     if request.method == "POST":
@@ -97,7 +64,7 @@ def transfers(request):
         VALUES (%s, %s, %s, %s, %s, %s)
         """
         try:
-            execute_query(sql, [offer_id, player_id, coach_id, fee_val, contract_date, offered_end])
+            CoachModel.create_transfer_offer(offer_id, player_id, coach_id, fee_val, contract_date, offered_end)
             return JsonResponse({"message": "Offer created", "offer_ID": offer_id}, status=201)
         except Exception as e:
             return JsonResponse({"error": f"Failed to create offer: {e}"}, status=500)
@@ -109,30 +76,7 @@ def transfers(request):
 def trainings(request):
     # simple list, optionally filter by season
     season = request.GET.get("season")
-    params = []
-    filter_sql = ""
-    if season:
-        filter_sql = "WHERE tr.season = %s"
-        params.append(season)
-
-    sql = f"""
-    SELECT
-        tr.training_ID,
-        tr.type,
-        tr.day,
-        tr.month,
-        tr.year,
-        tr.week,
-        tr.season,
-        SUM(CASE WHEN tro.attended = TRUE THEN 1 ELSE 0 END) AS attended_count,
-        COUNT(tro.player_ID) AS roster_size
-    FROM training tr
-    LEFT JOIN training_roster tro ON tro.training_ID = tr.training_ID
-    {filter_sql}
-    GROUP BY tr.training_ID, tr.type, tr.day, tr.month, tr.year, tr.week, tr.season
-    ORDER BY tr.year, tr.month, tr.day;
-    """
-    rows = execute_query(sql, params)
+    rows = CoachModel.get_trainings(season)
     return JsonResponse({"trainings": rows}, safe=False)
 
 
@@ -144,12 +88,7 @@ def training_roster(request, training_id: str):
         if not isinstance(player_ids, list) or not player_ids:
             return JsonResponse({"error": "player_ids list is required"}, status=400)
         try:
-            with connection.cursor() as cursor:
-                for pid in player_ids:
-                    cursor.execute(
-                        "INSERT INTO training_roster (player_ID, training_ID, attended) VALUES (%s, %s, %s)",
-                        [pid, training_id, False],
-                    )
+            CoachModel.add_training_roster(training_id, player_ids)
             return JsonResponse({"message": "Players added to roster"})
         except Exception as e:
             return JsonResponse({"error": f"Failed to add to roster: {e}"}, status=500)
@@ -161,10 +100,7 @@ def training_roster(request, training_id: str):
         if not player_id:
             return JsonResponse({"error": "player_ID is required"}, status=400)
         try:
-            execute_query(
-                "UPDATE training_roster SET attended = %s WHERE player_ID = %s AND training_ID = %s",
-                [attended, player_id, training_id],
-            )
+            CoachModel.update_training_attendance(training_id, player_id, attended)
             return JsonResponse({"message": "Attendance updated"})
         except Exception as e:
             return JsonResponse({"error": f"Failed to update attendance: {e}"}, status=500)
@@ -184,26 +120,14 @@ def medical_request(request):
     if not player_id or not target:
         return JsonResponse({"error": "player_ID and target_id are required"}, status=400)
 
-    # ensure injured
-    inj = execute_query(
-        "SELECT user_ID FROM injury_history WHERE user_ID = %s AND recovery_time > 0 LIMIT 1",
-        [player_id],
-    )
-    if not inj:
+    if not CoachModel.player_is_injured(player_id):
         return JsonResponse({"error": "Player is not marked injured"}, status=400)
 
-    # check table existence
-    exists = execute_query(
-        "SELECT COUNT(*) AS cnt FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'medical_approval'"
-    )
-    if not exists or exists[0]["cnt"] == 0:
+    if not CoachModel.medical_table_exists():
         return JsonResponse({"error": "medical_approval table not present"}, status=400)
 
     try:
-        execute_query(
-            "INSERT INTO medical_approval (player_ID, target_id, reason) VALUES (%s, %s, %s)",
-            [player_id, target, reason],
-        )
+        CoachModel.create_medical_request(player_id, target, reason)
         return JsonResponse({"message": "Medical approval requested"})
     except Exception as e:
         return JsonResponse({"error": f"Failed to create medical request: {e}"}, status=500)

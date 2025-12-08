@@ -19,7 +19,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { MOCK_MATCHES, MOCK_USERS } from "@/lib/mock-data";
 import {
   ShieldCheck,
   Users,
@@ -30,6 +29,13 @@ import {
   ClipboardCheck,
   ArrowRight,
 } from "lucide-react";
+import { Match } from "@/lib/mock-data";
+import WeeklyCalendar from "@/components/dashboard/weekly-calendar";
+import {
+  loadLeagueDate,
+  statusCodeFrom,
+} from "@/lib/match-utils";
+import api from "@/lib/api";
 
 type AdminUser = { name?: string; role?: string };
 
@@ -37,6 +43,9 @@ export default function AdminDashboardPage() {
   const router = useRouter();
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [authorized, setAuthorized] = useState(false);
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [leagueDate, setLeagueDate] = useState<Date>(() => loadLeagueDate());
+  const [selectedDate, setSelectedDate] = useState<Date>(() => loadLeagueDate());
 
   useEffect(() => {
     try {
@@ -58,56 +67,69 @@ export default function AdminDashboardPage() {
     }
   }, [router]);
 
-  const roleCounts = useMemo(() => {
-    const counts = {
-      admin: 0,
-      coach: 0,
-      referee: 0,
-      player: 0,
-      medical: 0,
-    };
-    MOCK_USERS.forEach((u) => {
-      switch (u.role) {
-        case "Administrator":
-          counts.admin += 1;
-          break;
-        case "Coach":
-          counts.coach += 1;
-          break;
-        case "Referee":
-          counts.referee += 1;
-          break;
-        case "Player":
-          counts.player += 1;
-          break;
-        case "Medical Staff":
-          counts.medical += 1;
-          break;
+  useEffect(() => {
+    const fetchMatches = async () => {
+      try {
+        const res = await api.get("/admin/matches/");
+        const mapped: Match[] = (res.data?.matches || res.data || []).map((m: any) => ({
+          id: m.match_id || m.id,
+          round: m.week,
+          week: m.week,
+          date: m.match_date || m.date,
+          league: m.leagueID,
+          status: m.status || "Pending",
+          status_code: statusCodeFrom(m.status),
+          score:
+            m.score ||
+            (typeof m.host_team_score === "number"
+              ? `${m.host_team_score} - ${m.away_team_score ?? 0}`
+              : undefined),
+          teamHome: {
+            id: m.host_team_ID || m.host_team_id,
+            name: m.host_team || m.host_team_name || m.teamHome?.name,
+            roster: [],
+          },
+          teamAway: {
+            id: m.away_team_ID || m.away_team_id,
+            name: m.away_team || m.away_team_name || m.teamAway?.name,
+            roster: [],
+          },
+          finalized: m.finalized || false,
+          refereeId: m.referee_id || m.refereeId,
+        }));
+        setMatches(mapped);
+      } catch (err) {
+        setMatches([]);
       }
-    });
-    return counts;
-  }, []);
+    };
+    if (authorized) fetchMatches();
+  }, [authorized]);
 
-  const matches = useMemo(() => [...MOCK_MATCHES], []);
-
-  const pendingMatches = matches.filter((m) => m.status === "Pending");
+  const pendingMatches = matches.filter((m) => {
+    const code = m.status_code ?? statusCodeFrom(m.status);
+    return code === 0 || code === 1 || code === 2;
+  });
   const lockedResults = matches.filter((m) => m.finalized);
   const leagues = Array.from(
     new Set(matches.map((m) => m.league || "Unassigned"))
   );
 
   const upcoming = useMemo(() => {
-    return pendingMatches
+    return matches
+      .filter((m) => {
+        const code = m.status_code ?? statusCodeFrom(m.status);
+        return code !== 3;
+      })
       .slice()
-      .sort((a, b) => a.date.localeCompare(b.date))
+      .sort((a, b) => (a.date || "").localeCompare(b.date || ""))
       .slice(0, 4);
-  }, [pendingMatches]);
+  }, [matches]);
 
   const recentlyCompleted = useMemo(() => {
     return matches
-      .filter((m) => m.status === "Completed")
+      .filter((m) => (m.status_code ?? statusCodeFrom(m.status)) === 3)
       .slice()
-      .sort((a, b) => b.date.localeCompare(a.date))
+      .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
       .slice(0, 4);
   }, [matches]);
 
@@ -161,9 +183,9 @@ export default function AdminDashboardPage() {
           </CardHeader>
           <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <StatPill
-              label="Total Users"
-              value={MOCK_USERS.length}
-              icon={<Users className="w-4 h-4" />}
+              label="Matches"
+              value={matches.length}
+              icon={<CalendarClock className="w-4 h-4" />}
             />
             <StatPill
               label="Pending Matches"
@@ -215,18 +237,29 @@ export default function AdminDashboardPage() {
         </Card>
       </div>
 
+      <WeeklyCalendar
+        matches={matches}
+        role="admin"
+        leagueDate={leagueDate}
+        currentWeekDate={leagueDate}
+        allowPastWeeks
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+        onCreateMatch={() => router.push("/dashboard/admin/matches")}
+      />
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card>
           <CardHeader>
             <CardTitle>User Distribution</CardTitle>
-            <CardDescription>Current account mix in the system.</CardDescription>
+            <CardDescription>Counts unavailable (no users endpoint yet).</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <RoleRow label="Administrators" value={roleCounts.admin} />
-            <RoleRow label="Coaches" value={roleCounts.coach} />
-            <RoleRow label="Referees" value={roleCounts.referee} />
-            <RoleRow label="Players" value={roleCounts.player} />
-            <RoleRow label="Medical Staff" value={roleCounts.medical} />
+            <RoleRow label="Administrators" value={0} />
+            <RoleRow label="Coaches" value={0} />
+            <RoleRow label="Referees" value={0} />
+            <RoleRow label="Players" value={0} />
+            <RoleRow label="Medical Staff" value={0} />
           </CardContent>
         </Card>
         <Card className="md:col-span-2">
@@ -251,9 +284,11 @@ export default function AdminDashboardPage() {
                       {m.teamHome.name} vs {m.teamAway.name}
                     </TableCell>
                     <TableCell>{m.league || "—"}</TableCell>
-                    <TableCell>{m.date}</TableCell>
+                    <TableCell>{m.date || "—"}</TableCell>
                     <TableCell>
-                      <Badge variant="outline">Pending</Badge>
+                      <Badge variant="outline">
+                        {m.status}
+                      </Badge>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -295,7 +330,7 @@ export default function AdminDashboardPage() {
                     {m.teamHome.name} vs {m.teamAway.name}
                   </TableCell>
                   <TableCell>{m.score || "—"}</TableCell>
-                  <TableCell>{m.date}</TableCell>
+                  <TableCell>{m.date || "—"}</TableCell>
                   <TableCell>
                     <Badge variant={m.finalized ? "default" : "secondary"}>
                       {m.finalized ? "Locked" : "Awaiting lock"}
