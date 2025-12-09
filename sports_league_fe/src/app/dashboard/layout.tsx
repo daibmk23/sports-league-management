@@ -206,60 +206,65 @@ export default function DashboardLayout({
     medical_staff: "Medical Staff",
   };
 
-  const manageTeamText =
-    user?.role === "admin"
-      ? "Manage Teams"
-      : user?.role === "coach"
-        ? "Manage Team"
-        : "Manage Team";
-
   const allLinks: {
     text: string;
     href: string;
     icon: React.ElementType;
     roles: UserRole[];
   }[] = [
+    // Admin Links
     {
-      text: "Main Portal",
-      href: "/dashboard",
-      icon: Home,
-      roles: ["admin", "coach", "medical_staff"],
+      text: "Admin Dashboard",
+      href: "/dashboard/admin",
+      icon: ShieldCheck,
+      roles: ["admin"],
     },
     {
-      text: "My Dashboard",
+      text: "Matches & Fixtures",
+      href: "/dashboard/admin/matches",
+      icon: Calendar,
+      roles: ["admin"],
+    },
+    {
+      text: "League Standings",
+      href: "/dashboard/admin/standings",
+      icon: Trophy,
+      roles: ["admin"],
+    },
+    // Coach Links
+    {
+      text: "Coach Dashboard",
+      href: "/dashboard/coach",
+      icon: ClipboardList,
+      roles: ["coach"],
+    },
+    // Player Links
+    {
+      text: "Player Dashboard",
       href: "/dashboard/player-view",
       icon: LayoutDashboard,
       roles: ["player"],
     },
+    // Medical Staff Links
     {
-      text: "My Dashboard",
+      text: "Medical Dashboard",
+      href: "/dashboard/medical-staff",
+      icon: User,
+      roles: ["medical_staff"],
+    },
+    // Referee Links
+    {
+      text: "Referee Dashboard",
       href: "/dashboard/referee",
-      icon: ClipboardList,
+      icon: Shield,
       roles: ["referee"],
     },
+    // Common Links
     {
       text: "League Standings",
       href: "/dashboard/standings",
       icon: Trophy,
-      roles: ["admin", "coach", "referee", "player", "medical_staff"],
-    },
-    {
-      text: "League Stats",
-      href: "/dashboard/players",
-      icon: BarChart2,
-      roles: ["admin", "coach", "referee", "player", "medical_staff"],
-    },
-    {
-      text: manageTeamText,
-      href: "/dashboard/teams",
-      icon: Users,
-      roles: ["admin", "coach"],
-    },
-    {
-      text: "System Admin",
-      href: "/dashboard/admin",
-      icon: ShieldCheck,
-      roles: ["admin"],
+      roles: ["coach", "referee", "player", "medical_staff"],
     },
   ];
 

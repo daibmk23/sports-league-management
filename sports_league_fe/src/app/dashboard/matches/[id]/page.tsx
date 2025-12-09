@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Match, Player } from "@/lib/mock-data";
+import { api } from "@/lib/api-helpers";
 import {
   Card,
   CardContent,

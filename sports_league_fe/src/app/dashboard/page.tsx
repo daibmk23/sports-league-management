@@ -57,7 +57,7 @@ export default function DashboardRedirect() {
       // redirect based on normalizedRole
       switch (normalizedRole) {
         case "player":
-          router.replace("/dashboard/player-view");
+          router.replace("/dashboard/player");
           break;
         case "admin":
           router.replace("/dashboard/admin");
@@ -69,7 +69,7 @@ export default function DashboardRedirect() {
           router.replace("/dashboard/referee");
           break;
         case "medical_staff":
-          router.replace("/dashboard/medical-staff");
+          router.replace("/dashboard/medical");
           break;
       }
     } catch (error) {

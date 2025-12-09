@@ -1,0 +1,15 @@
+SELECT COUNT(*) AS total_matches FROM `match` WHERE league_ID='LIG00001';
+SELECT match_ID, home_team_ID, away_team_ID, match_day, match_month, match_year, match_week FROM `match` WHERE league_ID='LIG00001' ORDER BY match_year, match_month, match_day LIMIT 12;
+SELECT COUNT(*) AS scheduled_matches FROM `match` WHERE league_ID='LIG00001' AND status='scheduled';
+SELECT COUNT(*) AS referees_assigned FROM `match` WHERE league_ID='LIG00001' AND referee_ID IS NOT NULL;
+SELECT COUNT(*) AS first_day_matches FROM `match` WHERE league_ID='LIG00001' AND match_day=10 AND match_month=12 AND match_year=2025;
+SELECT DISTINCT match_day, match_month, match_year FROM `match` WHERE league_ID='LIG00001' ORDER BY match_year, match_month, match_day;
+SELECT COUNT(*) AS matches_per_day FROM `match` WHERE league_ID='LIG00001' GROUP BY match_day, match_month, match_year HAVING COUNT(*) > 1;
+SELECT COUNT(*) AS matches_per_day FROM `match` WHERE league_ID='LIG00001' GROUP BY match_day, match_month, match_year HAVING COUNT(*) > 1;
+SELECT COUNT(*) AS matches_per_day FROM `match` WHERE league_ID='LIG00001' GROUP BY match_day, match_month, match_year HAVING COUNT(*) > 1;
+SELECT COUNT(*) AS matches_per_day FROM `match` WHERE league_ID='LIG00001' GROUP BY match_day, match_month, match_year HAVING COUNT(*) > 1;
+SELECT COUNT(*) AS matches_per_day FROM `match` WHERE league_ID='LIG00001' GROUP BY match_day, match_month, match_year HAVING COUNT(*) > 1;
+SELECT COUNT(*) AS matches_per_day FROM `match` WHERE league_ID='LIG00001' GROUP BY match_day, match_month, match_year HAVING COUNT(*) > 1;
+SELECT COUNT(*) AS matches_per_day FROM `match` WHERE league_ID='LIG00001' GROUP BY match_day, match_month, match_year HAVING COUNT(*) > 1;
+SELECT COUNT(*) AS matches_per_day FROM `match` WHERE league_ID='LIG00001' GROUP BY match_day, match_month, match_year HAVING COUNT(*) > 1;
+SELECT COUNT(*) AS matches_per_day FROM `match` WHERE league_ID='LIG00001' GROUP BY match_day, match_month, match_year HAVING COUNT(*) > 1;

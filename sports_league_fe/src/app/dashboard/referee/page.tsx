@@ -1,339 +1,532 @@
-"use client";
+'use client';
 
-import React, { useMemo, useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableHeader,
-  TableHead,
-  TableRow,
-  TableBody,
-  TableCell,
-} from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import {
-  CircleGauge, 
-  Files, 
-  RectangleVertical, 
-  AlertTriangle, 
-  CalendarClock, 
-  MapPin,
-  ChevronRight
-} from "lucide-react";
-import { Match } from "@/lib/mock-data";
-import WeeklyCalendar from "@/components/dashboard/weekly-calendar";
-import {
-  LEAGUE_DATE_KEY,
-  loadLeagueDate,
-  statusLabelFrom,
-  statusCodeFrom,
-} from "@/lib/match-utils";
-import api from "@/lib/api";
+import React, { useState, useEffect, useCallback } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { 
+  Calendar, Clock, MapPin, Users, Trophy, Play, Flag,
+  CheckCircle, Award, AlertTriangle, Plus
+} from 'lucide-react';
+import { refereeApi } from '@/lib/api-helpers';
 
-export default function RefereeDashboardPage() {
-  const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<{name: string} | null>(null);
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [leagueDate, setLeagueDate] = useState<Date>(() => loadLeagueDate());
-  const [selectedDate, setSelectedDate] = useState<Date>(() => loadLeagueDate());
-  const [error, setError] = useState<string | null>(null);
+interface Match {
+  match_ID: string;
+  home_team: string;
+  away_team: string;
+  match_day: number;
+  match_month: number;
+  match_year: number;
+  match_time: string;
+  stadium_name: string;
+  stadium_city: string;
+  status: 'scheduled' | 'in_progress' | 'completed';
+  home_score: number;
+  away_score: number;
+  week_number: number;
+}
 
-  // 1. Simulate getting logged-in Referee
-  useEffect(() => {
-    const userJson = localStorage.getItem("sport_league_user");
-    if (userJson) {
-        try { setCurrentUser(JSON.parse(userJson)); } catch(e) {}
-    } else {
-        setCurrentUser({ name: "Referee Sena" }); // Default mock
+interface MatchEvent {
+  event_ID: string;
+  event_type: 'goal' | 'yellow_card' | 'red_card' | 'substitution' | 'injury';
+  player_name: string;
+  team_name: string;
+  minute: number;
+  details?: string;
+}
+
+interface Player {
+  player_ID: string;
+  name: string;
+  surname: string;
+  team_name: string;
+  team_id: string;
+  position: string;
+  jersey_number?: number;
+}
+
+interface RefereeProfile {
+  referee_ID: string;
+  name: string;
+  surname: string;
+  experience_level: string;
+  matches_officiated: number;
+}
+
+export default function RefereeDashboard() {
+  const [activeTab, setActiveTab] = useState<'upcoming' | 'live' | 'history'>('upcoming');
+  const [upcomingMatches, setUpcomingMatches] = useState<Match[]>([]);
+  const [liveMatch, setLiveMatch] = useState<Match | null>(null);
+  const [matchEvents, setMatchEvents] = useState<MatchEvent[]>([]);
+  const [matchPlayers, setMatchPlayers] = useState<Player[]>([]);
+  const [pastMatches, setPastMatches] = useState<Match[]>([]);
+  const [profile, setProfile] = useState<RefereeProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Event form
+  const [newEvent, setNewEvent] = useState({
+    event_type: 'goal' as 'goal' | 'yellow_card' | 'red_card' | 'substitution' | 'injury',
+    player_id: '',
+    team: 'home' as 'home' | 'away',
+    minute: 1,
+    details: '',
+  });
+
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [profileData, matchesData] = await Promise.all([
+        refereeApi.getProfile(),
+        refereeApi.getAssignedMatches(),
+      ]);
+      setProfile(profileData.referee || null);
+      
+      const matches = matchesData.matches || [];
+      setUpcomingMatches(matches.filter((m: Match) => m.status === 'scheduled'));
+      setPastMatches(matches.filter((m: Match) => m.status === 'completed'));
+      
+      const live = matches.find((m: Match) => m.status === 'in_progress');
+      if (live) {
+        setLiveMatch(live);
+        setActiveTab('live');
+      }
+    } catch (err) {
+      console.error('Failed to load data:', err);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    const fetchMatches = async () => {
-      try {
-        const res = await api.get("/referee/matches/");
-        if (res.data?.matches) {
-          const mapped = res.data.matches.map((m: any) => ({
-            id: m.match_id,
-            round: m.week,
-            date: m.match_date,
-            league: m.leagueID,
-            status: m.status || "Pending",
-            status_code: statusCodeFrom(m.status),
-            teamHome: { name: m.host_team },
-            teamAway: { name: m.away_team },
-            refereeId: m.referee_id || m.refereeId,
-            score: `${m.host_team_score ?? 0} - ${m.away_team_score ?? 0}`,
-            kickoffTime: m.kickoff_time,
-            location: m.venue,
-          }));
-          setMatches(mapped);
-        }
-      } catch (err: any) {
-        setError("Failed to load assignments from backend.");
-      }
-    };
-    fetchMatches();
-  }, []);
+    loadData();
+  }, [loadData]);
 
-  // 2. Filters State
-  const [selectedLeague, setSelectedLeague] = useState<string>("all");
-  const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  useEffect(() => {
+    if (liveMatch) {
+      loadMatchDetails(liveMatch.match_ID);
+    }
+  }, [liveMatch]);
 
-  // 3. Data Processing
-  // Extract Unique Filter Options
-  const leagues = useMemo(() => ["all", ...Array.from(new Set(matches.map(m => m.league ?? "").filter(Boolean)))], [matches]);
-  const statuses = useMemo(
-    () => ["all", ...Array.from(new Set(matches.map((m) => statusLabelFrom(m.status_code, m.status))))],
-    [matches]
-  );
+  const loadMatchDetails = async (matchId: string) => {
+    try {
+      const [eventsData, playersData] = await Promise.all([
+        refereeApi.getMatchEvents(matchId),
+        refereeApi.getMatchPlayers(matchId),
+      ]);
+      setMatchEvents(eventsData.events || []);
+      setMatchPlayers(playersData.players || []);
+    } catch (err) {
+      console.error('Failed to load match details:', err);
+    }
+  };
 
-  // Filter Logic
-  const filteredMatches = useMemo(() => {
-    return matches.filter((m) => {
-      const label = statusLabelFrom(m.status_code, m.status);
-      if (selectedStatus !== "all" && label !== selectedStatus) return false;
-      if (selectedLeague !== "all" && m.league !== selectedLeague) return false;
-      return true;
-    });
-  }, [selectedStatus, selectedLeague, matches]);
+  const handleStartMatch = async (matchId: string) => {
+    try {
+      await refereeApi.startMatch(matchId);
+      await loadData();
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string } } };
+      alert(error.response?.data?.error || 'Failed to start match');
+    }
+  };
 
-  // Find "Next Match" (First Pending match)
-  const nextMatch = useMemo(() => {
-      return matches.find((m) => {
-        const code = m.status_code ?? statusCodeFrom(m.status);
-        return code === 0 || code === 1;
+  const handleEndMatch = async () => {
+    if (!liveMatch) return;
+    if (!confirm('Are you sure you want to end this match?')) return;
+    
+    try {
+      await refereeApi.endMatch(liveMatch.match_ID);
+      setLiveMatch(null);
+      setActiveTab('history');
+      await loadData();
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string } } };
+      alert(error.response?.data?.error || 'Failed to end match');
+    }
+  };
+
+  const handleAddEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!liveMatch) return;
+
+    try {
+      await refereeApi.addEvent(liveMatch.match_ID, newEvent);
+      await loadMatchDetails(liveMatch.match_ID);
+      await loadData();
+      setNewEvent({
+        event_type: 'goal',
+        player_id: '',
+        team: 'home',
+        minute: newEvent.minute + 1,
+        details: '',
       });
-  }, [matches]);
-
-  // Calculate Mock Stats (In real app, fetch these from backend)
-  const stats = {
-      matchesOfficiated: matches.length,
-      pendingReports: filteredMatches.filter((m) => {
-        const code = m.status_code ?? statusCodeFrom(m.status);
-        return code === 0 || code === 1 || code === 2;
-      }).length,
-      yellowCardsGiven: 23,
-      redCardsGiven: 2
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string } } };
+      alert(error.response?.data?.error || 'Failed to add event');
+    }
   };
 
-  const refereeId = (currentUser as any)?.id || (currentUser as any)?.user_id;
-
-  const handleRecord = (matchId: string) => {
-    router.push(`/dashboard/referee/match?matchId=${matchId}`);
+  const formatDate = (day: number, month: number, year: number) => {
+    return `${day.toString().padStart(2, '0')}/${month.toString().padStart(2, '0')}/${year}`;
   };
+
+  const getEventIcon = (type: string) => {
+    switch (type) {
+      case 'goal':
+        return <Trophy className="w-4 h-4 text-green-600" />;
+      case 'yellow_card':
+        return <div className="w-4 h-5 bg-yellow-400 rounded-sm" />;
+      case 'red_card':
+        return <div className="w-4 h-5 bg-red-500 rounded-sm" />;
+      case 'substitution':
+        return <Users className="w-4 h-4 text-blue-600" />;
+      case 'injury':
+        return <AlertTriangle className="w-4 h-4 text-orange-500" />;
+      default:
+        return <Flag className="w-4 h-4 text-gray-600" />;
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-8">
-      
-      {/* 1. HERO SECTION */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        
-        {/* Welcome Card */}
-        <div className="md:col-span-2 bg-gradient-to-r from-slate-800 to-slate-900 rounded-2xl p-8 text-white shadow-lg flex flex-col justify-between">
-            <div>
-                <div className="flex items-center gap-3 mb-2">
-                    <div className="bg-yellow-500 p-2 rounded-lg text-slate-900">
-                        <CircleGauge className="w-6 h-6" />
-                    </div>
-                    <span className="text-yellow-400 font-bold tracking-wider text-sm uppercase">Official Referee</span>
-                </div>
-                <h1 className="text-3xl font-bold">Hello, {currentUser?.name || "Official"}</h1>
-                <p className="text-slate-400 mt-2 max-w-lg">
-                    You have <span className="text-white font-bold">{stats.pendingReports} matches</span> assigned that require attention. 
-                    Ensure all match reports are finalized 24 hours post-match.
-                </p>
-            </div>
-            <div className="mt-8 flex gap-3">
-                <Button onClick={() => document.getElementById('workboard')?.scrollIntoView({ behavior: 'smooth' })} className="bg-white text-slate-900 hover:bg-slate-200">
-                    View Assignments
-                </Button>
-            </div>
-        </div>
+    <div className="p-6 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold text-gray-900">Referee Dashboard</h1>
+        {profile && (
+          <div className="flex items-center gap-4 mt-2">
+            <Badge variant="outline" className="text-base px-3 py-1">
+              {profile.name} {profile.surname}
+            </Badge>
+            <Badge variant="secondary" className="text-base px-3 py-1">
+              {profile.experience_level}
+            </Badge>
+            <Badge className="bg-blue-500 text-base px-3 py-1">
+              <Award className="w-4 h-4 mr-1" />
+              {profile.matches_officiated} matches
+            </Badge>
+          </div>
+        )}
+      </div>
 
-        {/* Next Match Card */}
-        <Card className="border-l-4 border-l-yellow-500 shadow-md">
-            <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                    <CalendarClock className="w-4 h-4" /> Next Assignment
-                </CardTitle>
+      {/* Navigation Tabs */}
+      <div className="flex gap-2 mb-6 border-b pb-4">
+        <Button
+          variant={activeTab === 'upcoming' ? 'default' : 'outline'}
+          onClick={() => setActiveTab('upcoming')}
+        >
+          <Calendar className="w-4 h-4 mr-2" />
+          Upcoming
+        </Button>
+        <Button
+          variant={activeTab === 'live' ? 'default' : 'outline'}
+          onClick={() => setActiveTab('live')}
+          disabled={!liveMatch}
+        >
+          <Play className="w-4 h-4 mr-2" />
+          Live Match
+          {liveMatch && (
+            <Badge variant="destructive" className="ml-2 animate-pulse">
+              LIVE
+            </Badge>
+          )}
+        </Button>
+        <Button
+          variant={activeTab === 'history' ? 'default' : 'outline'}
+          onClick={() => setActiveTab('history')}
+        >
+          <Trophy className="w-4 h-4 mr-2" />
+          Match History
+        </Button>
+      </div>
+
+      {/* Upcoming Matches Tab */}
+      {activeTab === 'upcoming' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Upcoming Matches</CardTitle>
+            <CardDescription>Matches assigned to you</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {upcomingMatches.length === 0 ? (
+              <div className="text-center py-12 text-gray-500">
+                <Calendar className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                <p>No upcoming matches assigned</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {upcomingMatches.map((match) => (
+                  <div
+                    key={match.match_ID}
+                    className="p-6 border rounded-lg hover:shadow-md transition-shadow"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-4">
+                          <span className="text-lg font-bold">{match.home_team}</span>
+                          <span className="text-gray-400">vs</span>
+                          <span className="text-lg font-bold">{match.away_team}</span>
+                        </div>
+                        <div className="flex items-center gap-4 mt-2 text-sm text-gray-500">
+                          <span className="flex items-center gap-1">
+                            <Calendar className="w-4 h-4" />
+                            {formatDate(match.match_day, match.match_month, match.match_year)}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-4 h-4" />
+                            {match.match_time}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <MapPin className="w-4 h-4" />
+                            {match.stadium_name}, {match.stadium_city}
+                          </span>
+                        </div>
+                      </div>
+                      <Button
+                        onClick={() => handleStartMatch(match.match_ID)}
+                        className="bg-green-600 hover:bg-green-700"
+                      >
+                        <Play className="w-4 h-4 mr-2" />
+                        Start Match
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Live Match Tab */}
+      {activeTab === 'live' && liveMatch && (
+        <div className="grid lg:grid-cols-3 gap-6">
+          {/* Match Score */}
+          <Card className="lg:col-span-2">
+            <CardHeader className="bg-gradient-to-r from-blue-600 to-blue-800 text-white rounded-t-lg">
+              <div className="flex items-center justify-between">
+                <Badge className="bg-red-500 animate-pulse">LIVE</Badge>
+                <span className="text-sm">Week {liveMatch.week_number}</span>
+              </div>
+              <div className="flex items-center justify-center gap-8 py-6">
+                <div className="text-center">
+                  <p className="text-2xl font-bold">{liveMatch.home_team}</p>
+                  <p className="text-sm opacity-75">Home</p>
+                </div>
+                <div className="text-center">
+                  <p className="text-6xl font-bold">
+                    {liveMatch.home_score} - {liveMatch.away_score}
+                  </p>
+                </div>
+                <div className="text-center">
+                  <p className="text-2xl font-bold">{liveMatch.away_team}</p>
+                  <p className="text-sm opacity-75">Away</p>
+                </div>
+              </div>
+              <div className="flex items-center justify-center gap-4 text-sm">
+                <span className="flex items-center gap-1">
+                  <MapPin className="w-4 h-4" />
+                  {liveMatch.stadium_name}
+                </span>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-6">
+              {/* Match Events */}
+              <h4 className="font-semibold mb-4">Match Events</h4>
+              {matchEvents.length === 0 ? (
+                <p className="text-center text-gray-500 py-4">No events yet</p>
+              ) : (
+                <div className="space-y-3 max-h-64 overflow-y-auto">
+                  {matchEvents.map((event) => (
+                    <div
+                      key={event.event_ID}
+                      className="flex items-center gap-4 p-3 bg-gray-50 rounded-lg"
+                    >
+                      <div className="flex items-center justify-center w-10 h-10 bg-white rounded-full border">
+                        <span className="text-sm font-bold">{event.minute}&apos;</span>
+                      </div>
+                      {getEventIcon(event.event_type)}
+                      <div className="flex-1">
+                        <p className="font-medium">{event.player_name}</p>
+                        <p className="text-sm text-gray-500">{event.team_name}</p>
+                      </div>
+                      <Badge variant="outline" className="capitalize">
+                        {event.event_type.replace('_', ' ')}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <Button
+                variant="destructive"
+                className="w-full mt-6"
+                onClick={handleEndMatch}
+              >
+                <CheckCircle className="w-4 h-4 mr-2" />
+                End Match
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* Add Event Form */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Add Event</CardTitle>
+              <CardDescription>Record a match event</CardDescription>
             </CardHeader>
             <CardContent>
-                {nextMatch ? (
-                    <div className="space-y-4">
-                        <div>
-                            <div className="text-xl font-bold text-slate-800">{nextMatch.teamHome.name}</div>
-                            <div className="text-sm text-muted-foreground">vs</div>
-                            <div className="text-xl font-bold text-slate-800">{nextMatch.teamAway.name}</div>
-                        </div>
-                        <div className="flex items-center gap-2 text-sm text-slate-600 bg-slate-100 p-2 rounded">
-                            <MapPin className="w-4 h-4" />
-                            <span>Main Stadium • {nextMatch.date}</span>
-                        </div>
-                        <Button className="w-full" onClick={() => handleRecord(nextMatch.id)}>
-                            Start Match Protocol <ChevronRight className="w-4 h-4 ml-1" />
-                        </Button>
-                    </div>
-                ) : (
-                    <div className="py-8 text-center text-muted-foreground">No pending assignments.</div>
-                )}
-            </CardContent>
-        </Card>
-      </div>
+              <form onSubmit={handleAddEvent} className="space-y-4">
+                <div>
+                  <Label htmlFor="event-type">Event Type</Label>
+                  <select
+                    id="event-type"
+                    className="w-full p-2 border rounded-md"
+                    value={newEvent.event_type}
+                    onChange={(e) => setNewEvent({ ...newEvent, event_type: e.target.value as typeof newEvent.event_type })}
+                    required
+                  >
+                    <option value="goal">⚽ Goal</option>
+                    <option value="yellow_card">🟨 Yellow Card</option>
+                    <option value="red_card">🟥 Red Card</option>
+                    <option value="substitution">🔄 Substitution</option>
+                    <option value="injury">🏥 Injury</option>
+                  </select>
+                </div>
 
-      {/* 2. STATS ROW */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Card>
-              <CardContent className="pt-6">
-                  <div className="flex justify-between items-center mb-2">
-                      <span className="text-sm font-medium text-muted-foreground">Matches</span>
-                      <Files className="w-4 h-4 text-blue-500" />
-                  </div>
-                  <div className="text-2xl font-bold">{stats.matchesOfficiated}</div>
-              </CardContent>
-          </Card>
-          <Card>
-              <CardContent className="pt-6">
-                  <div className="flex justify-between items-center mb-2">
-                      <span className="text-sm font-medium text-muted-foreground">Yellow Cards</span>
-                      <RectangleVertical className="w-4 h-4 text-yellow-500 fill-yellow-500" />
-                  </div>
-                  <div className="text-2xl font-bold">{stats.yellowCardsGiven}</div>
-              </CardContent>
-          </Card>
-          <Card>
-              <CardContent className="pt-6">
-                  <div className="flex justify-between items-center mb-2">
-                      <span className="text-sm font-medium text-muted-foreground">Red Cards</span>
-                      <RectangleVertical className="w-4 h-4 text-red-500 fill-red-500" />
-                  </div>
-                  <div className="text-2xl font-bold">{stats.redCardsGiven}</div>
-              </CardContent>
-          </Card>
-          <Card>
-              <CardContent className="pt-6">
-                  <div className="flex justify-between items-center mb-2">
-                      <span className="text-sm font-medium text-muted-foreground">Disputed</span>
-                      <AlertTriangle className="w-4 h-4 text-orange-500" />
-                  </div>
-                  <div className="text-2xl font-bold">1</div>
-              </CardContent>
-          </Card>
-      </div>
+                <div>
+                  <Label htmlFor="team">Team</Label>
+                  <select
+                    id="team"
+                    className="w-full p-2 border rounded-md"
+                    value={newEvent.team}
+                    onChange={(e) => setNewEvent({ ...newEvent, team: e.target.value as 'home' | 'away' })}
+                    required
+                  >
+                    <option value="home">{liveMatch.home_team}</option>
+                    <option value="away">{liveMatch.away_team}</option>
+                  </select>
+                </div>
 
-      <WeeklyCalendar
-        matches={matches}
-        role="referee"
-        leagueDate={leagueDate}
-        currentWeekDate={leagueDate}
-        allowPastWeeks
-        selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
-        focusRefereeId={refereeId}
-        onViewMatch={(match) => handleRecord(match.id)}
-      />
+                <div>
+                  <Label htmlFor="player">Player</Label>
+                  <select
+                    id="player"
+                    className="w-full p-2 border rounded-md"
+                    value={newEvent.player_id}
+                    onChange={(e) => setNewEvent({ ...newEvent, player_id: e.target.value })}
+                    required
+                  >
+                    <option value="">Select player...</option>
+                    <optgroup label={liveMatch.home_team}>
+                      {matchPlayers
+                        .filter(p => p.team_name === liveMatch.home_team)
+                        .map((player) => (
+                          <option key={player.player_ID} value={player.player_ID}>
+                            {player.name} {player.surname} ({player.position})
+                          </option>
+                        ))}
+                    </optgroup>
+                    <optgroup label={liveMatch.away_team}>
+                      {matchPlayers
+                        .filter(p => p.team_name === liveMatch.away_team)
+                        .map((player) => (
+                          <option key={player.player_ID} value={player.player_ID}>
+                            {player.name} {player.surname} ({player.position})
+                          </option>
+                        ))}
+                    </optgroup>
+                  </select>
+                </div>
 
-      {/* 3. WORKBOARD (Match List) */}
-      <div id="workboard" className="space-y-4">
-        <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold tracking-tight">Assignment Workboard</h2>
-        </div>
+                <div>
+                  <Label htmlFor="minute">Minute</Label>
+                  <Input
+                    id="minute"
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={newEvent.minute}
+                    onChange={(e) => setNewEvent({ ...newEvent, minute: parseInt(e.target.value) })}
+                    required
+                  />
+                </div>
 
-        {/* Filter Bar */}
-        <Card>
-            <CardContent className="p-4 flex flex-wrap gap-4 items-center">
-                <span className="text-sm font-medium text-muted-foreground">Filter by:</span>
-                
-                <Select value={selectedLeague} onValueChange={setSelectedLeague}>
-                    <SelectTrigger className="w-[180px]"><SelectValue placeholder="League" /></SelectTrigger>
-                    <SelectContent>{leagues.map(l => <SelectItem key={l} value={l}>{l === 'all' ? 'All Leagues' : l}</SelectItem>)}</SelectContent>
-                </Select>
+                <div>
+                  <Label htmlFor="details">Details (Optional)</Label>
+                  <Input
+                    id="details"
+                    value={newEvent.details}
+                    onChange={(e) => setNewEvent({ ...newEvent, details: e.target.value })}
+                    placeholder="e.g., Penalty, Header..."
+                  />
+                </div>
 
-                <Select value={selectedStatus} onValueChange={setSelectedStatus}>
-                    <SelectTrigger className="w-[180px]"><SelectValue placeholder="Status" /></SelectTrigger>
-                    <SelectContent>{statuses.map(s => <SelectItem key={s} value={s}>{s === 'all' ? 'All Statuses' : s}</SelectItem>)}</SelectContent>
-                </Select>
-
-                <Button variant="ghost" onClick={() => {setSelectedLeague('all'); setSelectedStatus('all')}} className="ml-auto text-sm">
-                    Reset Filters
+                <Button type="submit" className="w-full">
+                  <Plus className="w-4 h-4 mr-2" />
+                  Add Event
                 </Button>
+              </form>
             </CardContent>
-        </Card>
+          </Card>
+        </div>
+      )}
 
-        {/* Matches Table */}
+      {/* Match History Tab */}
+      {activeTab === 'history' && (
         <Card>
-            <CardContent className="p-0">
-            <Table>
-                <TableHeader>
-                <TableRow>
-                    <TableHead>Match Details</TableHead>
-                    <TableHead>League</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Action</TableHead>
-                </TableRow>
-                </TableHeader>
-                <TableBody>
-                {filteredMatches.length > 0 ? (
-                    filteredMatches.map((m) => {
-                      const statusLabel = statusLabelFrom(m.status_code, m.status);
-                      const code = m.status_code ?? statusCodeFrom(m.status);
-                      const isEnded = code === 3;
-                      const isPending = code === 0 || code === 1;
-                      return (
-                        <TableRow key={m.id}>
-                            <TableCell>
-                                <div className="flex flex-col">
-                                    <span className="font-bold text-slate-700">{m.teamHome.name} vs {m.teamAway.name}</span>
-                                    <span className="text-xs text-muted-foreground">ID: {m.id} • {m.date}</span>
-                                </div>
-                            </TableCell>
-                            <TableCell>{m.league || "General"}</TableCell>
-                            <TableCell>
-                                <Badge variant={isEnded ? 'secondary' : 'default'} className={isPending ? 'bg-blue-100 text-blue-700 hover:bg-blue-200' : ''}>
-                                    {statusLabel}
-                                </Badge>
-                            </TableCell>
-                            <TableCell className="text-right">
-                            <Button
-                                size="sm"
-                                variant={isEnded ? "outline" : "default"}
-                                onClick={() => handleRecord(m.id)}
-                                className={!isEnded ? "bg-slate-900 text-white" : ""}
-                            >
-                                {isEnded ? "View Report" : "Enter Result"}
-                            </Button>
-                            </TableCell>
-                        </TableRow>
-                      );
-                    })
-                ) : (
-                    <TableRow>
-                        <TableCell colSpan={4} className="h-24 text-center text-muted-foreground">
-                            No matches found matching these filters.
-                        </TableCell>
-                    </TableRow>
-                )}
-                </TableBody>
-            </Table>
-            </CardContent>
+          <CardHeader>
+            <CardTitle>Match History</CardTitle>
+            <CardDescription>Completed matches you have officiated</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {pastMatches.length === 0 ? (
+              <div className="text-center py-12 text-gray-500">
+                <Trophy className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                <p>No completed matches yet</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {pastMatches.map((match) => (
+                  <div
+                    key={match.match_ID}
+                    className="p-4 border rounded-lg"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-4">
+                        <div className="text-center min-w-[120px]">
+                          <p className="font-semibold">{match.home_team}</p>
+                        </div>
+                        <div className="text-center px-4 py-2 bg-gray-100 rounded-lg">
+                          <p className="text-2xl font-bold">
+                            {match.home_score} - {match.away_score}
+                          </p>
+                        </div>
+                        <div className="text-center min-w-[120px]">
+                          <p className="font-semibold">{match.away_team}</p>
+                        </div>
+                      </div>
+                      <div className="text-right text-sm text-gray-500">
+                        <p>{formatDate(match.match_day, match.match_month, match.match_year)}</p>
+                        <p>Week {match.week_number}</p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
         </Card>
-      </div>
+      )}
     </div>
   );
 }

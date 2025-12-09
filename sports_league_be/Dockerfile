@@ -24,7 +24,7 @@ COPY . /app
 
 # Wait-for-DB script
 COPY wait_for_db.sh /wait_for_db.sh
-RUN chmod +x /wait_for_db.sh
+RUN sed -i 's/\r$//' /wait_for_db.sh && chmod +x /wait_for_db.sh
 
 EXPOSE 8000
 

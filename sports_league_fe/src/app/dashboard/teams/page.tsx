@@ -53,6 +53,8 @@ type PlayerListItem = {
   team_ID?: string | null;
   team_name?: string | null;
   jersey_number?: number | null;
+  contract_date?: string | null;
+  contract_end_date?: string | null;
 };
 
 export default function ManageTeamsPage() {

@@ -36,5 +36,19 @@ services:
       - ./sports_league_be:/app
     command: ["/wait_for_db.sh"]
 
+  frontend:
+    image: node:20-alpine
+    container_name: sports_league_frontend
+    working_dir: /app
+    volumes:
+      - ./sports_league_fe:/app
+    ports:
+      - "3000:3000"
+    command: sh -c "npm install --no-audit --no-fund && npm run dev"
+    environment:
+      - NODE_ENV=development
+    depends_on:
+      - backend
+
 volumes:
   db_data:

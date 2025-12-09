@@ -2,7 +2,6 @@ import json
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from api.models.coach_model import CoachModel
-import uuid
 
 
 def parse_body(request):
@@ -12,122 +11,264 @@ def parse_body(request):
         return {}
 
 
+def _get_coach_id(request):
+    actor = getattr(request, "actor", {}) or {}
+    return actor.get("id") or actor.get("user_id")
+
+
 def dashboard(request):
+    """Coach dashboard with team info."""
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    team_info = CoachModel.get_team_info(coach_id)
     return JsonResponse({
         'message': 'Welcome to Coach Dashboard',
-        'actor': request.actor
+        'actor': request.actor,
+        'team': team_info
     })
 
 
-# 1) Squad listing for the coach's own team
+# ============================================
+# SQUAD
+# ============================================
+
 def squad(request):
-    actor = getattr(request, "actor", {}) or {}
-    coach_id = actor.get("id") or actor.get("user_id")
+    """Get squad with player status."""
+    coach_id = _get_coach_id(request)
     if not coach_id:
-        return JsonResponse({"error": "Missing coach id in token"}, status=401)
+        return JsonResponse({"error": "Unauthorized"}, status=401)
 
-    rows = CoachModel.get_squad(coach_id)
-    return JsonResponse({"players": rows}, safe=False)
+    players = CoachModel.get_squad(coach_id)
+    return JsonResponse({"players": players})
 
 
-# 2) Transfer offers
-@csrf_exempt
-def transfers(request):
-    actor = getattr(request, "actor", {}) or {}
-    coach_id = actor.get("id") or actor.get("user_id")
+# ============================================
+# MARKET & TRANSFERS
+# ============================================
+
+def market(request):
+    """Get market listings."""
+    coach_id = _get_coach_id(request)
     if not coach_id:
-        return JsonResponse({"error": "Missing coach id in token"}, status=401)
+        return JsonResponse({"error": "Unauthorized"}, status=401)
 
-    if request.method == "GET":
-        player_id = request.GET.get("player_ID") or request.GET.get("player_id")
-        rows = CoachModel.get_transfer_offers(coach_id, player_id)
-        return JsonResponse({"offers": rows}, safe=False)
-
-    if request.method == "POST":
-        data = parse_body(request)
-        player_id = data.get("player_ID") or data.get("player_id")
-        fee = data.get("fee")
-        contract_date = data.get("contract_date")
-        offered_end = data.get("offered_contract_end_date")
-        if not (player_id and contract_date and offered_end):
-            return JsonResponse({"error": "player_ID, contract_date, offered_contract_end_date are required"}, status=400)
-        try:
-            fee_val = float(fee or 0)
-            if fee_val < 0:
-                raise ValueError("Fee must be non-negative")
-        except Exception:
-            return JsonResponse({"error": "Fee must be numeric and non-negative"}, status=400)
-        offer_id = data.get("offer_ID") or data.get("offer_id") or uuid.uuid4().hex[:8]
-
-        sql = """
-        INSERT INTO transfer_offer (offer_ID, player_ID, coach_ID, fee, contract_date, offered_contract_end_date)
-        VALUES (%s, %s, %s, %s, %s, %s)
-        """
-        try:
-            CoachModel.create_transfer_offer(offer_id, player_id, coach_id, fee_val, contract_date, offered_end)
-            return JsonResponse({"message": "Offer created", "offer_ID": offer_id}, status=201)
-        except Exception as e:
-            return JsonResponse({"error": f"Failed to create offer: {e}"}, status=500)
-
-    return JsonResponse({"error": "Method not allowed"}, status=405)
-
-
-# 3) Trainings and rosters
-def trainings(request):
-    # simple list, optionally filter by season
-    season = request.GET.get("season")
-    rows = CoachModel.get_trainings(season)
-    return JsonResponse({"trainings": rows}, safe=False)
+    listings = CoachModel.get_market_listings(coach_id)
+    return JsonResponse({"listings": listings})
 
 
 @csrf_exempt
-def training_roster(request, training_id: str):
-    if request.method == "POST":
-        data = parse_body(request)
-        player_ids = data.get("player_ids") or []
-        if not isinstance(player_ids, list) or not player_ids:
-            return JsonResponse({"error": "player_ids list is required"}, status=400)
-        try:
-            CoachModel.add_training_roster(training_id, player_ids)
-            return JsonResponse({"message": "Players added to roster"})
-        except Exception as e:
-            return JsonResponse({"error": f"Failed to add to roster: {e}"}, status=500)
-
-    if request.method == "PUT":
-        data = parse_body(request)
-        player_id = data.get("player_ID") or data.get("player_id")
-        attended = bool(data.get("attended"))
-        if not player_id:
-            return JsonResponse({"error": "player_ID is required"}, status=400)
-        try:
-            CoachModel.update_training_attendance(training_id, player_id, attended)
-            return JsonResponse({"message": "Attendance updated"})
-        except Exception as e:
-            return JsonResponse({"error": f"Failed to update attendance: {e}"}, status=500)
-
-    return JsonResponse({"error": "Method not allowed"}, status=405)
-
-
-# 4) Medical approval (optional table)
-@csrf_exempt
-def medical_request(request):
+def create_offer(request):
+    """Create a transfer offer."""
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed"}, status=405)
+
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
     data = parse_body(request)
-    player_id = data.get("player_ID") or data.get("player_id")
-    target = data.get("target_id")  # match_id or training_id reference
-    reason = data.get("reason") or "Clearance request"
-    if not player_id or not target:
-        return JsonResponse({"error": "player_ID and target_id are required"}, status=400)
+    listing_id = data.get("listing_id") or data.get("listing_ID")
+    offered_price = data.get("offered_price")
+    offered_wage = data.get("offered_wage")
+    contract_end_date = data.get("contract_end_date")
 
-    if not CoachModel.player_is_injured(player_id):
-        return JsonResponse({"error": "Player is not marked injured"}, status=400)
-
-    if not CoachModel.medical_table_exists():
-        return JsonResponse({"error": "medical_approval table not present"}, status=400)
+    if not all([listing_id, offered_price, offered_wage, contract_end_date]):
+        return JsonResponse({
+            "error": "listing_id, offered_price, offered_wage, contract_end_date required"
+        }, status=400)
 
     try:
-        CoachModel.create_medical_request(player_id, target, reason)
-        return JsonResponse({"message": "Medical approval requested"})
+        offer_id = CoachModel.create_transfer_offer(
+            coach_id, listing_id, float(offered_price), 
+            float(offered_wage), contract_end_date
+        )
+        return JsonResponse({"message": "Offer created", "offer_id": offer_id}, status=201)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
     except Exception as e:
-        return JsonResponse({"error": f"Failed to create medical request: {e}"}, status=500)
+        return JsonResponse({"error": f"Failed: {e}"}, status=500)
+
+
+def my_offers(request):
+    """Get coach's transfer offers."""
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    offers = CoachModel.get_my_offers(coach_id)
+    return JsonResponse({"offers": offers})
+
+
+@csrf_exempt
+def release_player(request):
+    """Release a player from the team."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    data = parse_body(request)
+    player_id = data.get("player_id") or data.get("player_ID")
+
+    if not player_id:
+        return JsonResponse({"error": "player_id required"}, status=400)
+
+    try:
+        result = CoachModel.release_player(coach_id, player_id)
+        return JsonResponse(result)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed: {e}"}, status=500)
+
+
+# ============================================
+# TRAINING
+# ============================================
+
+def trainings(request):
+    """Get all trainings."""
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    trainings = CoachModel.get_trainings(coach_id)
+    return JsonResponse({"trainings": trainings})
+
+
+@csrf_exempt
+def create_training(request):
+    """Create a training session."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    data = parse_body(request)
+    training_type = data.get("training_type")
+    day = data.get("day")
+    month = data.get("month")
+    year = data.get("year")
+    duration = data.get("duration", 90)
+    description = data.get("description", "")
+    player_ids = data.get("player_ids", [])
+
+    if not all([training_type, day, month, year]):
+        return JsonResponse({
+            "error": "training_type, day, month, year required"
+        }, status=400)
+
+    try:
+        training_id = CoachModel.create_training(
+            coach_id, training_type, int(day), int(month), int(year),
+            int(duration), description, player_ids
+        )
+        return JsonResponse({"message": "Training created", "training_id": training_id}, status=201)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed: {e}"}, status=500)
+
+
+def training_participants(request, training_id: str):
+    """Get training participants."""
+    participants = CoachModel.get_training_participants(training_id)
+    return JsonResponse({"participants": participants})
+
+
+# ============================================
+# MATCH LINEUP
+# ============================================
+
+def upcoming_matches(request):
+    """Get upcoming matches."""
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    matches = CoachModel.get_upcoming_matches(coach_id)
+    return JsonResponse({"matches": matches})
+
+
+@csrf_exempt
+def submit_lineup(request, match_id: str):
+    """Submit match lineup."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    data = parse_body(request)
+    player_ids = data.get("player_ids", [])
+
+    try:
+        result = CoachModel.submit_lineup(coach_id, match_id, player_ids)
+        return JsonResponse(result)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed: {e}"}, status=500)
+
+
+@csrf_exempt
+def request_medical(request):
+    """Request medical approval for injured player."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    data = parse_body(request)
+    player_id = data.get("player_id") or data.get("player_ID")
+    match_id = data.get("match_id") or data.get("match_ID")
+
+    if not player_id or not match_id:
+        return JsonResponse({"error": "player_id and match_id required"}, status=400)
+
+    try:
+        approval_id = CoachModel.request_medical_approval(coach_id, player_id, match_id)
+        return JsonResponse({"message": "Approval requested", "approval_id": approval_id})
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
+    except Exception as e:
+        return JsonResponse({"error": f"Failed: {e}"}, status=500)
+
+
+# ============================================
+# FIXTURES & STANDINGS
+# ============================================
+
+def fixtures(request):
+    """Get all fixtures."""
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    fixtures = CoachModel.get_fixtures(coach_id)
+    return JsonResponse({"fixtures": fixtures})
+
+
+def standings(request):
+    """Get league standings."""
+    coach_id = _get_coach_id(request)
+    if not coach_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    standings = CoachModel.get_standings(coach_id)
+    return JsonResponse({"standings": standings})
+
+
+def match_events(request, match_id: str):
+    """Get match events for completed match."""
+    events = CoachModel.get_match_events(match_id)
+    return JsonResponse({"events": events})

@@ -11,69 +11,121 @@ def parse_body(request):
         return {}
 
 
+def _get_staff_id(request):
+    actor = getattr(request, "actor", {}) or {}
+    return actor.get("id") or actor.get("user_id")
+
+
 def dashboard(request):
+    """Medical staff dashboard."""
+    staff_id = _get_staff_id(request)
+    if not staff_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    team_info = MedicalModel.get_staff_team(staff_id)
+    current_injuries = MedicalModel.get_current_injuries(staff_id)
+    pending_approvals = MedicalModel.get_pending_approvals(staff_id)
+
     return JsonResponse({
         'message': 'Welcome to Medical Staff Dashboard',
-        'actor': request.actor
+        'actor': request.actor,
+        'team': team_info,
+        'current_injuries': current_injuries,
+        'pending_approvals_count': len(pending_approvals)
     })
 
 
-def _staff_team(request):
-    actor = getattr(request, "actor", {}) or {}
-    sid = actor.get("id") or actor.get("user_id")
-    if not sid:
-        return None, None
-    return MedicalModel.staff_team(sid)
-
-
 def injuries(request):
-    staff_id = getattr(request, "actor", {}).get("id") or getattr(request, "actor", {}).get("user_id")
-    team_id, _ = _staff_team(request)
-    if not staff_id or not team_id:
-        return JsonResponse({"error": "Unauthorized or no team assigned"}, status=401)
-    rows = MedicalModel.get_injuries(team_id)
-    return JsonResponse({"injuries": rows}, safe=False)
+    """Get current injuries."""
+    staff_id = _get_staff_id(request)
+    if not staff_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    injuries = MedicalModel.get_current_injuries(staff_id)
+    return JsonResponse({"injuries": injuries})
+
+
+def injury_history(request):
+    """Get all injury history."""
+    staff_id = _get_staff_id(request)
+    if not staff_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    injuries = MedicalModel.get_all_injuries(staff_id)
+    return JsonResponse({"injuries": injuries})
 
 
 @csrf_exempt
-def treat_injury(request):
+def treat_injury(request, injury_id: str):
+    """Apply treatment to an injury."""
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed"}, status=405)
-    team_id, exp = _staff_team(request)
-    if not team_id:
-        return JsonResponse({"error": "Unauthorized or no team assigned"}, status=401)
+
+    staff_id = _get_staff_id(request)
+    if not staff_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
     data = parse_body(request)
-    player_id = data.get("player_ID") or data.get("player_id")
-    injury_id = data.get("injury_ID") or data.get("injury_id")
-    if not player_id or injury_id is None:
-        return JsonResponse({"error": "player_ID and injury_ID are required"}, status=400)
+    days_to_reduce = data.get("days_to_reduce", 1)
+    notes = data.get("notes")
+
     try:
-        exp_val = int(exp or 0)
-        decrement = max(exp_val // 2, 1)
-        MedicalModel.apply_treatment(player_id, injury_id, decrement)
-        return JsonResponse({"message": "Treatment applied", "decrement": decrement})
+        result = MedicalModel.apply_treatment(staff_id, injury_id, int(days_to_reduce), notes)
+        return JsonResponse(result)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
     except Exception as e:
-        return JsonResponse({"error": f"Failed to treat injury: {e}"}, status=500)
+        return JsonResponse({"error": f"Failed: {e}"}, status=500)
 
 
 def approvals(request):
-    # List pending approvals if table exists
-    if not MedicalModel.approvals_table_exists():
-        return JsonResponse({"approvals": []})
+    """Get pending approval requests."""
+    staff_id = _get_staff_id(request)
+    if not staff_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
 
-    rows = MedicalModel.get_pending_approvals()
-    return JsonResponse({"approvals": rows}, safe=False)
+    approvals = MedicalModel.get_pending_approvals(staff_id)
+    return JsonResponse({"approvals": approvals})
 
 
 @csrf_exempt
-def approve(request, approval_id: str):
+def respond_approval(request, approval_id: str):
+    """Approve or reject a medical approval request."""
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed"}, status=405)
-    staff_id = getattr(request, "actor", {}).get("id") or getattr(request, "actor", {}).get("user_id")
+
+    staff_id = _get_staff_id(request)
     if not staff_id:
         return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    data = parse_body(request)
+    approved = data.get("approved", False)
+    notes = data.get("notes")
+
     try:
-        MedicalModel.approve(approval_id, staff_id)
-        return JsonResponse({"message": "Approval recorded"})
+        result = MedicalModel.respond_to_approval(staff_id, approval_id, approved, notes)
+        return JsonResponse(result)
+    except ValueError as e:
+        return JsonResponse({"error": str(e)}, status=400)
     except Exception as e:
-        return JsonResponse({"error": f"Failed to approve: {e}"}, status=500)
+        return JsonResponse({"error": f"Failed: {e}"}, status=500)
+
+
+def fixtures(request):
+    """Get team fixtures."""
+    staff_id = _get_staff_id(request)
+    if not staff_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    fixtures = MedicalModel.get_team_fixtures(staff_id)
+    return JsonResponse({"fixtures": fixtures})
+
+
+def standings(request):
+    """Get league standings."""
+    staff_id = _get_staff_id(request)
+    if not staff_id:
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    standings = MedicalModel.get_standings(staff_id)
+    return JsonResponse({"standings": standings})

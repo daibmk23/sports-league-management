@@ -1,598 +1,657 @@
-"use client";
+'use client';
 
-import React, { useEffect, useMemo, useState } from "react";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-import {
-  Table,
-  TableHeader,
-  TableRow,
-  TableHead,
-  TableBody,
-  TableCell,
-} from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import WeeklyCalendar from "@/components/dashboard/weekly-calendar";
-import { Match } from "@/lib/mock-data";
-import { loadLeagueDate } from "@/lib/match-utils";
-import api from "@/lib/api";
+import React, { useState, useEffect, useCallback } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { 
+  Heart, User, CheckCircle, XCircle, Clock, 
+  AlertTriangle, FileText, Users, Plus
+} from 'lucide-react';
+import { medicalApi, adminApi } from '@/lib/api-helpers';
 
-type InjurySeverity = "Critical" | "Severe" | "Moderate" | "Minor" | "Healed";
+interface MedicalRequest {
+  request_ID: string;
+  player_ID: string;
+  player_name: string;
+  player_surname: string;
+  injury_type: string;
+  request_day: number;
+  request_month: number;
+  request_year: number;
+  notes?: string;
+  status: 'pending' | 'approved' | 'rejected';
+}
 
-type InjuryRecord = {
-  id: string;
-  playerId: string;
-  playerName: string;
-  teamId: string;
-  severity: InjurySeverity;
-  startDate: string;
-  expectedEndDate?: string;
-  description: string;
-  canPlay: boolean;
-};
+interface Injury {
+  injury_ID: string;
+  player_ID: string;
+  player_name: string;
+  player_surname: string;
+  injury_type: string;
+  start_day: number;
+  start_month: number;
+  start_year: number;
+  end_day?: number;
+  end_month?: number;
+  end_year?: number;
+  status: 'active' | 'recovered';
+  medical_notes?: string;
+  estimated_recovery?: number;
+}
 
-const SEVERITY_ORDER: InjurySeverity[] = [
-  "Critical",
-  "Severe",
-  "Moderate",
-  "Minor",
-  "Healed",
-];
+interface TeamPlayer {
+  player_ID: string;
+  name: string;
+  surname: string;
+  position: string;
+  is_injured: boolean;
+  current_injury?: string;
+}
 
-const MOCK_INJURIES: InjuryRecord[] = [
-  {
-    id: "inj-1",
-    playerId: "p5",
-    playerName: "Perhat Amanlyyev",
-    teamId: "t1",
-    severity: "Severe",
-    startDate: "2025-11-08",
-    expectedEndDate: "2025-11-20",
-    description: "Left hamstring strain during training.",
-    canPlay: false,
-  },
-  {
-    id: "inj-2",
-    playerId: "p11",
-    playerName: "H. Edip",
-    teamId: "t1",
-    severity: "Moderate",
-    startDate: "2025-11-03",
-    expectedEndDate: "2025-11-15",
-    description: "Ankle sprain from match m1.",
-    canPlay: true,
-  },
-  {
-    id: "inj-3",
-    playerId: "p12",
-    playerName: "R. Nuri",
-    teamId: "t1",
-    severity: "Minor",
-    startDate: "2025-11-10",
-    expectedEndDate: "2025-11-13",
-    description: "Bruised thigh, monitoring required.",
-    canPlay: true,
-  },
-  {
-    id: "inj-4",
-    playerId: "p3",
-    playerName: "Daib Malik",
-    teamId: "t1",
-    severity: "Healed",
-    startDate: "2025-10-25",
-    expectedEndDate: "2025-11-01",
-    description: "Past shoulder issue. Cleared.",
-    canPlay: true,
-  },
-];
+interface TeamInfo {
+  team_ID: string;
+  name: string;
+}
 
-const MOCK_MEDICAL_STAFF = {
-  name: "Dr. CS League",
-  yearOfExperience: 6,
-  teamId: "t1",
-};
+export default function MedicalStaffDashboard() {
+  const [activeTab, setActiveTab] = useState<'requests' | 'injuries' | 'players' | 'add-injury'>('requests');
+  const [requests, setRequests] = useState<MedicalRequest[]>([]);
+  const [injuries, setInjuries] = useState<Injury[]>([]);
+  const [players, setPlayers] = useState<TeamPlayer[]>([]);
+  const [teamInfo, setTeamInfo] = useState<TeamInfo | null>(null);
+  const [loading, setLoading] = useState(true);
 
-export default function MedicalStaffPage() {
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [leagueDate, setLeagueDate] = useState<Date>(() => loadLeagueDate());
-  const [selectedDate, setSelectedDate] = useState<Date>(() => loadLeagueDate());
-  const [injuries, setInjuries] = useState<InjuryRecord[]>(MOCK_INJURIES);
-  const [search, setSearch] = useState("");
-  const [severityFilter, setSeverityFilter] = useState<"all" | InjurySeverity>(
-    "all"
-  );
-  const [showOnlyActive, setShowOnlyActive] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    MOCK_INJURIES[0]?.id ?? null
-  );
+  // Add injury form
+  const [newInjury, setNewInjury] = useState({
+    player_id: '',
+    injury_type: '',
+    start_day: 9,
+    start_month: 12,
+    start_year: 2025,
+    estimated_recovery_days: 14,
+    medical_notes: '',
+  });
 
-  // 👇 staged changes: injuryId -> canPlay
-  const [pendingCanPlay, setPendingCanPlay] = useState<Record<string, boolean>>(
-    {}
-  );
+  const [systemDate, setSystemDate] = useState<{ current_day: number; current_month: number; current_year: number } | null>(null);
 
-  const selectedInjury = injuries.find((i) => i.id === selectedId) ?? null;
-
+  // fetch app_state and set defaults for injury form
   useEffect(() => {
-    const fetchMatches = async () => {
+    (async () => {
       try {
-        const res = await api.get("/matches/list/");
-        const apiMatches: Match[] = (res.data?.matches || res.data || []).map((m: any) => ({
-          id: m.id || m.match_id,
-          round: m.round || m.week || 1,
-          week: m.week,
-          date: m.date_iso || m.date,
-          league: m.league,
-          status: m.status || "Pending",
-          status_code: m.status_code,
-          teamHome: m.teamHome || { id: m.home_id, name: m.home_name, roster: [] },
-          teamAway: m.teamAway || { id: m.away_id, name: m.away_name, roster: [] },
-          score: m.score,
-        }));
-        setMatches(apiMatches);
-      } catch (err) {
-        setMatches([]);
+        const st = await adminApi.getAppState();
+        const app = st.app_state || null;
+        if (app) {
+          setSystemDate(app);
+          setNewInjury(prev => ({
+            ...prev,
+            start_day: app.current_day,
+            start_month: app.current_month,
+            start_year: app.current_year,
+          }));
+        }
+      } catch {
+        // ignore
       }
-    };
-    fetchMatches();
+    })();
   }, []);
 
-  // modal for treatment (only end date now)
-  const [isTreatmentOpen, setIsTreatmentOpen] = useState(false);
-  const [treatmentEndDate, setTreatmentEndDate] = useState("");
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [requestsData, teamData] = await Promise.all([
+        medicalApi.getApprovalRequests(),
+        medicalApi.getTeamInfo(),
+      ]);
+      setRequests(requestsData.requests || []);
+      setTeamInfo(teamData.team || null);
+    } catch (err) {
+      console.error('Failed to load data:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  // local edit field for the currently selected one
-  const [editCanPlay, setEditCanPlay] = useState(false);
-
-  // when we switch selected player, refresh edit fields
   useEffect(() => {
-    if (selectedInjury) {
-      // if this injury already has a staged change, show that value, otherwise real value
-      const staged = pendingCanPlay[selectedInjury.id];
-      setEditCanPlay(
-        typeof staged === "boolean" ? staged : selectedInjury.canPlay
-      );
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (activeTab === 'injuries') {
+      loadInjuries();
+    } else if (activeTab === 'players' || activeTab === 'add-injury') {
+      loadPlayers();
     }
-  }, [selectedInjury, selectedId, injuries, pendingCanPlay]);
+  }, [activeTab]);
 
-  const filtered = useMemo(() => {
-    return injuries.filter((inj) => {
-      if (inj.teamId !== MOCK_MEDICAL_STAFF.teamId) return false;
-      if (showOnlyActive && inj.severity === "Healed") return false;
-      if (severityFilter !== "all" && inj.severity !== severityFilter)
-        return false;
-      if (
-        search &&
-        !inj.playerName.toLowerCase().includes(search.toLowerCase())
-      )
-        return false;
-      return true;
-    });
-  }, [injuries, search, severityFilter, showOnlyActive]);
-
-  function healOneStep(injury: InjuryRecord): InjuryRecord {
-    if (injury.severity === "Healed") return injury;
-
-    const currentIdx = SEVERITY_ORDER.indexOf(injury.severity);
-    const step = MOCK_MEDICAL_STAFF.yearOfExperience >= 10 ? 2 : 1;
-    const newIdx = Math.min(
-      currentIdx + step,
-      SEVERITY_ORDER.length - 1 // Healed
-    );
-    const newSeverity = SEVERITY_ORDER[newIdx];
-
-    return { ...injury, severity: newSeverity };
-  }
-
-  // 1) open popup
-  function handleApplyTreatment() {
-    if (!selectedInjury) return;
-    setTreatmentEndDate(selectedInjury.expectedEndDate ?? "");
-    setIsTreatmentOpen(true);
-  }
-
-  // 2) confirm popup → update severity + end date
-  function handleConfirmTreatment() {
-    if (!selectedInjury) return;
-    setInjuries((prev) =>
-      prev.map((inj) => {
-        if (inj.id !== selectedInjury.id) return inj;
-        const healedStep = healOneStep(inj);
-        return {
-          ...healedStep,
-          expectedEndDate: treatmentEndDate || healedStep.expectedEndDate,
-        };
-      })
-    );
-    setIsTreatmentOpen(false);
-  }
-
-  // 👉 this now only STAGES the change for this injury
-  function handleStageCanPlayForSelected() {
-    if (!selectedInjury) return;
-    setPendingCanPlay((prev) => ({
-      ...prev,
-      [selectedInjury.id]: editCanPlay,
-    }));
-  }
-
-  // 👉 this will send ONE request for ALL staged changes
-  function handleSaveAllStagedChanges() {
-    const updates = Object.entries(pendingCanPlay).map(
-      ([injuryId, canPlay]) => ({ injuryId, canPlay })
-    );
-
-    if (updates.length === 0) {
-      console.log("No staged changes to save.");
-      return;
+  const loadInjuries = async () => {
+    try {
+      const data = await medicalApi.getInjuries();
+      setInjuries(data.injuries || []);
+    } catch (err) {
+      console.error('Failed to load injuries:', err);
     }
+  };
 
-    // apply to real injuries
-    setInjuries((prev) =>
-      prev.map((inj) => {
-        const found = updates.find((u) => u.injuryId === inj.id);
-        if (!found) return inj;
-        return {
-          ...inj,
-          canPlay: found.canPlay,
-        };
-      })
-    );
-
-    // send to backend in one go (mock)
-    console.log("Saving to backend in one request:", {
-      updates,
-    });
-
-    // clear staging
-    setPendingCanPlay({});
-  }
-
-  function handleMarkHealed() {
-    if (!selectedInjury) return;
-    setInjuries((prev) =>
-      prev.map((inj) =>
-        inj.id === selectedInjury.id
-          ? {
-              ...inj,
-              severity: "Healed",
-              canPlay: true,
-            }
-          : inj
-      )
-    );
-    // also remove any pending change for this injury
-    setPendingCanPlay((prev) => {
-      const copy = { ...prev };
-      delete copy[selectedInjury.id];
-      return copy;
-    });
-  }
-
-  const teamName = React.useMemo(() => {
-    const id = MOCK_MEDICAL_STAFF.teamId;
-    const match = matches.find(
-      (m) => m.teamHome.id === id || m.teamAway.id === id
-    );
-    if (match) {
-      return match.teamHome.id === id ? match.teamHome.name : match.teamAway.name;
+  const loadPlayers = async () => {
+    try {
+      const data = await medicalApi.getTeamPlayers();
+      setPlayers(data.players || []);
+    } catch (err) {
+      console.error('Failed to load players:', err);
     }
-    return id;
-  }, [matches]);
+  };
 
-  const stagedCount = Object.keys(pendingCanPlay).length;
+  const handleApprovalDecision = async (requestId: string, approve: boolean, notes?: string) => {
+    try {
+      await medicalApi.processApproval(requestId, approve, notes);
+      await loadData();
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string } } };
+      alert(error.response?.data?.error || 'Failed to process request');
+    }
+  };
+
+  const handleRecoverPlayer = async (injuryId: string) => {
+    try {
+      await medicalApi.markRecovered(injuryId);
+      await loadInjuries();
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string } } };
+      alert(error.response?.data?.error || 'Failed to mark as recovered');
+    }
+  };
+
+  const handleAddInjury = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await medicalApi.addInjury(newInjury);
+      alert('Injury recorded successfully');
+      setNewInjury({
+        player_id: '',
+        injury_type: '',
+        start_day: systemDate?.current_day ?? 9,
+        start_month: systemDate?.current_month ?? 12,
+        start_year: systemDate?.current_year ?? 2025,
+        estimated_recovery_days: 14,
+        medical_notes: '',
+      });
+      setActiveTab('injuries');
+      await loadInjuries();
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string } } };
+      alert(error.response?.data?.error || 'Failed to add injury');
+    }
+  };
+
+  const formatDate = (day: number, month: number, year: number) => {
+    return `${day.toString().padStart(2, '0')}/${month.toString().padStart(2, '0')}/${year}`;
+  };
+
+  const pendingRequests = requests.filter(r => r.status === 'pending');
+  const activeInjuries = injuries.filter(i => i.status === 'active');
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-slate-50 space-y-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold">Medical Staff Panel</h1>
-        <p className="text-muted-foreground">
-          Observe & update injured players of your team.
-        </p>
+    <div className="p-6 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold text-gray-900">Medical Staff Dashboard</h1>
+        {teamInfo && (
+          <div className="flex items-center gap-4 mt-2">
+            <Badge variant="outline" className="text-base px-3 py-1">
+              {teamInfo.name}
+            </Badge>
+            {pendingRequests.length > 0 && (
+              <Badge variant="destructive" className="text-base px-3 py-1">
+                {pendingRequests.length} Pending Requests
+              </Badge>
+            )}
+          </div>
+        )}
       </div>
 
-      <WeeklyCalendar
-        matches={matches}
-        role="medical_staff"
-        leagueDate={leagueDate}
-        currentWeekDate={leagueDate}
-        allowPastWeeks
-        selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
-        focusTeam={teamName}
-      />
-
-      <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
-        {/* LEFT */}
+      {/* Quick Stats */}
+      <div className="grid md:grid-cols-4 gap-4 mb-6">
         <Card>
-          <CardHeader className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <CardTitle>Injured Players</CardTitle>
-              <CardDescription>
-                Team: {MOCK_MEDICAL_STAFF.teamId} • Staff exp:{" "}
-                {MOCK_MEDICAL_STAFF.yearOfExperience} years
-              </CardDescription>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                variant={showOnlyActive ? "secondary" : "ghost"}
-                onClick={() => setShowOnlyActive((p) => !p)}
-              >
-                {showOnlyActive ? "Showing active" : "Show all"}
-              </Button>
-              {/* global save */}
-              <Button
-                variant={stagedCount > 0 ? "default" : "outline"}
-                onClick={handleSaveAllStagedChanges}
-              >
-                Save all changes
-                {stagedCount > 0 && (
-                  <span className="ml-2 inline-flex items-center justify-center rounded-full bg-white/20 px-2 text-xs">
-                    {stagedCount}
-                  </span>
-                )}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="flex flex-wrap gap-4 md:gap-6">
-              <div className="min-w-[220px] md:w-[240px]">
-                <Input
-                  placeholder="Search player name..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-4">
+              <div className="p-3 bg-red-100 rounded-full">
+                <AlertTriangle className="w-6 h-6 text-red-600" />
               </div>
-              <Select
-                value={severityFilter}
-                onValueChange={(v) =>
-                  setSeverityFilter(v as "all" | InjurySeverity)
-                }
-              >
-                <SelectTrigger className="w-[180px] md:w-[200px]">
-                  <SelectValue placeholder="Filter severity" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All severities</SelectItem>
-                  <SelectItem value="Critical">Critical</SelectItem>
-                  <SelectItem value="Severe">Severe</SelectItem>
-                  <SelectItem value="Moderate">Moderate</SelectItem>
-                  <SelectItem value="Minor">Minor</SelectItem>
-                  <SelectItem value="Healed">Healed</SelectItem>
-                </SelectContent>
-              </Select>
+              <div>
+                <p className="text-2xl font-bold">{activeInjuries.length}</p>
+                <p className="text-sm text-gray-500">Active Injuries</p>
+              </div>
             </div>
-
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="pl-4">Player</TableHead>
-                  <TableHead>Severity</TableHead>
-                  <TableHead>Can play</TableHead>
-                  <TableHead>Start</TableHead>
-                  <TableHead>Expected end</TableHead>
-                  <TableHead className="text-right pr-3">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map((inj) => {
-                  const staged = pendingCanPlay[inj.id];
-                  const effectiveCanPlay =
-                    typeof staged === "boolean" ? staged : inj.canPlay;
-                return (
-                  <TableRow
-                    key={inj.id}
-                    onClick={() => setSelectedId(inj.id)}
-                    data-state={inj.id === selectedId ? "selected" : undefined}
-                    className="cursor-pointer"
-                  >
-                    <TableCell className="font-medium pl-3 flex gap-2 items-center">
-                      {inj.playerName}
-                      {typeof staged === "boolean" && (
-                        <Badge variant="secondary">pending</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <SeverityBadge severity={inj.severity} />
-                    </TableCell>
-                    <TableCell>
-                      {effectiveCanPlay ? (
-                        <Badge variant="outline">Yes</Badge>
-                      ) : (
-                        <Badge variant="destructive">No</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell>{inj.startDate}</TableCell>
-                    <TableCell>{inj.expectedEndDate ?? "-"}</TableCell>
-                    <TableCell className="text-right pr-3">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedId(inj.id);
-                        }}
-                      >
-                        View
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                )})}
-                {filtered.length === 0 && (
-                  <TableRow>
-                    <TableCell
-                      colSpan={6}
-                      className="py-6 text-center text-muted-foreground"
-                    >
-                      No injuries match the filters.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
           </CardContent>
         </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-4">
+              <div className="p-3 bg-yellow-100 rounded-full">
+                <Clock className="w-6 h-6 text-yellow-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{pendingRequests.length}</p>
+                <p className="text-sm text-gray-500">Pending Requests</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-4">
+              <div className="p-3 bg-green-100 rounded-full">
+                <CheckCircle className="w-6 h-6 text-green-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">
+                  {players.filter(p => !p.is_injured).length}
+                </p>
+                <p className="text-sm text-gray-500">Healthy Players</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-4">
+              <div className="p-3 bg-blue-100 rounded-full">
+                <Users className="w-6 h-6 text-blue-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{players.length}</p>
+                <p className="text-sm text-gray-500">Total Players</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
-        {/* RIGHT */}
-        <Card className="h-fit sticky top-6">
+      {/* Navigation Tabs */}
+      <div className="flex gap-2 mb-6 border-b pb-4">
+        <Button
+          variant={activeTab === 'requests' ? 'default' : 'outline'}
+          onClick={() => setActiveTab('requests')}
+        >
+          <FileText className="w-4 h-4 mr-2" />
+          Approval Requests
+          {pendingRequests.length > 0 && (
+            <Badge variant="destructive" className="ml-2">
+              {pendingRequests.length}
+            </Badge>
+          )}
+        </Button>
+        <Button
+          variant={activeTab === 'injuries' ? 'default' : 'outline'}
+          onClick={() => setActiveTab('injuries')}
+        >
+          <Heart className="w-4 h-4 mr-2" />
+          Injuries
+        </Button>
+        <Button
+          variant={activeTab === 'players' ? 'default' : 'outline'}
+          onClick={() => setActiveTab('players')}
+        >
+          <Users className="w-4 h-4 mr-2" />
+          Players
+        </Button>
+        <Button
+          variant={activeTab === 'add-injury' ? 'default' : 'outline'}
+          onClick={() => setActiveTab('add-injury')}
+        >
+          <Plus className="w-4 h-4 mr-2" />
+          Add Injury
+        </Button>
+      </div>
+
+      {/* Approval Requests Tab */}
+      {activeTab === 'requests' && (
+        <Card>
           <CardHeader>
-            <CardTitle>Injury details</CardTitle>
-            <CardDescription>
-              {selectedInjury
-                ? selectedInjury.playerName
-                : "Select a player on the left."}
-            </CardDescription>
+            <CardTitle>Injury Approval Requests</CardTitle>
+            <CardDescription>Review and approve/reject player injury requests</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            {selectedInjury ? (
-              <>
-                <div className="space-y-1">
-                  <span className="text-xs text-muted-foreground">
-                    Severity
-                  </span>
-                  <SeverityBadge severity={selectedInjury.severity} />
-                </div>
-                <div className="space-y-1 text-sm">
-                  <p>
-                    <span className="text-muted-foreground">Start:</span>{" "}
-                    {selectedInjury.startDate}
-                  </p>
-                  <p>
-                    <span className="text-muted-foreground">
-                      Expected end:
-                    </span>{" "}
-                    {selectedInjury.expectedEndDate ?? "Not set"}
-                  </p>
-                </div>
-
-                {/* can play section (always here) */}
-                <div className="space-y-2">
-                  <p className="text-xs text-muted-foreground">
-                    Match eligibility
-                  </p>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant={editCanPlay ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => setEditCanPlay(true)}
-                    >
-                      Can play
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={!editCanPlay ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => {
-                        setEditCanPlay(false);
-                      }}
-                    >
-                      Cannot play
-                    </Button>
-                  </div>
-                  <Button
-                    className="mt-2"
-                    onClick={handleStageCanPlayForSelected}
-                    variant="secondary"
-                  >
-                    Stage this change
-                  </Button>
-                  <p className="text-[10px] text-muted-foreground">
-                    This only stores the change locally. Use “Save all changes”
-                    on the left to send to backend.
-                  </p>
-                </div>
-
-                <div className="space-y-1">
-                  <p className="text-xs text-muted-foreground">
-                    Description / notes
-                  </p>
-                  <p className="text-sm leading-snug">
-                    {selectedInjury.description}
-                  </p>
-                </div>
-                <div className="pt-2 flex flex-col gap-2">
-                  <Button
-                    onClick={handleApplyTreatment}
-                    disabled={selectedInjury.severity === "Healed"}
-                  >
-                    Apply treatment
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={handleMarkHealed}
-                    disabled={selectedInjury.severity === "Healed"}
-                  >
-                    Mark as fully healed
-                  </Button>
-                </div>
-              </>
+          <CardContent>
+            {requests.length === 0 ? (
+              <div className="text-center py-12 text-gray-500">
+                <FileText className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                <p>No approval requests</p>
+              </div>
             ) : (
-              <p className="text-sm text-muted-foreground">
-                Select a row to view injury details.
-              </p>
+              <div className="space-y-4">
+                {requests.map((request) => (
+                  <div
+                    key={request.request_ID}
+                    className={`p-4 border rounded-lg ${
+                      request.status === 'pending' ? 'border-yellow-200 bg-yellow-50' : 'border-gray-200'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-start gap-4">
+                        <div className="p-2 bg-white rounded-full border">
+                          <User className="w-6 h-6 text-gray-600" />
+                        </div>
+                        <div>
+                          <h4 className="font-semibold">
+                            {request.player_name} {request.player_surname}
+                          </h4>
+                          <div className="flex items-center gap-2 mt-1">
+                            <Badge variant="destructive">{request.injury_type}</Badge>
+                            <span className="text-sm text-gray-500">
+                              Requested: {formatDate(request.request_day, request.request_month, request.request_year)}
+                            </span>
+                          </div>
+                          {request.notes && (
+                            <p className="text-sm text-gray-600 mt-2 italic">
+                              &ldquo;{request.notes}&rdquo;
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {request.status === 'pending' ? (
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            onClick={() => handleApprovalDecision(request.request_ID, true)}
+                            className="bg-green-600 hover:bg-green-700"
+                          >
+                            <CheckCircle className="w-4 h-4 mr-1" />
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleApprovalDecision(request.request_ID, false)}
+                            className="border-red-300 text-red-600 hover:bg-red-50"
+                          >
+                            <XCircle className="w-4 h-4 mr-1" />
+                            Reject
+                          </Button>
+                        </div>
+                      ) : (
+                        <Badge variant={request.status === 'approved' ? 'default' : 'secondary'}>
+                          {request.status === 'approved' ? (
+                            <>
+                              <CheckCircle className="w-3 h-3 mr-1" />
+                              Approved
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="w-3 h-3 mr-1" />
+                              Rejected
+                            </>
+                          )}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
-      </div>
+      )}
 
-      {/* TREATMENT MODAL (only end date now) */}
-      {isTreatmentOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40">
-          <div className="bg-white rounded-lg shadow-lg w-full max-w-md p-6 space-y-4">
-            <h2 className="text-lg font-semibold">Apply treatment</h2>
-            <p className="text-sm text-muted-foreground">
-              Set a new expected end date for this injury.
-            </p>
-            <div className="flex flex-col gap-1">
-              <label className="text-sm font-medium">New end date</label>
-              <Input
-                type="date"
-                value={treatmentEndDate}
-                onChange={(e) => setTreatmentEndDate(e.target.value)}
-              />
+      {/* Injuries Tab */}
+      {activeTab === 'injuries' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Injury Records</CardTitle>
+            <CardDescription>All current and past injuries</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {injuries.length === 0 ? (
+              <div className="text-center py-12 text-gray-500">
+                <Heart className="w-12 h-12 mx-auto mb-4 opacity-50" />
+                <p>No injury records</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {injuries.map((injury) => (
+                  <div
+                    key={injury.injury_ID}
+                    className={`p-4 border rounded-lg ${
+                      injury.status === 'active' ? 'border-red-200 bg-red-50' : 'border-gray-200'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-start gap-4">
+                        <div className={`p-2 rounded-full ${
+                          injury.status === 'active' ? 'bg-red-100' : 'bg-green-100'
+                        }`}>
+                          <Heart className={`w-6 h-6 ${
+                            injury.status === 'active' ? 'text-red-600' : 'text-green-600'
+                          }`} />
+                        </div>
+                        <div>
+                          <h4 className="font-semibold">
+                            {injury.player_name} {injury.player_surname}
+                          </h4>
+                          <div className="flex items-center gap-2 mt-1">
+                            <Badge variant={injury.status === 'active' ? 'destructive' : 'secondary'}>
+                              {injury.injury_type}
+                            </Badge>
+                          </div>
+                          <p className="text-sm text-gray-500 mt-1">
+                            Started: {formatDate(injury.start_day, injury.start_month, injury.start_year)}
+                            {injury.end_day && (
+                              <> - Recovered: {formatDate(injury.end_day, injury.end_month!, injury.end_year!)}</>
+                            )}
+                          </p>
+                          {injury.estimated_recovery && injury.status === 'active' && (
+                            <p className="text-sm text-orange-600 mt-1">
+                              Est. recovery: {injury.estimated_recovery} days
+                            </p>
+                          )}
+                          {injury.medical_notes && (
+                            <p className="text-sm text-gray-600 mt-2 italic">
+                              Notes: &ldquo;{injury.medical_notes}&rdquo;
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-end gap-2">
+                        <Badge variant={injury.status === 'active' ? 'destructive' : 'default'}>
+                          {injury.status}
+                        </Badge>
+                        {injury.status === 'active' && (
+                          <Button
+                            size="sm"
+                            onClick={() => handleRecoverPlayer(injury.injury_ID)}
+                            className="bg-green-600 hover:bg-green-700"
+                          >
+                            <CheckCircle className="w-4 h-4 mr-1" />
+                            Mark Recovered
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Players Tab */}
+      {activeTab === 'players' && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Team Players</CardTitle>
+            <CardDescription>Health status of all team players</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {players.map((player) => (
+                <div
+                  key={player.player_ID}
+                  className={`p-4 border rounded-lg ${
+                    player.is_injured ? 'border-red-200 bg-red-50' : 'border-green-200 bg-green-50'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className={`p-2 rounded-full ${
+                      player.is_injured ? 'bg-red-200' : 'bg-green-200'
+                    }`}>
+                      <User className={`w-5 h-5 ${
+                        player.is_injured ? 'text-red-600' : 'text-green-600'
+                      }`} />
+                    </div>
+                    <div>
+                      <p className="font-medium">{player.name} {player.surname}</p>
+                      <div className="flex items-center gap-2 mt-1">
+                        <Badge variant="outline" className="text-xs">{player.position}</Badge>
+                        {player.is_injured ? (
+                          <Badge variant="destructive" className="text-xs">
+                            {player.current_injury || 'Injured'}
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-green-500 text-xs">Healthy</Badge>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="ghost" onClick={() => setIsTreatmentOpen(false)}>
-                Cancel
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Add Injury Tab */}
+      {activeTab === 'add-injury' && (
+        <Card className="max-w-2xl">
+          <CardHeader>
+            <CardTitle>Record New Injury</CardTitle>
+            <CardDescription>Add a new injury record for a player</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleAddInjury} className="space-y-4">
+              <div>
+                <Label htmlFor="player">Player</Label>
+                <select
+                  id="player"
+                  className="w-full p-2 border rounded-md"
+                  value={newInjury.player_id}
+                  onChange={(e) => setNewInjury({ ...newInjury, player_id: e.target.value })}
+                  required
+                >
+                  <option value="">Select a player...</option>
+                  {players.filter(p => !p.is_injured).map((player) => (
+                    <option key={player.player_ID} value={player.player_ID}>
+                      {player.name} {player.surname} ({player.position})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <Label htmlFor="injury-type">Injury Type</Label>
+                <select
+                  id="injury-type"
+                  className="w-full p-2 border rounded-md"
+                  value={newInjury.injury_type}
+                  onChange={(e) => setNewInjury({ ...newInjury, injury_type: e.target.value })}
+                  required
+                >
+                  <option value="">Select injury type...</option>
+                  <option value="Muscle Strain">Muscle Strain</option>
+                  <option value="Ligament Sprain">Ligament Sprain</option>
+                  <option value="Fracture">Fracture</option>
+                  <option value="Concussion">Concussion</option>
+                  <option value="Tendonitis">Tendonitis</option>
+                  <option value="Hamstring Injury">Hamstring Injury</option>
+                  <option value="Knee Injury">Knee Injury</option>
+                  <option value="Ankle Injury">Ankle Injury</option>
+                  <option value="Back Injury">Back Injury</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <Label htmlFor="start-day">Day</Label>
+                  <Input
+                    id="start-day"
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={newInjury.start_day}
+                    onChange={(e) => setNewInjury({ ...newInjury, start_day: parseInt(e.target.value) })}
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="start-month">Month</Label>
+                  <Input
+                    id="start-month"
+                    type="number"
+                    min={1}
+                    max={12}
+                    value={newInjury.start_month}
+                    onChange={(e) => setNewInjury({ ...newInjury, start_month: parseInt(e.target.value) })}
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="start-year">Year</Label>
+                  <Input
+                    id="start-year"
+                    type="number"
+                    min={systemDate?.current_year ?? 2025}
+                    value={newInjury.start_year}
+                    onChange={(e) => setNewInjury({ ...newInjury, start_year: parseInt(e.target.value) })}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="recovery-days">Estimated Recovery (days)</Label>
+                <Input
+                  id="recovery-days"
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={newInjury.estimated_recovery_days}
+                  onChange={(e) => setNewInjury({ ...newInjury, estimated_recovery_days: parseInt(e.target.value) })}
+                  required
+                />
+              </div>
+
+              <div>
+                <Label htmlFor="notes">Medical Notes</Label>
+                <textarea
+                  id="notes"
+                  className="w-full p-2 border rounded-md min-h-[100px]"
+                  value={newInjury.medical_notes}
+                  onChange={(e) => setNewInjury({ ...newInjury, medical_notes: e.target.value })}
+                  placeholder="Add any medical notes or observations..."
+                />
+              </div>
+
+              <Button type="submit" className="w-full">
+                <Plus className="w-4 h-4 mr-2" />
+                Record Injury
               </Button>
-              <Button onClick={handleConfirmTreatment}>Save</Button>
-            </div>
-          </div>
-        </div>
+            </form>
+          </CardContent>
+        </Card>
       )}
     </div>
-  );
-}
-
-function SeverityBadge({ severity }: { severity: InjurySeverity }) {
-  const variant =
-    severity === "Critical"
-      ? "destructive"
-      : severity === "Severe"
-      ? "destructive"
-      : severity === "Moderate"
-      ? "secondary"
-      : severity === "Minor"
-      ? "outline"
-      : "default";
-  return (
-    <Badge variant={variant}>
-      {severity === "Healed" ? "Healed / Fit" : severity}
-    </Badge>
   );
 }

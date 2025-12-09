@@ -70,7 +70,7 @@ export default function LoginPage() {
     setError('');
 
     if (!inputUserId || !password) {
-      setError('Please enter both user ID and password.');
+      setError('Please enter both email and password.');
       return;
     }
 
@@ -78,21 +78,25 @@ export default function LoginPage() {
       const { default: api } = await import('@/lib/api');
 
       const response = await api.post('/auth/login/', {
-        user_id: inputUserId,
+        email: inputUserId,
         password: password
       });
 
       const data = response.data;
 
       const normalizedRole = (data.role || 'player').toLowerCase();
-      // Data should contain: { token, message, role, ... }
-      // We might want to decode token or just use the role returned.
+      // Data should contain: { token, message, role, user_id, username, email, team_id?, team_name?, league_id?, league_name? }
 
       const userToStore = {
-        id: data.user_id || data.id || inputUserId || 'unknown-id', // Backend now returns user_id
+        id: data.user_id || data.id || inputUserId || 'unknown-id',
         name: data.username || inputUserId,
-        role: normalizedRole, // Capitalize for consistency
-        token: data.token
+        email: data.email,
+        role: normalizedRole,
+        token: data.token,
+        team_id: data.team_id,
+        team_name: data.team_name,
+        league_id: data.league_id,
+        league_name: data.league_name,
       };
 
       // Save session
@@ -144,9 +148,9 @@ export default function LoginPage() {
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
             <InputWithIcon
-              id="user_id"
-              label="User ID"
-              placeholder="e.g., 12345678"
+              id="email"
+              label="Email"
+              placeholder="e.g., admin@league.com"
               value={inputUserId}
               onChange={(e) => setInputUserId(e.target.value)}
               IconComponent={User}
@@ -161,6 +165,15 @@ export default function LoginPage() {
               IconComponent={Lock}
             />
             {error && <p className="text-sm text-red-600 font-medium">{error}</p>}
+
+            <div className="text-xs text-gray-500 bg-gray-50 p-3 rounded-md">
+              <p className="font-medium mb-1">Test Accounts (password: 123456):</p>
+              <p>Admin: admin@league.com</p>
+              <p>Coach: coach.gs@mail.com</p>
+              <p>Medical: med.gs@mail.com</p>
+              <p>Referee: ref1@mail.com</p>
+              <p>Player: muslera@mail.com</p>
+            </div>
 
             <Button type="submit" className="w-full mt-6 bg-blue-600 hover:bg-blue-700">
               <ShieldCheck className="h-4 w-4 mr-2" /> Sign In

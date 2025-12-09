@@ -14,51 +14,56 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { ShieldCheck } from "lucide-react"; // Added icons
-import Image from 'next/image';
 import Link from "next/link";
 
 type Role = "player" | "coach" | "referee" | "medical_staff";
 
-// demo data – replace with your DB data later
-const TEAMS = [
-  "Ankara FC",
-  "Bilkent United",
-  "METU Rovers",
-  "Hacettepe City",
-  "Gençler SK",
-];
+interface Team {
+  team_id: string;
+  name: string;
+  has_coach?: boolean;
+  has_medical_staff?: boolean;
+}
 
-const LEAGUES = [
-  "Super League",
-  "First League",
-  "U-21 League",
-  "Women’s League",
-  "Local Amateur",
-];
+interface League {
+  league_id: string;
+  name: string;
+}
 
-/* simple searchable dropdown – no external deps */
 function SearchableSelect({
   label,
   name,
   options,
   placeholder,
+  valueKey = "name",
+  labelKey = "name",
+  onChange,
+  disabled,
+  disabledOptions = [],
+  disabledMessage = "Already assigned",
 }: {
   label: string;
   name: string;
-  options: string[];
+  options: any[];
   placeholder?: string;
+  valueKey?: string;
+  labelKey?: string;
+  onChange?: (value: string) => void;
+  disabled?: boolean;
+  disabledOptions?: string[];
+  disabledMessage?: string;
 }) {
   const [query, setQuery] = useState("");
+  const [selectedValue, setSelectedValue] = useState("");
   const [open, setOpen] = useState(false);
   const filtered = options.filter((o) =>
-    o.toLowerCase().includes(query.toLowerCase())
+    (o[labelKey] || "").toLowerCase().includes(query.toLowerCase())
   );
 
   return (
     <div className="flex flex-col gap-2 relative">
       <Label>{label}</Label>
-      <input type="hidden" name={name} value={query} />
+      <input type="hidden" name={name} value={selectedValue} />
       <Input
         value={query}
         onChange={(e) => {
@@ -67,8 +72,9 @@ function SearchableSelect({
         }}
         onFocus={() => setOpen(true)}
         placeholder={placeholder ?? "Search..."}
+        disabled={disabled}
       />
-      {open && (
+      {open && !disabled && (
         <div
           className="absolute top-[88px] z-20 w-full bg-white border rounded-md shadow-sm max-h-48 overflow-y-auto"
           onMouseLeave={() => setOpen(false)}
@@ -78,19 +84,35 @@ function SearchableSelect({
               No results
             </div>
           )}
-          {filtered.map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              className="w-full text-left px-3 py-2 text-sm hover:bg-slate-100"
-              onClick={() => {
-                setQuery(opt);
-                setOpen(false);
-              }}
-            >
-              {opt}
-            </button>
-          ))}
+          {filtered.map((opt) => {
+            const value = opt[valueKey];
+            const isDisabled = disabledOptions.includes(value);
+            return (
+              <button
+                key={value}
+                type="button"
+                className={`w-full text-left px-3 py-2 text-sm ${
+                  isDisabled 
+                    ? "bg-gray-100 text-gray-400 cursor-not-allowed" 
+                    : "hover:bg-slate-100"
+                }`}
+                onClick={() => {
+                  if (!isDisabled) {
+                    setQuery(opt[labelKey]);
+                    setSelectedValue(value);
+                    setOpen(false);
+                    if (onChange) onChange(value);
+                  }
+                }}
+                disabled={isDisabled}
+              >
+                {opt[labelKey]}
+                {isDisabled && (
+                  <span className="ml-2 text-xs text-red-400">({disabledMessage})</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -101,7 +123,7 @@ const ROLE_LABELS: Record<Role, string> = {
   player: "Player",
   coach: "Coach",
   referee: "Referee",
-  medical_staff: "Medical staff",
+  medical_staff: "Medical Staff",
 };
 
 export function RegistrationForm() {
@@ -113,11 +135,51 @@ export function RegistrationForm() {
   const [loadingId, setLoadingId] = useState<boolean>(true);
   const router = useRouter();
 
-  // Fetch a unique, available user ID on load so the user can copy it for login.
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [leagues, setLeagues] = useState<League[]>([]);
+  const [loadingTeams, setLoadingTeams] = useState(false);
+  const [loadingLeagues, setLoadingLeagues] = useState(false);
+
   useEffect(() => {
     fetchId();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (role === "coach" || role === "medical_staff") {
+      fetchTeams();
+    }
+    if (role === "referee") {
+      fetchLeagues();
+    }
+  }, [role]);
+
+  async function fetchTeams() {
+    try {
+      setLoadingTeams(true);
+      const { default: api } = await import("@/lib/api");
+      const res = await api.get("/auth/teams/");
+      setTeams(res.data?.teams || []);
+    } catch (err) {
+      console.error("Failed to fetch teams:", err);
+      setTeams([]);
+    } finally {
+      setLoadingTeams(false);
+    }
+  }
+
+  async function fetchLeagues() {
+    try {
+      setLoadingLeagues(true);
+      const { default: api } = await import("@/lib/api");
+      const res = await api.get("/auth/leagues/");
+      setLeagues(res.data?.leagues || []);
+    } catch (err) {
+      console.error("Failed to fetch leagues:", err);
+      setLeagues([]);
+    } finally {
+      setLoadingLeagues(false);
+    }
+  }
 
   async function fetchId() {
     try {
@@ -146,11 +208,12 @@ export function RegistrationForm() {
     setError(null);
     setSuccess(null);
 
-    const username = (formData.get("user_name") as string | null)?.trim() || "";
+    const userName = (formData.get("user_name") as string | null)?.trim() || "";
+    const email = (formData.get("email") as string | null)?.trim() || "";
     const password = (formData.get("password") as string | null) || "";
 
-    if (!username || !password) {
-      setError("Username and password are required.");
+    if (!userName || !email || !password) {
+      setError("Username, email and password are required.");
       return;
     }
     if (!generatedId) {
@@ -159,7 +222,8 @@ export function RegistrationForm() {
     }
 
     const payload: Record<string, any> = {
-      username,
+      user_name: userName,
+      email: email,
       password,
       role,
       user_id: generatedId,
@@ -167,37 +231,40 @@ export function RegistrationForm() {
 
     if (role === "player") {
       payload.position = (formData.get("position") as string | null) || undefined;
-      payload.age = formData.get("age")
-        ? Number(formData.get("age"))
-        : undefined;
-      payload.nationality =
-        (formData.get("nationality") as string | null) || undefined;
-      payload.height = formData.get("height")
-        ? Number(formData.get("height"))
-        : undefined;
-      payload.weight = formData.get("weight")
-        ? Number(formData.get("weight"))
-        : undefined;
-      payload.wage = formData.get("wage")
-        ? Number(formData.get("wage"))
-        : undefined;
-      payload.contract_date =
-        (formData.get("contract_date") as string | null) || undefined;
-      payload.contract_end_date =
-        (formData.get("contract_end_date") as string | null) || undefined;
+      payload.nationality = (formData.get("nationality") as string | null) || undefined;
+      payload.age = formData.get("age") ? Number(formData.get("age")) : 20;
+      payload.height = formData.get("height") ? Number(formData.get("height")) : undefined;
+      payload.weight = formData.get("weight") ? Number(formData.get("weight")) : undefined;
+      payload.market_value = formData.get("market_value") ? Number(formData.get("market_value")) : 100000;
     }
 
     if (role === "coach") {
-      payload.prefferred_formation =
-        (formData.get("prefferred_formation") as string | null) || undefined;
+      payload.preferred_formation = (formData.get("preferred_formation") as string | null) || undefined;
+      payload.team_id = (formData.get("team_id") as string | null) || undefined;
+      if (!payload.team_id) {
+        setError("Please select a team.");
+        return;
+      }
     }
 
     if (role === "referee") {
-      payload.licence_no =
-        (formData.get("licence_no") as string | null) || undefined;
-      payload.years_of_experience = formData.get("years_of_experience")
-        ? Number(formData.get("years_of_experience"))
-        : undefined;
+      payload.licence_no = (formData.get("licence_no") as string | null) || undefined;
+      payload.years_of_experience = formData.get("experience_years") ? Number(formData.get("experience_years")) : undefined;
+      payload.league_id = (formData.get("league_id") as string | null) || undefined;
+      if (!payload.league_id) {
+        setError("Please select a league.");
+        return;
+      }
+    }
+
+    if (role === "medical_staff") {
+      payload.specialization = (formData.get("specialization") as string | null) || undefined;
+      payload.years_of_experience = formData.get("experience_years") ? Number(formData.get("experience_years")) : undefined;
+      payload.team_id = (formData.get("team_id") as string | null) || undefined;
+      if (!payload.team_id) {
+        setError("Please select a team.");
+        return;
+      }
     }
 
     try {
@@ -205,30 +272,31 @@ export function RegistrationForm() {
       const { default: api } = await import("@/lib/api");
       const res = await api.post("/auth/register/", payload);
       const newId = res.data?.user_id || generatedId;
-      setSuccess(`Account created. Your User ID is ${newId}.`);
-      // Small delay so the user can read the success message
-      setTimeout(() => router.push("/login"), 500);
+      setSuccess(`Account created! Your User ID is ${newId}. Redirecting to login...`);
+      setTimeout(() => router.push("/login"), 1500);
     } catch (err: any) {
-      const message =
-        err?.response?.data?.error || "Registration failed. Please try again.";
+      const message = err?.response?.data?.error || "Registration failed. Please try again.";
       setError(message);
     } finally {
       setSubmitting(false);
     }
   }
 
+  const teamsWithCoach = teams.filter(t => t.has_coach).map(t => t.team_id);
+  const teamsWithMedical = teams.filter(t => t.has_medical_staff).map(t => t.team_id);
+
   return (
     <Card className="max-w-4xl mx-auto border-4 border-t-8 border-t-blue-600 shadow-xl">
       <CardHeader className="bg-slate-50 border-b p-4">
         <div className="flex items-center gap-4">
-          <Image src="/logo.jpg" alt="Logo" width={50} height={50} className="rounded-full"/>
+          <div className="bg-blue-600 p-2 rounded-lg">
+            <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+            </svg>
+          </div>
           <div>
-            <CardTitle className="text-xl">
-              League Member Registration
-            </CardTitle>
-            <p className="text-sm text-gray-500">
-              Create your account to join the **Sports League Management System**.
-            </p>
+            <CardTitle className="text-xl">League Member Registration</CardTitle>
+            <p className="text-sm text-gray-500">Create your account to join the Sports League Management System.</p>
           </div>
         </div>
       </CardHeader>
@@ -245,65 +313,39 @@ export function RegistrationForm() {
               {success}
             </div>
           )}
-          <h3 className="text-lg font-semibold border-b pb-2">
-            Personal & Account Details
-          </h3>
-          {/* COMMON FIELDS */}
-          <div className="grid gap-6 md:grid-cols-3">
+
+          <h3 className="text-lg font-semibold border-b pb-2">Personal & Account Details</h3>
+          
+          <div className="grid gap-6 md:grid-cols-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor="user_id">Your User ID</Label>
-              <Input
-                id="user_id"
-                name="user_id"
-                value={generatedId}
-                readOnly
-              />
+              <Input id="user_id" name="user_id" value={generatedId} readOnly className="bg-gray-50" />
               <p className="text-xs text-muted-foreground">
-                {loadingId
-                  ? "Generating a unique ID for you..."
-                  : generatedId
-                  ? "Use this ID to sign in. It is reserved for your account."
-                  : "Unable to generate ID. Please refresh and try again."}
+                {loadingId ? "Generating..." : generatedId ? "Use this ID to sign in." : "Error generating ID."}
               </p>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={fetchId}
-                  disabled={loadingId}
-                >
-                  {loadingId ? "Generating..." : "Regenerate ID"}
-                </Button>
-              </div>
+              <Button type="button" variant="outline" size="sm" onClick={fetchId} disabled={loadingId}>
+                {loadingId ? "Generating..." : "Regenerate"}
+              </Button>
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="user_name">Full Name</Label>
-              <Input id="user_name" name="user_name" required />
+              <Label htmlFor="user_name">Username</Label>
+              <Input id="user_name" name="user_name" required placeholder="john_doe" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="email">Email</Label>
+              <Input id="email" name="email" type="email" required placeholder="john@example.com" />
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="password">Password</Label>
               <Input id="password" name="password" type="password" required />
-              <p className="text-xs text-muted-foreground">
-                Keep this safe along with your User ID.
-              </p>
             </div>
           </div>
 
-          
-
           <Separator />
 
-          {/* ROLE SELECTOR */}
           <div className="space-y-4">
-            <Label className="block text-lg font-semibold">
-              Select Your Role
-            </Label>
-            <RadioGroup
-              className="flex flex-wrap gap-8"
-              value={role}
-              onValueChange={(val) => setRole(val as Role)}
-            >
+            <Label className="block text-lg font-semibold">Select Your Role</Label>
+            <RadioGroup className="flex flex-wrap gap-8" value={role} onValueChange={(val) => setRole(val as Role)}>
               {Object.entries(ROLE_LABELS).map(([value, label]) => (
                 <label key={value} className="flex items-center gap-2 cursor-pointer font-medium">
                   <RadioGroupItem value={value} id={value} />
@@ -315,48 +357,39 @@ export function RegistrationForm() {
 
           <Separator />
 
-          {/* ROLE-SPECIFIC BLOCKS */}
           {role === "player" && (
             <div className="space-y-6">
-              <h3 className="text-lg font-semibold border-b pb-2 text-blue-700">
-                Player Details
-              </h3>
-              <div className="grid gap-6 md:grid-cols-3">
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="position">Position</Label>
-                  <Input id="position" name="position" required placeholder="Forward" />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="age">Age</Label>
-                  <Input id="age" name="age" type="number" min={0} required />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="nationality">Nationality</Label>
-                  <Input id="nationality" name="nationality" required placeholder="Turkey" />
-                </div>
-              </div>
+              <h3 className="text-lg font-semibold border-b pb-2 text-blue-700">Player Details</h3>
+              <p className="text-sm text-gray-600 bg-blue-50 p-3 rounded-md">
+                As a player, you will be automatically listed in the transfer market. Coaches can purchase you for their teams using your asking price.
+              </p>
               <div className="grid gap-6 md:grid-cols-4">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="height">Height (cm)</Label>
-                  <Input id="height" name="height" type="number" min={1} />
+                  <Label htmlFor="position">Position *</Label>
+                  <Input id="position" name="position" required placeholder="e.g., Forward, Midfielder, Defender" />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="weight">Weight (kg)</Label>
-                  <Input id="weight" name="weight" type="number" min={1} />
+                  <Label htmlFor="nationality">Nationality *</Label>
+                  <Input id="nationality" name="nationality" required placeholder="e.g., Turkey" />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="wage">Wage (Annual)</Label>
-                  <Input id="wage" name="wage" type="number" step="0.01" min={0} placeholder="0.00" />
+                  <Label htmlFor="age">Age *</Label>
+                  <Input id="age" name="age" type="number" min={16} max={50} required placeholder="22" />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="market_value">Market Value ($) *</Label>
+                  <Input id="market_value" name="market_value" type="number" min={10000} defaultValue={100000} required />
+                  <p className="text-xs text-muted-foreground">Set your asking price for the transfer market.</p>
                 </div>
               </div>
               <div className="grid gap-6 md:grid-cols-2">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="contract_date">Contract Start Date</Label>
-                  <Input id="contract_date" name="contract_date" type="date" />
+                  <Label htmlFor="height">Height (cm)</Label>
+                  <Input id="height" name="height" type="number" min={100} max={250} placeholder="180" />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="contract_end_date">Contract End Date</Label>
-                  <Input id="contract_end_date" name="contract_end_date" type="date" />
+                  <Label htmlFor="weight">Weight (kg)</Label>
+                  <Input id="weight" name="weight" type="number" min={40} max={150} placeholder="75" />
                 </div>
               </div>
             </div>
@@ -364,33 +397,25 @@ export function RegistrationForm() {
 
           {role === "coach" && (
             <div className="space-y-6">
-              <h3 className="text-lg font-semibold border-b pb-2 text-red-700">
-                Coach Details
-              </h3>
+              <h3 className="text-lg font-semibold border-b pb-2 text-red-700">Coach Details</h3>
+              <p className="text-sm text-gray-600 bg-red-50 p-3 rounded-md">
+                Each team can have only one coach. Teams already assigned a coach are marked and cannot be selected.
+              </p>
               <div className="grid gap-6 md:grid-cols-2">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="prefferred_formation">Preferred Formation</Label>
-                  <Input
-                    id="prefferred_formation"
-                    name="prefferred_formation"
-                    placeholder="4-3-3"
-                  />
+                  <Label htmlFor="preferred_formation">Preferred Formation</Label>
+                  <Input id="preferred_formation" name="preferred_formation" placeholder="e.g., 4-3-3, 4-4-2, 3-5-2" />
                 </div>
-                {/* league */}
                 <SearchableSelect
-                    label="League Affiliation"
-                    name="league_name"
-                    options={LEAGUES}
-                    placeholder="Search league..."
-                />
-              </div>
-              <div className="grid gap-6 md:grid-cols-2">
-                {/* team */}
-                <SearchableSelect
-                  label="Team Affiliation"
-                  name="team_name"
-                  options={TEAMS}
-                  placeholder="Search team..."
+                  label="Select Team *"
+                  name="team_id"
+                  options={teams}
+                  placeholder={loadingTeams ? "Loading teams..." : "Search team..."}
+                  valueKey="team_id"
+                  labelKey="name"
+                  disabled={loadingTeams}
+                  disabledOptions={teamsWithCoach}
+                  disabledMessage="Has coach"
                 />
               </div>
             </div>
@@ -398,79 +423,71 @@ export function RegistrationForm() {
 
           {role === "referee" && (
             <div className="space-y-6">
-              <h3 className="text-lg font-semibold border-b pb-2 text-yellow-700">
-                Referee Details
-              </h3>
+              <h3 className="text-lg font-semibold border-b pb-2 text-yellow-700">Referee Details</h3>
+              <p className="text-sm text-gray-600 bg-yellow-50 p-3 rounded-md">
+                Select the league you will officiate matches in. You will be assigned to matches by the league administrator.
+              </p>
               <div className="grid gap-6 md:grid-cols-3">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="licence_no">Licence No</Label>
-                  <Input id="licence_no" name="licence_no" required />
+                  <Label htmlFor="licence_no">Licence Number *</Label>
+                  <Input id="licence_no" name="licence_no" required placeholder="REF-2024-001" />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="years_of_experience">Years of Experience</Label>
-                  <Input
-                    id="years_of_experience"
-                    name="years_of_experience"
-                    type="number"
-                    min={0}
-                    required
-                  />
+                  <Label htmlFor="experience_years">Years of Experience *</Label>
+                  <Input id="experience_years" name="experience_years" type="number" min={0} required placeholder="5" />
                 </div>
+                <SearchableSelect
+                  label="Select League *"
+                  name="league_id"
+                  options={leagues}
+                  placeholder={loadingLeagues ? "Loading leagues..." : "Search league..."}
+                  valueKey="league_id"
+                  labelKey="name"
+                  disabled={loadingLeagues}
+                />
               </div>
             </div>
           )}
 
           {role === "medical_staff" && (
             <div className="space-y-6">
-              <h3 className="text-lg font-semibold border-b pb-2 text-indigo-700">
-                Medical Staff Details
-              </h3>
+              <h3 className="text-lg font-semibold border-b pb-2 text-indigo-700">Medical Staff Details</h3>
+              <p className="text-sm text-gray-600 bg-indigo-50 p-3 rounded-md">
+                Each team can have only one medical staff member. You will approve/reject injured player participation requests from coaches.
+              </p>
               <div className="grid gap-6 md:grid-cols-3">
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="year_of_experience">Years of Experience</Label>
-                  <Input
-                    id="year_of_experience"
-                    name="year_of_experience"
-                    type="number"
-                    min={0}
-                    required
-                  />
+                  <Label htmlFor="specialization">Specialization</Label>
+                  <Input id="specialization" name="specialization" placeholder="e.g., Sports Medicine, Physiotherapy" />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="experience_years">Years of Experience *</Label>
+                  <Input id="experience_years" name="experience_years" type="number" min={0} required placeholder="5" />
                 </div>
                 <SearchableSelect
-                  label="League Affiliation"
-                  name="league_name"
-                  options={LEAGUES}
-                  placeholder="Search league..."
-                />
-                <SearchableSelect
-                  label="Team Affiliation"
-                  name="team_name"
-                  options={TEAMS}
-                  placeholder="Search team..."
+                  label="Select Team *"
+                  name="team_id"
+                  options={teams}
+                  placeholder={loadingTeams ? "Loading teams..." : "Search team..."}
+                  valueKey="team_id"
+                  labelKey="name"
+                  disabled={loadingTeams}
+                  disabledOptions={teamsWithMedical}
+                  disabledMessage="Has medical staff"
                 />
               </div>
             </div>
           )}
         </CardContent>
 
-        <CardFooter className="flex flex-col md:flex-row md:items-center justify-between bg-slate-50 border-t p-4 gap-3 md:gap-0 pt-6 mt-4">
-          <p className="text-sm text-gray-500">
-            By registering, you agree to the league's terms and conditions.
-          </p>
-          <div className="flex items-center gap-3">
-            <Button
-              type="submit"
-              className="px-8 bg-blue-600 hover:bg-blue-500 text-white"
-              disabled={submitting || loadingId}
-            >
-              {submitting ? "Submitting..." : "Register Account"}
-            </Button>
-          </div>
+        <CardFooter className="flex flex-col md:flex-row md:items-center justify-between bg-slate-50 border-t p-4 gap-3">
+          <p className="text-sm text-gray-500">By registering, you agree to the league terms and conditions.</p>
+          <Button type="submit" className="px-8 bg-blue-600 hover:bg-blue-500 text-white" disabled={submitting || loadingId}>
+            {submitting ? "Creating Account..." : "Register Account"}
+          </Button>
           <div className="text-sm text-gray-600">
             Already have an account?{" "}
-            <Link className="text-blue-600 hover:underline" href="/login">
-              Sign in
-            </Link>
+            <Link className="text-blue-600 hover:underline" href="/login">Sign in</Link>
           </div>
         </CardFooter>
       </form>

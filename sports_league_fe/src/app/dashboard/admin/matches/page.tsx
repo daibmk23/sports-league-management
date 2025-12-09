@@ -1,898 +1,400 @@
-"use client";
+'use client';
 
-import React, { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import WeeklyCalendar from "@/components/dashboard/weekly-calendar";
-import { Match } from "@/lib/mock-data";
-import {
-  MATCH_STATUS_META,
-  areAllEnded,
-  coachNamesForTeam,
-  formatDateKey,
-  loadLeagueDate,
-  matchesInRange,
-  matchesOnDate,
-  saveLeagueDate,
-  startOfWeek,
-  statusCodeFrom,
-} from "@/lib/match-utils";
-import api from "@/lib/api";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  AlertCircle,
-  Bell,
-  CalendarPlus,
-  ClipboardList,
-  Flag,
-  MoveRight,
-  ShieldCheck,
-  Timer,
-  Users as UsersIcon,
-  ArrowLeft,
-  ArrowRightCircle,
-} from "lucide-react";
+import React, { useState, useEffect } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Calendar, Clock, MapPin, User, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import { adminApi } from '@/lib/api-helpers';
 
-type FormState = {
-  date: string;
-  kickoffTime: string;
-  league: string;
-  location: string;
-  homeId: string;
-  awayId: string;
-  refereeId: string;
+interface Match {
+  match_ID: string;
+  home_team: string;
+  away_team: string;
+  home_team_id: string;
+  away_team_id: string;
+  match_day: number;
+  match_month: number;
+  match_year: number;
+  match_time: string;
+  stadium_name: string;
+  stadium_city: string;
+  status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+  home_score?: number;
+  away_score?: number;
+  referee_name?: string;
+  referee_id?: string;
+  week_number: number;
+}
+
+type RawRef = {
+  referee_ID?: string;
+  user_ID?: string;
+  userId?: string;
+  name?: string;
+  user_name?: string;
+  userName?: string;
+  surname?: string;
+  last_name?: string;
+  lastName?: string;
+  experience_level?: string;
+  years_of_experience?: number;
+  licence_no?: string;
+  assigned_matches?: number;
+  managed_matches?: number;
 };
 
+interface Referee {
+  referee_ID: string;
+  name: string;
+  surname: string;
+  experience_level: string;
+  assigned_matches: number;
+  __raw?: RawRef;
+}
+
+interface League {
+  league_ID: string;
+  name: string;
+  current_week: number;
+  team_count?: number;
+}
+
 export default function AdminMatchesPage() {
-  const router = useRouter();
-  const [authorized, setAuthorized] = useState(false);
   const [matches, setMatches] = useState<Match[]>([]);
-  const [leagueDate, setLeagueDate] = useState<Date>(() => loadLeagueDate());
-  const [selectedDate, setSelectedDate] = useState<Date>(() => loadLeagueDate());
-  const [teams, setTeams] = useState<{ id: string; name: string; leagueId?: string; coachName?: string; country?: string; stadium?: string }[]>([]);
-  const [referees, setReferees] = useState<{ id: string; name: string }[]>([]);
-  const [homeSearch, setHomeSearch] = useState("");
-  const [awaySearch, setAwaySearch] = useState("");
-  const [refSearch, setRefSearch] = useState("");
-  const [form, setForm] = useState<FormState>({
-    date: "",
-    kickoffTime: "14:00",
-    league: "L0000001",
-    location: "",
-    homeId: "",
-    awayId: "",
-    refereeId: "none",
-  });
-  const [formError, setFormError] = useState<string | null>(null);
-  const [flash, setFlash] = useState<string | null>(null);
-  const [coachNotice, setCoachNotice] = useState<string | null>(null);
+  const [referees, setReferees] = useState<Referee[]>([]);
+  const [leagues, setLeagues] = useState<League[]>([]);
+  const [selectedLeague, setSelectedLeague] = useState<string>('');
+  const [currentWeek, setCurrentWeek] = useState<number>(1);
+  const [loading, setLoading] = useState(true);
+  const [assigningMatch, setAssigningMatch] = useState<string | null>(null);
+
+  const loadMatches = React.useCallback(async () => {
+    if (!selectedLeague) return;
+    try {
+      setLoading(true);
+      const data = await adminApi.getFixtures(selectedLeague, currentWeek);
+      setMatches(data.matches || []);
+    } catch (err) {
+      console.error('Failed to load matches:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedLeague, currentWeek]);
 
   useEffect(() => {
+    loadLeagues();
+    // loadReferees will be called after leagues are loaded or when selectedLeague changes
+  }, []);
+
+  useEffect(() => {
+    if (selectedLeague) {
+      loadMatches();
+    }
+  }, [selectedLeague, currentWeek, loadMatches]);
+
+  const loadLeagues = async () => {
     try {
-      const raw = localStorage.getItem("sport_league_user");
-      if (!raw) return router.replace("/dashboard");
-      const parsed = JSON.parse(raw);
-      const role = (parsed.role || "").toString().toLowerCase();
-      if (role !== "administrator" && role !== "admin") {
-        router.replace("/dashboard");
-      } else {
-        setAuthorized(true);
+      const data = await adminApi.getLeagues();
+      setLeagues(data.leagues || []);
+      if (data.leagues?.length > 0) {
+        setSelectedLeague(data.leagues[0].league_ID);
+        setCurrentWeek(data.leagues[0].current_week || 1);
       }
     } catch (err) {
-      router.replace("/dashboard");
+      console.error('Failed to load leagues:', err);
     }
-  }, [router]);
-
-  useEffect(() => {
-    const fetchMatches = async () => {
-      try {
-        const res = await api.get("/admin/matches/");
-        if (res.data) {
-          const mapped: Match[] = (res.data.matches || res.data || []).map((m: any) => ({
-            id: m.match_id || m.id,
-            round: 0,
-            week: m.week,
-            date: m.match_date || m.date,
-            league: m.leagueID,
-            status: m.status || MATCH_STATUS_META[statusCodeFrom(m.status_code ?? m.status)].label,
-            status_code: statusCodeFrom(m.status_code ?? m.status),
-            teamHome: {
-              id: m.host_team_ID || m.host_team_id || m.teamHome?.id,
-              name: m.host_team || m.host_team_name || m.teamHome?.name || "Home",
-              roster: m.teamHome?.roster || [],
-            },
-            teamAway: {
-              id: m.away_team_ID || m.away_team_id || m.teamAway?.id,
-              name: m.away_team || m.away_team_name || m.teamAway?.name || "Away",
-              roster: m.teamAway?.roster || [],
-            },
-            refereeId: m.referee_id || m.refereeId,
-            score: m.score,
-            finalized: m.finalized,
-            location: m.venue,
-            kickoffTime: m.kickoff_time,
-          }));
-          setMatches(mapped);
-        }
-      } catch (err) {
-        setMatches([]);
-      }
-    };
-    const fetchLists = async () => {
-      try {
-        const [teamsRes, refsRes] = await Promise.all([
-          api.get("/admin/teams/"),
-          api.get("/admin/referees/"),
-        ]);
-        const teamRows = Array.isArray(teamsRes.data?.teams)
-          ? teamsRes.data.teams
-          : Array.isArray(teamsRes.data)
-            ? teamsRes.data
-            : [];
-        const uniqueTeamsMap = new Map<string, { id: string; name: string; leagueId?: string; coachName?: string; country?: string; stadium?: string }>();
-        teamRows.forEach((r: any) => {
-          if (r.team_ID && r.team_name) {
-            uniqueTeamsMap.set(r.team_ID, {
-              id: r.team_ID,
-              name: r.team_name,
-              leagueId: r.league_id || r.leagueID,
-              coachName: r.coach_name,
-              country: r.team_country || r.country,
-              stadium: r.stadium,
-            });
-          }
-        });
-        setTeams(Array.from(uniqueTeamsMap.values()));
-        const refRows = refsRes.data?.referees || refsRes.data || [];
-        const mappedRefs = (Array.isArray(refRows) ? refRows : []).map((r: any) => ({
-          id: r.user_ID || r.referee_ID || r.id,
-          name: r.user_name || r.full_name || r.name,
-        })).filter((r: any) => r.id && r.name);
-        setReferees(mappedRefs);
-      } catch (err) {
-        setTeams([]);
-        setReferees([]);
-      }
-    };
-    if (authorized) {
-      fetchMatches();
-      fetchLists();
-    }
-  }, [authorized]);
-
-  const refereeOptions = referees;
-  const teamOptions = teams;
-
-  const nextWeekStart = useMemo(() => {
-    const d = new Date(startOfWeek(leagueDate));
-    d.setDate(d.getDate() + 7);
-    return d;
-  }, [leagueDate]);
-  const nextWeekEnd = useMemo(() => {
-    const d = new Date(nextWeekStart);
-    d.setDate(nextWeekStart.getDate() + 6);
-    return d;
-  }, [nextWeekStart]);
-
-  useEffect(() => {
-    setForm((prev) => {
-      const next = { ...prev };
-      if (!prev.homeId && teamOptions[0]) next.homeId = teamOptions[0].id;
-      if ((!prev.awayId || prev.awayId === next.homeId) && teamOptions[1]) {
-        next.awayId = teamOptions[1].id;
-      }
-      if ((prev.refereeId === "none" || !prev.refereeId) && refereeOptions[0]) next.refereeId = refereeOptions[0].id;
-      if (next.homeId) {
-        const home = teamOptions.find((t) => t.id === next.homeId);
-        next.location = home?.stadium ? home.stadium : `${home?.name || "Home"} Stadium`;
-        if (home?.leagueId) next.league = String(home.leagueId);
-      }
-      if (!next.date) next.date = formatLocalDateKey(nextWeekStart);
-      return next;
-    });
-  }, [teamOptions, refereeOptions, nextWeekStart]);
-
-  const currentWeekStart = useMemo(() => startOfWeek(selectedDate), [selectedDate]);
-  const currentWeekEnd = useMemo(() => {
-    const d = new Date(currentWeekStart);
-    d.setDate(currentWeekStart.getDate() + 6);
-    return d;
-  }, [currentWeekStart]);
-
-  const weekMatches = useMemo(
-    () => matchesInRange(matches, currentWeekStart, currentWeekEnd),
-    [matches, currentWeekStart, currentWeekEnd]
-  );
-  const dayMatches = useMemo(
-    () => matchesOnDate(matches, formatDateKey(selectedDate)),
-    [matches, selectedDate]
-  );
-
-  const leagueWeekStart = useMemo(() => startOfWeek(leagueDate), [leagueDate]);
-  const leagueWeekEnd = useMemo(() => {
-    const d = new Date(leagueWeekStart);
-    d.setDate(leagueWeekStart.getDate() + 6);
-    return d;
-  }, [leagueWeekStart]);
-  const leagueWeekMatches = useMemo(
-    () => matchesInRange(matches, leagueWeekStart, leagueWeekEnd),
-    [matches, leagueWeekStart, leagueWeekEnd]
-  );
-  const nextWeekMatches = useMemo(
-    () => matchesInRange(matches, nextWeekStart, nextWeekEnd),
-    [matches, nextWeekStart, nextWeekEnd]
-  );
-
-  const leagueDayMatches = useMemo(
-    () => matchesOnDate(matches, formatDateKey(leagueDate)),
-    [matches, leagueDate]
-  );
-  const creationWindowStart = nextWeekStart;
-  const creationWindowEnd = nextWeekEnd;
-  const formDayMatches = useMemo(
-    () => matchesOnDate(matches, form.date || formatLocalDateKey(nextWeekStart)),
-    [matches, form.date, nextWeekStart]
-  );
-  const availableTeams = useMemo(() => {
-    return teamOptions.filter(
-      (t) =>
-        !formDayMatches.some(
-          (m) => m.teamHome.id === t.id || m.teamAway.id === t.id
-        )
-    );
-  }, [teamOptions, formDayMatches]);
-  const availableReferees = useMemo(() => {
-    return refereeOptions.filter(
-      (r) => !formDayMatches.some((m) => m.refereeId === r.id)
-    );
-  }, [refereeOptions, formDayMatches]);
-
-  const filteredHomeTeams = useMemo(
-    () =>
-      availableTeams.filter((t) =>
-        t.name.toLowerCase().includes(homeSearch.toLowerCase())
-      ),
-    [availableTeams, homeSearch]
-  );
-  const filteredAwayTeams = useMemo(
-    () =>
-      availableTeams
-        .filter((t) => t.id !== form.homeId)
-        .filter((t) => t.name.toLowerCase().includes(awaySearch.toLowerCase())),
-    [availableTeams, form.homeId, awaySearch]
-  );
-  const filteredRefs = useMemo(
-    () =>
-      availableReferees.filter((r) =>
-        r.name.toLowerCase().includes(refSearch.toLowerCase())
-      ),
-    [availableReferees, refSearch]
-  );
-
-  const dayBlockedReason =
-    leagueDayMatches.length > 0 && !areAllEnded(leagueDayMatches)
-      ? "All matches on the league date must be ended before moving forward."
-      : null;
-  const atWeekEnd = formatDateKey(leagueDate) >= formatDateKey(leagueWeekEnd);
-  const dayMoveBlockedReason =
-    dayBlockedReason || (atWeekEnd ? "Cannot move beyond current week; use week jump." : null);
-  const weekBlockedReason = useMemo(() => {
-    if (leagueDate.getDay() !== 0) return "Week jump only available on Sunday.";
-    if (leagueWeekMatches.length > 0 && !areAllEnded(leagueWeekMatches)) {
-      return "Finish this week's matches before jumping a week.";
-    }
-    const nextWeekReady =
-      nextWeekMatches.length > 0 &&
-      nextWeekMatches.every((m) => (m.status_code ?? statusCodeFrom(m.status)) >= 1);
-    if (!nextWeekReady) {
-      return "Next week must be scheduled and rosters uploaded (status ≥ 1).";
-    }
-    return null;
-  }, [leagueDate, leagueWeekMatches, nextWeekMatches]);
-
-  useEffect(() => {
-    const minDate = formatLocalDateKey(creationWindowStart);
-    const maxDate = formatLocalDateKey(creationWindowEnd);
-    setForm((prev) => {
-      let nextDate = prev.date;
-      if (nextDate < minDate || nextDate > maxDate) nextDate = minDate;
-      return { ...prev, date: nextDate };
-    });
-  }, [creationWindowStart, creationWindowEnd]);
-
-  const handleAdvanceDay = () => {
-    if (dayMoveBlockedReason) return;
-    const next = new Date(leagueDate);
-    next.setDate(next.getDate() + 1);
-    next.setHours(0, 0, 0, 0);
-    setLeagueDate(next);
-    setSelectedDate(next);
-    saveLeagueDate(next);
-    setFlash(`League date moved to ${formatDateKey(next)}.`);
   };
 
-  const handleAdvanceWeek = () => {
-    if (weekBlockedReason) return;
-    const start = startOfWeek(leagueDate);
-    start.setDate(start.getDate() + 7);
-    start.setHours(0, 0, 0, 0);
-    setLeagueDate(start);
-    setSelectedDate(start);
-    saveLeagueDate(start);
-    setFlash(`League date jumped to ${formatDateKey(start)} (next week).`);
-  };
-
-  const handleStatusAdvance = (match: Match) => {
-    const code = match.status_code ?? statusCodeFrom(match.status);
-    const nextCode = Math.min(code + 1, 3) as 0 | 1 | 2 | 3;
-    const updated = {
-      ...match,
-      status_code: nextCode,
-      status: MATCH_STATUS_META[nextCode].label,
-      finalized: nextCode === 3 ? true : match.finalized,
-    };
-    setMatches((prev) => prev.map((m) => (m.id === match.id ? updated : m)));
-    // Persist status change to backend
-    api
-      .patch(`/admin/matches/${match.id}/`, { status_code: nextCode, status: MATCH_STATUS_META[nextCode].label })
-      .catch(() => {});
-  };
-
-  const handleCreateMatch = async () => {
-    setFormError(null);
-    setFlash(null);
-    setCoachNotice(null);
-
-    const minDateKey = formatLocalDateKey(creationWindowStart);
-    const maxDateKey = formatLocalDateKey(creationWindowEnd);
-    if (form.date < minDateKey || form.date > maxDateKey) {
-      setFormError(`Pick a date between ${minDateKey} and ${maxDateKey}.`);
-      return;
-    }
-    if (!form.date || !form.homeId || !form.awayId) {
-      setFormError("Please select date, home team, and away team.");
-      return;
-    }
-    if (form.homeId === form.awayId) {
-      setFormError("A team can play at most one game per day and cannot face itself.");
-      return;
-    }
-
-    const sameDay = matchesOnDate(matches, form.date);
-    if (sameDay.some((m) => m.teamHome.id === form.homeId || m.teamAway.id === form.homeId)) {
-      setFormError("Selected home team already has a match on this day.");
-      return;
-    }
-    if (sameDay.some((m) => m.teamHome.id === form.awayId || m.teamAway.id === form.awayId)) {
-      setFormError("Selected away team already has a match on this day.");
-      return;
-    }
-    const refereeId = form.refereeId === "none" ? undefined : form.refereeId;
-    if (refereeId && sameDay.some((m) => m.refereeId === refereeId)) {
-      setFormError("Referee can observe at most one match per day.");
-      return;
-    }
-
-    const homeTemplate = teamOptions.find((t) => t.id === form.homeId);
-    const awayTemplate = teamOptions.find((t) => t.id === form.awayId);
-
-    const tempId = `tmp-${Date.now()}`;
-    const newMatch: Match = {
-      id: tempId,
-      round: 0,
-      week: 0,
-      date: form.date,
-      kickoffTime: form.kickoffTime,
-      league: form.league,
-      location: form.location,
-      teamHome: {
-        id: form.homeId,
-        name: homeTemplate?.name || "Home",
-        roster: homeTemplate?.roster || [],
-      },
-      teamAway: {
-        id: form.awayId,
-        name: awayTemplate?.name || "Away",
-        roster: awayTemplate?.roster || [],
-      },
-      status: MATCH_STATUS_META[0].label,
-      status_code: 0,
-      finalized: false,
-      refereeId,
-    };
-
+  const loadReferees = React.useCallback(async () => {
     try {
-      const [year, month, day] = form.date.split("-").map((v) => Number(v));
-      const res = await api.post("/admin/matches/", {
-        host_team_ID: form.homeId,
-        away_team_ID: form.awayId,
-        day,
-        month,
-        year,
-        week: 0,
-        season: "2025/26",
-        leagueID: (form.league || "").toString().slice(0, 8),
-        host_team_score: 0,
-        away_team_score: 0,
-        status_code: 0,
-      });
-      const returnedId = res.data?.match_id || tempId;
-      const notified = res.data?.coaches_notified || [];
-      if (notified.length) {
-        setCoachNotice(`Notifications sent to coaches: ${notified.join(", ")}. Pending (0) until rosters uploaded.`);
-      }
-      const saved = { ...newMatch, id: String(returnedId) };
-      setMatches((prev) => [...prev, saved]);
+      // Prefer league-scoped referees when a league is selected
+      const data = selectedLeague ? await adminApi.getReferees(selectedLeague) : await adminApi.getReferees();
+      const raw = data.referees || [];
+      // Normalize referee objects so the UI has stable fields and a unique key
+      const normalized = raw.map((r: RawRef, idx: number) => ({
+        referee_ID: r.referee_ID || r.user_ID || r.userId || `ref_${idx}_${(r.licence_no || r.user_name || r.name || '').replace(/\s+/g,'_')}`,
+        name: r.name || r.user_name || r.userName || '',
+        surname: r.surname || r.last_name || r.lastName || '',
+        experience_level: r.experience_level || (r.years_of_experience ? String(r.years_of_experience) : '') || r.licence_no || '',
+        assigned_matches: r.assigned_matches ?? r.managed_matches ?? 0,
+        // keep original for other lookups
+        __raw: r,
+      }));
+      setReferees(normalized as Referee[]);
     } catch (err) {
-      // graceful fallback; we already persisted locally
-      setMatches((prev) => [...prev, newMatch]);
+      console.error('Failed to load referees:', err);
     }
+  }, [selectedLeague]);
 
-    const coaches = [
-      ...new Set([
-        homeTemplate?.coachName || "",
-        awayTemplate?.coachName || "",
-        ...coachNamesForTeam(homeTemplate?.name),
-        ...coachNamesForTeam(awayTemplate?.name),
-      ]),
-    ];
-    const filteredCoaches = coaches.filter(Boolean);
-    if (coaches.length) {
-      setCoachNotice(`Notifications sent to coaches: ${filteredCoaches.join(", ")}. Pending (0) until rosters uploaded.`);
-    } else {
-      setCoachNotice(
-        `Notifications sent to coaches of ${homeTemplate?.name || "home team"} and ${awayTemplate?.name || "away team"}. Pending (0) until rosters uploaded.`
-      );
+  // recompute referees when selectedLeague or matches change
+  useEffect(() => {
+    loadReferees();
+  }, [loadReferees, matches]);
+
+  const handleAssignReferee = async (matchId: string, refereeId: string) => {
+    try {
+      await adminApi.assignReferee(matchId, refereeId);
+      await loadMatches();
+      setAssigningMatch(null);
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string } } };
+      alert(error.response?.data?.error || 'Failed to assign referee');
     }
-    setFlash("Match created in Pending status. Awaiting roster uploads to reach status 1 (roster_uploaded).");
-    setForm((prev) => ({ ...prev }));
   };
 
-  const sundayPlanning = leagueDate.getDay() === 0;
-  const sundayPrefill = useMemo(() => {
-    if (!sundayPlanning) return form.date;
-    return formatLocalDateKey(creationWindowStart);
-  }, [sundayPlanning, creationWindowStart, form.date]);
-  const dateOutOfWindow =
-    form.date < formatLocalDateKey(creationWindowStart) ||
-    form.date > formatLocalDateKey(creationWindowEnd);
-  const canCreate = sundayPlanning && !dateOutOfWindow;
+  const formatDate = (day: number, month: number, year: number) => {
+    return `${day.toString().padStart(2, '0')}/${month.toString().padStart(2, '0')}/${year}`;
+  };
 
-  useEffect(() => {
-    if (sundayPlanning) {
-      setForm((prev) => {
-        const leagueDayKey = formatDateKey(leagueDate);
-        if (prev.date === leagueDayKey || prev.date < formatDateKey(creationWindowStart) || prev.date > formatDateKey(creationWindowEnd)) {
-          return { ...prev, date: sundayPrefill };
-        }
-        return prev;
-      });
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'scheduled':
+        return <Badge variant="secondary">Scheduled</Badge>;
+      case 'in_progress':
+        return <Badge className="bg-green-500">Live</Badge>;
+      case 'completed':
+        return <Badge variant="default">Completed</Badge>;
+      case 'cancelled':
+        return <Badge variant="destructive">Cancelled</Badge>;
+      default:
+        return <Badge variant="outline">{status}</Badge>;
     }
-  }, [sundayPlanning, sundayPrefill, leagueDate, creationWindowStart, creationWindowEnd]);
+  };
 
-  if (!authorized) return null;
+  // Get selected league data for potential future use
+  const _selectedLeagueData = leagues.find(l => l.league_ID === selectedLeague);
+  // Suppress unused variable warning for now
+  void _selectedLeagueData;
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 xl:grid-cols-[1.6fr_1fr] gap-4">
-        <Card className="bg-gradient-to-r from-slate-900 to-slate-700 text-white shadow-lg">
-          <CardHeader className="pb-4">
-            <CardTitle className="text-2xl flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-emerald-300" />
-              Match Scheduling Cockpit
-            </CardTitle>
-            <CardDescription className="text-slate-200">
-              Build the upcoming week and keep the league date moving when every result is in.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <StatChip
-              label="Ready team rosters (next week)"
-              value={nextWeekMatches.filter((m) => (m.status_code ?? statusCodeFrom(m.status)) >= 1).length}
-            />
-            <StatChip
-              label="This week"
-              value={`${formatDateKey(leagueWeekStart)} → ${formatDateKey(leagueWeekEnd)}`}
-            />
-            <StatChip
-              label="Completed this week"
-              value={`${leagueWeekMatches.filter((m) => (m.status_code ?? statusCodeFrom(m.status)) === 3).length}/${Math.max(1, leagueWeekMatches.length)}`}
-            />
-            <StatChip label="League date" value={formatDateKey(leagueDate)} />
-          </CardContent>
-        </Card>
+    <div className="p-6 max-w-7xl mx-auto">
+      {/* Header */}
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold text-gray-900">Match Management</h1>
+        <p className="text-gray-600 mt-1">View fixtures and assign referees</p>
+        {/* Requirement hint: show required referees for selected league */}
+        {_selectedLeagueData && typeof _selectedLeagueData.team_count !== 'undefined' && (
+          <p className="text-sm text-gray-600 mt-2">
+            Teams: <strong>{_selectedLeagueData.team_count}</strong> — Minimum referees required: <strong>{Math.floor((_selectedLeagueData.team_count || 0) / 2)}</strong>
+          </p>
+        )}
+        {/* Validation banner: show when league cannot be started due to rules */}
+        {_selectedLeagueData && (
+          (() => {
+            const teamCount = _selectedLeagueData.team_count || 0;
+            const minRefs = Math.floor(teamCount / 2);
+            const evenTeams = teamCount % 2 === 0 && teamCount > 0;
+            const hasEnoughRefs = referees.length >= minRefs;
+            if (!evenTeams || !hasEnoughRefs) {
+              return (
+                <div className="mt-3 p-3 rounded-md bg-yellow-50 border border-yellow-200 text-sm text-yellow-800">
+                  <strong>Start conditions not met:</strong>
+                  <ul className="mt-1 list-disc ml-5">
+                    {!evenTeams && <li>Team count must be even (current: {teamCount}).</li>}
+                    {!hasEnoughRefs && <li>Need at least {minRefs} referees (current: {referees.length}).</li>}
+                  </ul>
+                </div>
+              );
+            }
+            return null;
+          })()
+        )}
+      </div>
 
+      {/* League & Week Selector */}
+      <div className="flex flex-wrap gap-4 mb-6">
+        <div className="flex gap-2">
+          {leagues.map((league) => (
+            <Button
+              key={league.league_ID}
+              variant={selectedLeague === league.league_ID ? 'default' : 'outline'}
+              onClick={() => {
+                setSelectedLeague(league.league_ID);
+                setCurrentWeek(league.current_week || 1);
+              }}
+            >
+              {league.name}
+            </Button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 ml-auto">
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => setCurrentWeek(Math.max(1, currentWeek - 1))}
+            disabled={currentWeek <= 1}
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </Button>
+          <span className="px-4 py-2 bg-gray-100 rounded-md font-medium">
+            Week {currentWeek}
+          </span>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => setCurrentWeek(currentWeek + 1)}
+          >
+            <ChevronRight className="w-4 h-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* Matches */}
+      {loading ? (
+        <div className="flex items-center justify-center h-64">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+        </div>
+      ) : matches.length === 0 ? (
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ClipboardList className="w-4 h-4 text-blue-600" />
-              Week Movement Checklist
-            </CardTitle>
-            <CardDescription>
-              Admin can move the league date only when every match is ended.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm text-slate-700">
-            <ChecklistItem
-              done={dayBlockedReason === null}
-              label="All matches ended on the current league day"
-            />
-            <ChecklistItem
-              done={weekBlockedReason === null}
-              label="Week can be advanced (only on Sunday, next week is scheduled)"
-            />
-            <ChecklistItem
-              done
-              label="Each team plays at most once per day"
-            />
-            <ChecklistItem
-              done
-              label="Each referee works only one match per day"
-            />
-            {flash && (
-              <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-800">
-                {flash}
-              </div>
-            )}
-            {coachNotice && (
-              <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-blue-800 flex items-center gap-2">
-                <Bell className="w-4 h-4" />
-                {coachNotice}
-              </div>
-            )}
+          <CardContent className="py-12 text-center text-gray-500">
+            <Calendar className="w-12 h-12 mx-auto mb-4 opacity-50" />
+            <p>No matches scheduled for Week {currentWeek}</p>
           </CardContent>
         </Card>
-      </div>
-
-      <WeeklyCalendar
-        matches={matches}
-        role="admin"
-        leagueDate={leagueDate}
-        currentWeekDate={leagueDate}
-        selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
-        allowPastWeeks
-        onAdvanceDay={handleAdvanceDay}
-        onAdvanceWeek={handleAdvanceWeek}
-        dayBlockedReason={dayMoveBlockedReason}
-        weekBlockedReason={weekBlockedReason}
-        onCreateMatch={() => {
-          const el = document.getElementById("create-match-card");
-          if (el) el.scrollIntoView({ behavior: "smooth" });
-        }}
-      />
-
-      <div className="grid grid-cols-1 lg:grid-cols-[1.3fr_1fr] gap-4">
-        <Card id="create-match-card" className="border-slate-200 shadow-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <CalendarPlus className="w-5 h-5 text-blue-600" />
-              Create & Assign Match
-            </CardTitle>
-            <CardDescription>
-              New matches start as Pending (0). Coaches upload rosters to reach status 1.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {formError && (
-              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                {formError}
-              </div>
-            )}
-            {sundayPlanning && (
-              <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800 text-sm flex gap-2 items-center">
-                <Flag className="w-4 h-4" />
-                Sunday detected — pre-fill upcoming Monday ({formatLocalDateKey(creationWindowStart)}) for next week's scheduling window.
-              </div>
-            )}
-              <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs text-slate-600">Date</label>
-                <Input
-                  type="date"
-                  min={formatLocalDateKey(creationWindowStart)}
-                  max={formatLocalDateKey(creationWindowEnd)}
-                  disabled={!sundayPlanning}
-                  value={form.date}
-                  onChange={(e) => setForm({ ...form, date: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-600">Kickoff</label>
-                <Input
-                  value={form.kickoffTime}
-                  onChange={(e) => setForm({ ...form, kickoffTime: e.target.value })}
-                  placeholder="14:00"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-600">Home team</label>
-                <Select
-                  value={form.homeId}
-                  disabled={!sundayPlanning}
-                  onOpenChange={(open) => { if (!open) setHomeSearch(""); }}
-                  onValueChange={(v) => {
-                    const home = teamOptions.find((t) => t.id === v);
-                    setForm({
-                      ...form,
-                      homeId: v,
-                      league: home?.leagueId ? String(home.leagueId) : form.league,
-                      location: home?.stadium ? home.stadium : `${home?.name || "Home"} Stadium`,
-                    });
-                  }}
-                >
-                  <SelectTrigger><SelectValue placeholder="Pick home" /></SelectTrigger>
-                  <SelectContent>
-                    <div className="px-2 py-1">
-                      <Input
-                        placeholder="Search teams"
-                        value={homeSearch}
-                        onChange={(e) => setHomeSearch(e.target.value)}
-                        className="h-8"
-                      />
+      ) : (
+        <div className="grid gap-4">
+          {matches.map((match) => (
+            <Card key={match.match_ID} className="hover:shadow-md transition-shadow">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  {/* Teams */}
+                  <div className="flex-1 flex items-center gap-8">
+                    <div className="text-right flex-1">
+                      <p className="text-lg font-bold">{match.home_team}</p>
+                      <p className="text-sm text-gray-500">Home</p>
                     </div>
-                    {filteredHomeTeams.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label className="text-xs text-slate-600">Away team</label>
-                <Select
-                  value={form.awayId}
-                  disabled={!sundayPlanning}
-                  onOpenChange={(open) => { if (!open) setAwaySearch(""); }}
-                  onValueChange={(v) => setForm({ ...form, awayId: v })}
-                >
-                  <SelectTrigger><SelectValue placeholder="Pick away" /></SelectTrigger>
-                  <SelectContent>
-                    <div className="px-2 py-1">
-                      <Input
-                        placeholder="Search teams"
-                        value={awaySearch}
-                        onChange={(e) => setAwaySearch(e.target.value)}
-                        className="h-8"
-                      />
-                    </div>
-                    {filteredAwayTeams.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label className="text-xs text-slate-600">League ID</label>
-                <Input
-                  type="number"
-                  min={1}
-                  value={form.league}
-                  onChange={(e) => setForm({ ...form, league: e.target.value })}
-                  placeholder="1"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-600">Location</label>
-                <Input
-                  value={form.location}
-                  onChange={(e) => setForm({ ...form, location: e.target.value })}
-                  placeholder="Main Stadium"
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-600">Referee</label>
-                <Select
-                  value={form.refereeId}
-                  disabled={!sundayPlanning}
-                  onOpenChange={(open) => { if (!open) setRefSearch(""); }}
-                  onValueChange={(v) => setForm({ ...form, refereeId: v })}
-                >
-                  <SelectTrigger><SelectValue placeholder="Assign referee" /></SelectTrigger>
-                  <SelectContent>
-                    <div className="px-2 py-1">
-                      <Input
-                        placeholder="Search referees"
-                        value={refSearch}
-                        onChange={(e) => setRefSearch(e.target.value)}
-                        className="h-8"
-                      />
-                    </div>
-                    <SelectItem value="none">Unassigned</SelectItem>
-                    {filteredRefs.map((r) => (
-                      <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs text-slate-600">
-                <AlertCircle className="w-4 h-4 text-amber-500" />
-                Teams and referees can appear only once per day.
-              </div>
-              <Button onClick={handleCreateMatch} disabled={!canCreate}>
-                <CalendarPlus className="w-4 h-4 mr-2" />
-                Create match
-              </Button>
-            </div>
-            {!sundayPlanning && (
-              <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                Match creation is only available on Sunday for the upcoming week.
-              </div>
-            )}
-          </CardContent>
-        </Card>
 
-        <Card className="h-full border-slate-200 shadow-sm">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Timer className="w-5 h-5 text-emerald-600" />
-              Movement readiness
-            </CardTitle>
-            <CardDescription>
-              Day-by-day requires all matches ended; week jump requires Sunday plus next week scheduled.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-sm text-slate-700">
-            <ReadinessRow
-              label="Day can advance"
-              ok={!dayBlockedReason}
-              detail={dayBlockedReason || "All matches ended for league day."}
-            />
-            <ReadinessRow
-              label="Week can advance"
-              ok={!weekBlockedReason}
-              detail={weekBlockedReason || "It's Sunday and next week is scheduled."}
-            />
-            <div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
-              <div className="text-xs uppercase text-slate-500">Next week</div>
-              <div className="font-semibold text-slate-800">
-                {formatDateKey(nextWeekStart)} → {formatDateKey(nextWeekEnd)}
-              </div>
-              <p className="text-xs text-slate-600">
-                {nextWeekMatches.length === 0
-                  ? "No fixtures yet. Create them before using week jump."
-                  : `${nextWeekMatches.length} match(es) scheduled.`}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+                    <div className="text-center px-6 py-2 bg-gray-50 rounded-lg min-w-[100px]">
+                      {match.status === 'completed' ? (
+                        <p className="text-2xl font-bold">
+                          {match.home_score} - {match.away_score}
+                        </p>
+                      ) : match.status === 'in_progress' ? (
+                        <div>
+                          <p className="text-2xl font-bold text-green-600">
+                            {match.home_score || 0} - {match.away_score || 0}
+                          </p>
+                          <p className="text-xs text-green-500">LIVE</p>
+                        </div>
+                      ) : (
+                        <p className="text-lg font-semibold text-gray-400">VS</p>
+                      )}
+                    </div>
 
-      <Card className="border-slate-200 shadow-sm">
-        <CardHeader className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <UsersIcon className="w-5 h-5 text-slate-700" />
-              Matches this week
-            </CardTitle>
-            <CardDescription>
-              Advance statuses: Pending → Roster Uploaded → Playing → Ended.
-            </CardDescription>
-          </div>
-          <div className="flex gap-2 text-xs">
-            {Object.entries(MATCH_STATUS_META).map(([code, meta]) => (
-              <Badge key={code} className={`${meta.badge} text-[11px]`}>
-                {meta.label}
-              </Badge>
+                    <div className="text-left flex-1">
+                      <p className="text-lg font-bold">{match.away_team}</p>
+                      <p className="text-sm text-gray-500">Away</p>
+                    </div>
+                  </div>
+
+                  {/* Match Info */}
+                  <div className="flex items-center gap-6 text-sm text-gray-600 ml-8">
+                    <div className="flex items-center gap-1">
+                      <Calendar className="w-4 h-4" />
+                      {formatDate(match.match_day, match.match_month, match.match_year)}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Clock className="w-4 h-4" />
+                      {match.match_time}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <MapPin className="w-4 h-4" />
+                      {match.stadium_name}
+                    </div>
+                  </div>
+
+                  {/* Status & Referee */}
+                  <div className="flex items-center gap-4 ml-6">
+                    {getStatusBadge(match.status)}
+
+                    {match.status === 'scheduled' && (
+                      <div className="relative">
+                        {match.referee_name ? (
+                          <div className="flex items-center gap-2 px-3 py-1.5 bg-green-50 border border-green-200 rounded-lg">
+                            <User className="w-4 h-4 text-green-600" />
+                            <span className="text-sm text-green-700">{match.referee_name}</span>
+                          </div>
+                        ) : assigningMatch === match.match_ID ? (
+                          <div className="absolute right-0 top-0 z-10 bg-white border rounded-lg shadow-lg p-2 min-w-[200px]">
+                            <p className="text-sm font-medium mb-2 px-2">Select Referee</p>
+                            {referees.map((ref) => {
+                              const refId = ref.referee_ID;
+                              // find referees already assigned on the same match day
+                              const assignedOnSameDay = matches
+                                .filter(m => m.match_day === match.match_day && m.match_month === match.match_month && m.match_year === match.match_year)
+                                .map(m => m.referee_id)
+                                .filter(Boolean) as string[];
+                              const alreadyAssigned = assignedOnSameDay.includes(refId);
+
+                              return (
+                                <button
+                                  key={refId}
+                                  className={`w-full text-left px-2 py-1.5 text-sm rounded ${alreadyAssigned ? 'text-gray-400 cursor-not-allowed' : 'hover:bg-gray-100'}`}
+                                  onClick={() => !alreadyAssigned && handleAssignReferee(match.match_ID, refId)}
+                                  disabled={alreadyAssigned}
+                                >
+                                  {ref.name} {ref.surname || ''}
+                                  <span className="text-gray-400 text-xs ml-1">
+                                    { ref.experience_level ? `(${ref.experience_level})` : ref.__raw?.licence_no ? `(${ref.__raw?.licence_no})` : '' }
+                                  </span>
+                                  {alreadyAssigned && <span className="text-red-500 text-xs ml-2">(assigned today)</span>}
+                                </button>
+                              );
+                            })}
+                            <button
+                              className="w-full text-left px-2 py-1.5 text-sm text-red-500 hover:bg-red-50 rounded mt-1 border-t"
+                              onClick={() => setAssigningMatch(null)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setAssigningMatch(match.match_ID)}
+                          >
+                            <Users className="w-4 h-4 mr-1" />
+                            Assign Referee
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Referees Overview */}
+      <Card className="mt-8">
+        <CardHeader>
+          <CardTitle>Available Referees</CardTitle>
+          <CardDescription>List of referees and their current assignments</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid md:grid-cols-3 gap-4">
+            {referees.map((referee) => (
+              <div
+                key={referee.referee_ID}
+                className="flex items-center justify-between p-4 border rounded-lg"
+              >
+                <div>
+                  <p className="font-medium">{referee.name} {referee.surname}</p>
+                  <p className="text-sm text-gray-500">{referee.experience_level}</p>
+                </div>
+                <Badge variant="outline">
+                  {referee.assigned_matches} matches
+                </Badge>
+              </div>
             ))}
           </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {weekMatches.length === 0 && (
-            <div className="text-sm text-slate-600">No matches scheduled for this week.</div>
-          )}
-          {weekMatches.map((m) => {
-            const code = m.status_code ?? statusCodeFrom(m.status);
-            const meta = MATCH_STATUS_META[code] || MATCH_STATUS_META[0];
-            const nextLabel =
-              code === 0
-                ? "Mark roster uploaded"
-                : code === 1
-                  ? "Start playing"
-                  : code === 2
-                    ? "End match"
-                    : "Locked";
-            return (
-              <div
-                key={m.id}
-                className="border border-slate-200 rounded-lg p-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between"
-              >
-                <div className="space-y-1">
-                  <div className="text-sm text-slate-500 flex items-center gap-2">
-                    <ClipboardList className="w-4 h-4" />
-                    {m.league || "League"} • {m.date} {m.kickoffTime ? `• ${m.kickoffTime}` : ""}
-                  </div>
-                  <div className="text-lg font-semibold text-slate-800">
-                    {m.teamHome.name} <span className="text-slate-400">vs</span> {m.teamAway.name}
-                  </div>
-                  <div className="flex flex-wrap gap-2 items-center">
-                    <Badge className={meta.badge}>{meta.label}</Badge>
-                    {m.refereeId && <Badge variant="outline">Ref {m.refereeId}</Badge>}
-                    {m.score && <Badge variant="outline">Score {m.score}</Badge>}
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => router.push(`/dashboard/matches/${m.id}`)}
-                  >
-                    View match
-                    <MoveRight className="w-4 h-4 ml-1" />
-                  </Button>
-                  <Button
-                    disabled={code === 3}
-                    onClick={() => handleStatusAdvance(m)}
-                  >
-                    {nextLabel}
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
         </CardContent>
       </Card>
     </div>
   );
 }
-
-function StatChip({ label, value }: { label: string; value: string | number }) {
-  return (
-    <div className="rounded-lg bg-white/10 border border-white/10 px-3 py-2 shadow-sm backdrop-blur">
-      <div className="text-[11px] uppercase tracking-wide text-slate-200">{label}</div>
-      <div className="text-2xl font-semibold text-white">{value}</div>
-    </div>
-  );
-}
-
-function ChecklistItem({ done, label }: { done: boolean; label: string }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span
-        className={`w-2.5 h-2.5 rounded-full ${done ? "bg-emerald-500" : "bg-amber-400"}`}
-      />
-      <span className={done ? "text-slate-700" : "text-slate-500"}>{label}</span>
-    </div>
-  );
-}
-
-function ReadinessRow({
-  label,
-  ok,
-  detail,
-}: {
-  label: string;
-  ok: boolean;
-  detail: string;
-}) {
-  return (
-    <div className="flex items-start gap-2 rounded-md border border-slate-200 px-3 py-2 bg-white">
-      <ShieldCheck className={`w-4 h-4 mt-0.5 ${ok ? "text-emerald-600" : "text-amber-600"}`} />
-      <div className="text-sm">
-        <div className="font-semibold text-slate-800">{label}</div>
-        <div className="text-xs text-slate-600">{detail}</div>
-      </div>
-    </div>
-  );
-}
-  const formatLocalDateKey = (date: Date) => {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  };
