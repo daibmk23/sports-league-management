@@ -29,27 +29,23 @@ class MatchModel:
         Returns matches compatible with MOCK_MATCHES structure.
         """
         ensure_status_column()
-        # We need to construct the date string and infer status.
-        # MySQL CONCAT for date: CONCAT(day, ' ', month, ' ', year) - needs month name?
-        # Frontend expects "YYYY-MM-DD" or similar accessible format.
-        # Status: use stored status_code; fallback to pending.
-        # For this sample, we'll check if date < current_date -> Finished, else Pending.
-        
         query = """
             SELECT 
                 m.match_id as id,
                 m.week as round,
-                m.leagueID as league, -- Or join League table to get name
+                m.round_no,
+                m.leagueID as league,
                 m.status_code,
-                -- JSON objects for teams to match specific structure if needed, 
-                -- but flat structure is easier to map in Controller. 
-                -- We will return flat and map in Python if needed, or JSON_OBJECT in MySQL 8.
+                m.match_status,
                 th.team_ID as home_id,
                 th.name as home_name,
                 ta.team_ID as away_id,
                 ta.name as away_name, 
                 CONCAT(m.year, '-', LPAD(m.month, 2, '0'), '-', LPAD(m.day, 2, '0')) as date_iso,
+                r.user_ID as referee_id,
+                ru.user_name as referee_name,
                 CASE 
+                    WHEN m.match_status = 'played' OR m.match_status = 'validated' THEN 'Finished'
                     WHEN (m.year < YEAR(CURDATE())) OR 
                          (m.year = YEAR(CURDATE()) AND m.month < MONTH(CURDATE())) OR
                          (m.year = YEAR(CURDATE()) AND m.month = MONTH(CURDATE()) AND m.day < DAY(CURDATE()))
@@ -59,6 +55,8 @@ class MatchModel:
             FROM `match` m
             JOIN team th ON m.host_team_ID = th.team_ID
             JOIN team ta ON m.away_team_ID = ta.team_ID
+            LEFT JOIN referee r ON r.user_ID = m.referee_ID
+            LEFT JOIN user ru ON ru.user_ID = r.user_ID
         """
         results = execute_query(query)
         
@@ -76,13 +74,147 @@ class MatchModel:
                 formatted_matches.append({
                     'id': row['id'],
                     'round': row['round'],
+                    'roundNo': row.get('round_no'),
                     'league': row['league'],
                     'status': row['status'],
+                    'matchStatus': row.get('match_status'),
                     'date': row['date_iso'],
+                    'referee': {'id': row.get('referee_id'), 'name': row.get('referee_name')},
                     'teamHome': {'id': row['home_id'], 'name': row['home_name']},
                     'teamAway': {'id': row['away_id'], 'name': row['away_name']}
                 })
         return formatted_matches
+
+    @staticmethod
+    def get_match_detail(match_id: str):
+        """Return single match with roster."""
+        ensure_status_column()
+        query = """
+            SELECT 
+                m.match_id as id,
+                m.week as round,
+                m.round_no,
+                m.leagueID as league,
+                m.status_code,
+                m.match_status,
+                m.host_team_score,
+                m.away_team_score,
+                th.team_ID as home_id,
+                th.name as home_name,
+                ta.team_ID as away_id,
+                ta.name as away_name, 
+                CONCAT(m.year, '-', LPAD(m.month, 2, '0'), '-', LPAD(m.day, 2, '0')) as date_iso,
+                r.user_ID as referee_id,
+                ru.user_name as referee_name,
+                CASE 
+                    WHEN m.match_status = 'played' OR m.match_status = 'validated' THEN 'Finished'
+                    ELSE 'Pending'
+                END as status
+            FROM `match` m
+            JOIN team th ON m.host_team_ID = th.team_ID
+            JOIN team ta ON m.away_team_ID = ta.team_ID
+            LEFT JOIN referee r ON r.user_ID = m.referee_ID
+            LEFT JOIN user ru ON ru.user_ID = r.user_ID
+            WHERE m.match_id = %s
+        """
+        results = execute_query(query, [match_id])
+        if not results:
+            return None
+        row = results[0]
+        
+        # Get rosters
+        home_roster = MatchModel._get_team_roster(row['home_id'], match_id)
+        away_roster = MatchModel._get_team_roster(row['away_id'], match_id)
+        
+        return {
+            'id': row['id'],
+            'round': row['round'],
+            'roundNo': row.get('round_no'),
+            'league': row['league'],
+            'status': row['status'],
+            'matchStatus': row.get('match_status'),
+            'date': row['date_iso'],
+            'score': {'home': row.get('host_team_score', 0), 'away': row.get('away_team_score', 0)},
+            'referee': {'id': row.get('referee_id'), 'name': row.get('referee_name')},
+            'teamHome': {'id': row['home_id'], 'name': row['home_name'], 'roster': home_roster},
+            'teamAway': {'id': row['away_id'], 'name': row['away_name'], 'roster': away_roster}
+        }
+
+    @staticmethod
+    def _get_team_roster(team_id: str, match_id: str = None):
+        """Get team roster - from match_roster_player if available, else from player_in_team."""
+        # First try match roster
+        if match_id:
+            roster_query = """
+                SELECT 
+                    mrp.player_ID as id,
+                    u.user_name as name,
+                    mrp.slot_no as number,
+                    p.position,
+                    CASE 
+                        WHEN ih.user_ID IS NOT NULL AND ih.recovery_end_date > CURDATE() THEN 'injured'
+                        WHEN pch.card_type = 'Red' AND pch.match_id = mrp.match_id THEN 'suspended'
+                        ELSE 'eligible'
+                    END as status
+                FROM match_roster_player mrp
+                JOIN user u ON u.user_ID = mrp.player_ID
+                JOIN player p ON p.user_ID = mrp.player_ID
+                LEFT JOIN injury_history ih ON ih.user_ID = mrp.player_ID AND ih.recovery_end_date > CURDATE()
+                LEFT JOIN player_card_history pch ON pch.player_ID = mrp.player_ID AND pch.card_type = 'Red'
+                WHERE mrp.match_id = %s AND mrp.team_ID = %s
+                ORDER BY mrp.slot_no
+            """
+            roster = execute_query(roster_query, [match_id, team_id])
+            if roster:
+                return roster
+        
+        # Fallback to team players
+        team_query = """
+            SELECT 
+                pit.player_ID as id,
+                u.user_name as name,
+                pit.jersey_number as number,
+                p.position,
+                CASE 
+                    WHEN ih.user_ID IS NOT NULL AND ih.recovery_end_date > CURDATE() THEN 'injured'
+                    WHEN p.canPlay = FALSE THEN 'injured'
+                    ELSE 'eligible'
+                END as status
+            FROM player_in_team pit
+            JOIN user u ON u.user_ID = pit.player_ID
+            JOIN player p ON p.user_ID = pit.player_ID
+            LEFT JOIN injury_history ih ON ih.user_ID = pit.player_ID AND ih.recovery_end_date > CURDATE()
+            WHERE pit.team_ID = %s
+            ORDER BY pit.jersey_number
+        """
+        return execute_query(team_query, [team_id])
+
+    @staticmethod
+    def get_match_events(match_id: str):
+        """Return ordered minute-by-minute events for a match."""
+        query = """
+            SELECT 
+                me.event_id,
+                me.match_id,
+                me.team_ID,
+                t.name AS team_name,
+                me.player_ID,
+                pu.user_name AS player_name,
+                me.assist_player_ID,
+                au.user_name AS assist_player_name,
+                me.minute,
+                me.event_type,
+                me.severity,
+                me.recovery_days,
+                me.note
+            FROM match_event me
+            LEFT JOIN team t ON t.team_ID = me.team_ID
+            LEFT JOIN user pu ON pu.user_ID = me.player_ID
+            LEFT JOIN user au ON au.user_ID = me.assist_player_ID
+            WHERE me.match_id = %s
+            ORDER BY me.minute ASC, me.event_id ASC
+        """
+        return execute_query(query, [match_id])
 
     @staticmethod
     def create_match(payload: dict):

@@ -38,6 +38,7 @@ type InjuryRecord = {
   playerId: string;
   playerName: string;
   teamId: string;
+  teamName?: string;
   severity: InjurySeverity;
   startDate: string;
   expectedEndDate?: string;
@@ -53,72 +54,28 @@ const SEVERITY_ORDER: InjurySeverity[] = [
   "Healed",
 ];
 
-const MOCK_INJURIES: InjuryRecord[] = [
-  {
-    id: "inj-1",
-    playerId: "p5",
-    playerName: "Perhat Amanlyyev",
-    teamId: "t1",
-    severity: "Severe",
-    startDate: "2025-11-08",
-    expectedEndDate: "2025-11-20",
-    description: "Left hamstring strain during training.",
-    canPlay: false,
-  },
-  {
-    id: "inj-2",
-    playerId: "p11",
-    playerName: "H. Edip",
-    teamId: "t1",
-    severity: "Moderate",
-    startDate: "2025-11-03",
-    expectedEndDate: "2025-11-15",
-    description: "Ankle sprain from match m1.",
-    canPlay: true,
-  },
-  {
-    id: "inj-3",
-    playerId: "p12",
-    playerName: "R. Nuri",
-    teamId: "t1",
-    severity: "Minor",
-    startDate: "2025-11-10",
-    expectedEndDate: "2025-11-13",
-    description: "Bruised thigh, monitoring required.",
-    canPlay: true,
-  },
-  {
-    id: "inj-4",
-    playerId: "p3",
-    playerName: "Daib Malik",
-    teamId: "t1",
-    severity: "Healed",
-    startDate: "2025-10-25",
-    expectedEndDate: "2025-11-01",
-    description: "Past shoulder issue. Cleared.",
-    canPlay: true,
-  },
-];
-
-const MOCK_MEDICAL_STAFF = {
-  name: "Dr. CS League",
-  yearOfExperience: 6,
-  teamId: "t1",
+// Map DB severity to display severity
+const mapSeverity = (dbSeverity: string): InjurySeverity => {
+  switch (dbSeverity?.toLowerCase()) {
+    case 'serious': return 'Severe';
+    case 'medium': return 'Moderate';
+    case 'minor': return 'Minor';
+    default: return 'Moderate';
+  }
 };
 
 export default function MedicalStaffPage() {
   const [matches, setMatches] = useState<Match[]>([]);
   const [leagueDate, setLeagueDate] = useState<Date>(() => loadLeagueDate());
   const [selectedDate, setSelectedDate] = useState<Date>(() => loadLeagueDate());
-  const [injuries, setInjuries] = useState<InjuryRecord[]>(MOCK_INJURIES);
+  const [injuries, setInjuries] = useState<InjuryRecord[]>([]);
+  const [medicalStaff, setMedicalStaff] = useState<{ name: string; yearOfExperience: number; teamId: string } | null>(null);
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState<"all" | InjurySeverity>(
     "all"
   );
   const [showOnlyActive, setShowOnlyActive] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    MOCK_INJURIES[0]?.id ?? null
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // 👇 staged changes: injuryId -> canPlay
   const [pendingCanPlay, setPendingCanPlay] = useState<Record<string, boolean>>(
@@ -151,6 +108,35 @@ export default function MedicalStaffPage() {
     fetchMatches();
   }, []);
 
+  // Fetch injuries from API
+  useEffect(() => {
+    const fetchInjuries = async () => {
+      try {
+        const res = await api.get("/medical/injuries/");
+        const apiInjuries: InjuryRecord[] = (res.data?.injuries || []).map((inj: any) => ({
+          id: `${inj.user_ID}-${inj.injury_ID}`,
+          playerId: inj.user_ID,
+          playerName: inj.player_name,
+          teamId: inj.team_ID,
+          teamName: inj.team_name,
+          severity: mapSeverity(inj.severity),
+          startDate: inj.injury_start_date,
+          expectedEndDate: inj.recovery_end_date,
+          description: inj.match_id ? `Match injury (${inj.match_id})` : "Training or other injury",
+          canPlay: Boolean(inj.canPlay),
+        }));
+        setInjuries(apiInjuries);
+        if (apiInjuries.length > 0 && !selectedId) {
+          setSelectedId(apiInjuries[0].id);
+        }
+      } catch (err) {
+        console.error("Failed to fetch injuries:", err);
+        setInjuries([]);
+      }
+    };
+    fetchInjuries();
+  }, []);
+
   // modal for treatment (only end date now)
   const [isTreatmentOpen, setIsTreatmentOpen] = useState(false);
   const [treatmentEndDate, setTreatmentEndDate] = useState("");
@@ -171,7 +157,7 @@ export default function MedicalStaffPage() {
 
   const filtered = useMemo(() => {
     return injuries.filter((inj) => {
-      if (inj.teamId !== MOCK_MEDICAL_STAFF.teamId) return false;
+      // No longer filter by teamId since API already filters by staff's team
       if (showOnlyActive && inj.severity === "Healed") return false;
       if (severityFilter !== "all" && inj.severity !== severityFilter)
         return false;
@@ -188,7 +174,7 @@ export default function MedicalStaffPage() {
     if (injury.severity === "Healed") return injury;
 
     const currentIdx = SEVERITY_ORDER.indexOf(injury.severity);
-    const step = MOCK_MEDICAL_STAFF.yearOfExperience >= 10 ? 2 : 1;
+    const step = 1; // Could be based on medical staff experience
     const newIdx = Math.min(
       currentIdx + step,
       SEVERITY_ORDER.length - 1 // Healed
@@ -283,16 +269,13 @@ export default function MedicalStaffPage() {
     });
   }
 
+  // Get team name from injuries (API already filters by staff's team)
   const teamName = React.useMemo(() => {
-    const id = MOCK_MEDICAL_STAFF.teamId;
-    const match = matches.find(
-      (m) => m.teamHome.id === id || m.teamAway.id === id
-    );
-    if (match) {
-      return match.teamHome.id === id ? match.teamHome.name : match.teamAway.name;
+    if (injuries.length > 0 && injuries[0].teamName) {
+      return injuries[0].teamName;
     }
-    return id;
-  }, [matches]);
+    return "Your Team";
+  }, [injuries]);
 
   const stagedCount = Object.keys(pendingCanPlay).length;
 
@@ -323,8 +306,7 @@ export default function MedicalStaffPage() {
             <div>
               <CardTitle>Injured Players</CardTitle>
               <CardDescription>
-                Team: {MOCK_MEDICAL_STAFF.teamId} • Staff exp:{" "}
-                {MOCK_MEDICAL_STAFF.yearOfExperience} years
+                Team: {teamName}
               </CardDescription>
             </div>
             <div className="flex gap-2">

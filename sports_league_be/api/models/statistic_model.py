@@ -33,7 +33,7 @@ class StatisticModel:
                     WHEN EXISTS (
                         SELECT 1 FROM injury_history ih 
                         WHERE ih.user_ID = u.user_ID 
-                        AND ih.recovery_time > 0 
+                        AND ih.recovery_end_date > CURDATE() 
                     ) THEN 'injured'
                     ELSE 'active'
                 END as status

@@ -18,32 +18,35 @@ class MedicalModel:
             ih.user_ID,
             ih.injury_ID,
             ih.severity,
-            ih.recovery_time,
+            ih.recovery_end_date,
             ih.injury_start_date,
             ih.match_id,
             u.user_name AS player_name,
             p.nationality,
-            p.canPlay
+            p.canPlay,
+            pit.team_ID,
+            t.name AS team_name
         FROM injury_history ih
         JOIN player p ON p.user_ID = ih.user_ID
         JOIN user u ON u.user_ID = ih.user_ID
         JOIN player_in_team pit ON pit.player_ID = ih.user_ID
-        WHERE pit.team_ID = %s AND ih.recovery_time > 0
+        JOIN team t ON t.team_ID = pit.team_ID
+        WHERE pit.team_ID = %s AND ih.recovery_end_date > CURDATE()
         ORDER BY ih.injury_start_date DESC;
         """
         return execute_query(sql, [team_id])
 
     @staticmethod
-    def apply_treatment(player_id: str, injury_id: int, decrement: int):
+    def apply_treatment(player_id: str, injury_id: int, days_to_reduce: int):
         with connection.cursor() as cursor:
             cursor.execute(
                 """
                 UPDATE injury_history
-                SET recovery_time = GREATEST(recovery_time - %s, 0),
-                    severity = CASE WHEN recovery_time - %s <= 0 THEN 'Recovered' ELSE severity END
+                SET recovery_end_date = DATE_SUB(recovery_end_date, INTERVAL %s DAY),
+                    severity = CASE WHEN recovery_end_date <= CURDATE() THEN 'Recovered' ELSE severity END
                 WHERE user_ID = %s AND injury_ID = %s
                 """,
-                [decrement, decrement, player_id, injury_id],
+                [days_to_reduce, player_id, injury_id],
             )
         return True
 

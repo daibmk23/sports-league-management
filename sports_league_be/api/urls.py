@@ -7,6 +7,7 @@ urlpatterns = [
     path('coach/', include('api.routes.coach_routes')),
     path('referee/', include('api.routes.referee_routes')),
     path('medical/', include('api.routes.medical_routes')),
+    path('market/', include('api.routes.market_routes')),
     path('statistics/', include('api.routes.statistic_routes')),
     path('matches/', include('api.routes.match_routes')),
 ]

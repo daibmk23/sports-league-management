@@ -21,13 +21,15 @@ class CoachModel:
             p.contract_date,
             p.contract_end_date,
             pit.jersey_number,
-            CASE WHEN ih.recovery_time IS NOT NULL AND ih.recovery_time > 0 THEN 'injured' ELSE 'available' END AS availability
+            CASE WHEN ih.recovery_end_date IS NOT NULL AND ih.recovery_end_date > CURDATE() THEN 'injured' ELSE 'available' END AS availability,
+            ih.recovery_end_date,
+            ih.severity AS injury_severity
         FROM coach c
         JOIN team t ON t.coach_ID = c.user_ID
         JOIN player_in_team pit ON pit.team_ID = t.team_ID
         JOIN player p ON p.user_ID = pit.player_ID
         JOIN user u ON u.user_ID = p.user_ID
-        LEFT JOIN injury_history ih ON ih.user_ID = p.user_ID AND ih.recovery_time > 0
+        LEFT JOIN injury_history ih ON ih.user_ID = p.user_ID AND ih.recovery_end_date > CURDATE()
         WHERE c.user_ID = %s;
         """
         return execute_query(sql, [coach_id])
@@ -101,7 +103,7 @@ class CoachModel:
     @staticmethod
     def player_is_injured(player_id: str):
         inj = execute_query(
-            "SELECT user_ID FROM injury_history WHERE user_ID = %s AND recovery_time > 0 LIMIT 1",
+            "SELECT user_ID FROM injury_history WHERE user_ID = %s AND recovery_end_date > CURDATE() LIMIT 1",
             [player_id],
         )
         return bool(inj)

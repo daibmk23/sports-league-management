@@ -67,7 +67,7 @@ class PlayerModel:
         ORDER BY m.year DESC, m.month DESC, m.day DESC;
         """
         injuries_sql = """
-        SELECT injury_ID, severity, recovery_time, injury_start_date, match_id
+        SELECT injury_ID, severity, recovery_end_date, injury_start_date, match_id
         FROM injury_history
         WHERE user_ID = %s
         ORDER BY injury_start_date DESC;
@@ -88,7 +88,7 @@ class PlayerModel:
     def get_availability(player_id: str):
         base = execute_query("SELECT canPlay FROM player WHERE user_ID = %s", [player_id])
         can_play = base[0]["canPlay"] if base else False
-        injury = execute_query("SELECT recovery_time FROM injury_history WHERE user_ID = %s AND recovery_time > 0 LIMIT 1", [player_id])
+        injury = execute_query("SELECT recovery_end_date FROM injury_history WHERE user_ID = %s AND recovery_end_date > CURDATE() LIMIT 1", [player_id])
         reason = None
         if injury:
             reason = "Injured"

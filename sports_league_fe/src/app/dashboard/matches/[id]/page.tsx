@@ -144,30 +144,32 @@ export default function RecordMatchEventPage() {
     const matchId = params.id as string;
     const fetchMatch = async () => {
       try {
-        const res = await api.get("/matches/list/");
-        const list: Match[] = (res.data?.matches || res.data || []).map((m: any) => ({
-          id: m.id || m.match_id,
-          round: m.round || m.week || 1,
-          week: m.week,
-          date: m.date_iso || m.date,
-          league: m.league,
-          status: m.status || "Pending",
-          teamHome: m.teamHome || { id: m.home_id, name: m.home_name, roster: [] },
-          teamAway: m.teamAway || { id: m.away_id, name: m.away_name, roster: [] },
-          score: m.score,
-        }));
-        const foundMatch = list.find((m) => m.id === matchId);
-        if (foundMatch) {
-          setMatch(foundMatch);
+        // First try to get match detail directly
+        const res = await api.get(`/matches/${matchId}/`);
+        const m = res.data;
+        if (m) {
+          const matchData: Match = {
+            id: m.id || m.match_id,
+            round: m.round || m.week || 1,
+            week: m.week,
+            date: m.date || m.date_iso,
+            league: m.league,
+            status: m.status || "Pending",
+            teamHome: m.teamHome || { id: m.home_id, name: m.home_name, roster: [] },
+            teamAway: m.teamAway || { id: m.away_id, name: m.away_name, roster: [] },
+            score: m.score,
+          };
+          setMatch(matchData);
           const allPlayers = [
-            ...(foundMatch.teamHome.roster || []),
-            ...(foundMatch.teamAway.roster || []),
+            ...(matchData.teamHome.roster || []),
+            ...(matchData.teamAway.roster || []),
           ].filter((p) => p.status === "eligible");
           setCombinedRoster(allPlayers);
         } else {
           setMatch(null);
         }
       } catch (err) {
+        console.error("Failed to fetch match:", err);
         setMatch(null);
       }
     };
