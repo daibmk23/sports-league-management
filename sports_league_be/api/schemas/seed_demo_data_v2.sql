@@ -254,8 +254,9 @@ FROM (
 -- -----------------------------------------------------------------------------
 
 -- Match 1: Galatasaray vs Fenerbahce (2-1) on 2025-09-07
+-- Move MATCH001 into the same week as other December matches (week containing 11 Dec 2025)
 INSERT INTO `match` (match_id, host_team_score, away_team_score, status_code, match_status, round_no, day, month, year, week, season, leagueID, host_team_ID, away_team_ID, referee_ID, host_roster_locked, away_roster_locked)
-VALUES ('MATCH001', 2, 1, 2, 'played', 1, 7, 9, 2025, 1, '2025/26', 'L0000001', 'T0000001', 'T0000002', 'R0000001', TRUE, TRUE);
+VALUES ('MATCH001', 2, 1, 2, 'played', 1, 7, 12, 2025, 50, '2025/26', 'L0000001', 'T0000001', 'T0000002', 'R0000001', TRUE, TRUE);
 
 -- Referee assignment
 INSERT INTO direct (match_id, referee_ID) VALUES ('MATCH001', 'R0000001');
@@ -320,18 +321,26 @@ UPDATE player SET canPlay = FALSE WHERE user_ID IN ('P0000003', 'P0000005', 'P00
 UPDATE player SET canPlay = TRUE WHERE user_ID IN ('P0000007', 'P0000027');  -- Minor injuries can still play
 
 -- -----------------------------------------------------------------------------
--- 10) SAMPLE FUTURE MATCH (scheduled)
+-- 10) MORE PAST MATCHES (played in December)
 -- -----------------------------------------------------------------------------
 
--- Match 2: Besiktas vs Trabzonspor (scheduled for 2025-12-08)
+-- Match 2: Besiktas 1-1 Trabzonspor (2025-12-08)
 INSERT INTO `match` (match_id, host_team_score, away_team_score, status_code, match_status, round_no, day, month, year, week, season, leagueID, host_team_ID, away_team_ID, referee_ID, host_roster_locked, away_roster_locked)
-VALUES ('MATCH002', 0, 0, 0, 'scheduled', 2, 8, 12, 2025, 15, '2025/26', 'L0000001', 'T0000003', 'T0000004', 'R0000002', FALSE, FALSE);
+VALUES ('MATCH002', 1, 1, 2, 'played', 2, 8, 12, 2025, 50, '2025/26', 'L0000001', 'T0000003', 'T0000004', 'R0000002', TRUE, TRUE);
 
 INSERT INTO direct (match_id, referee_ID) VALUES ('MATCH002', 'R0000002');
 
--- Match 3: Basaksehir vs Konyaspor (scheduled for 2025-12-09)
+-- Update league points for draw
+UPDATE team SET league_point = league_point + 1 WHERE team_ID IN ('T0000003', 'T0000004');
+
+-- Match 3: Basaksehir 2-0 Konyaspor (2025-12-09)
 INSERT INTO `match` (match_id, host_team_score, away_team_score, status_code, match_status, round_no, day, month, year, week, season, leagueID, host_team_ID, away_team_ID, referee_ID, host_roster_locked, away_roster_locked)
-VALUES ('MATCH003', 0, 0, 0, 'scheduled', 2, 9, 12, 2025, 15, '2025/26', 'L0000001', 'T0000005', 'T0000006', 'R0000003', FALSE, FALSE);
+VALUES ('MATCH003', 2, 0, 2, 'played', 2, 9, 12, 2025, 50, '2025/26', 'L0000001', 'T0000005', 'T0000006', 'R0000003', TRUE, TRUE);
+
+INSERT INTO direct (match_id, referee_ID) VALUES ('MATCH003', 'R0000003');
+
+-- Update league points for win
+UPDATE team SET league_point = league_point + 3 WHERE team_ID = 'T0000005';
 
 INSERT INTO direct (match_id, referee_ID) VALUES ('MATCH003', 'R0000003');
 

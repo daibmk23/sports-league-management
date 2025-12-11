@@ -25,6 +25,10 @@ def get_match_detail(request, match_id: str):
 def get_match_events(request, match_id: str):
     try:
         events = MatchModel.get_match_events(match_id)
+        # Add entered_by_referee and entered_by_referee_name to each event
+        for event in events:
+            event['entered_by_referee'] = event.get('entered_by_referee')
+            event['entered_by_referee_name'] = event.get('entered_by_referee_name')
         return JsonResponse({'events': events}, safe=False)
     except Exception as e:
         print(f"Error fetching match events: {e}")

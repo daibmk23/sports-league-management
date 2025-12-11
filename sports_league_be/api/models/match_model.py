@@ -206,11 +206,14 @@ class MatchModel:
                 me.event_type,
                 me.severity,
                 me.recovery_days,
-                me.note
+                me.note,
+                me.entered_by_referee,
+                ru.user_name AS entered_by_referee_name
             FROM match_event me
             LEFT JOIN team t ON t.team_ID = me.team_ID
             LEFT JOIN user pu ON pu.user_ID = me.player_ID
             LEFT JOIN user au ON au.user_ID = me.assist_player_ID
+            LEFT JOIN user ru ON ru.user_ID = me.entered_by_referee
             WHERE me.match_id = %s
             ORDER BY me.minute ASC, me.event_id ASC
         """

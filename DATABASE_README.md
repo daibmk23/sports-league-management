@@ -67,9 +67,9 @@ docker exec -i sports_league_db mysql -u root -prootpassword sports_league < spo
 
 | ID | Tarih | Ev Sahibi | Deplasman | Skor | Durum |
 |----|-------|-----------|-----------|------|-------|
-| MATCH001 | 2025-09-07 | Galatasaray | Fenerbahce | 2-1 | ✅ Oynandı |
-| MATCH002 | 2025-12-08 | Besiktas | Trabzonspor | - | 📅 Planlandı |
-| MATCH003 | 2025-12-09 | Basaksehir | Konyaspor | - | 📅 Planlandı |
+| MATCH001 | 2025-12-07 | Galatasaray | Fenerbahce | 2-1 | ✅ Oynandı |
+| MATCH002 | 2025-12-08 | Besiktas | Trabzonspor | 1-1 | ✅ Oynandı |
+| MATCH003 | 2025-12-09 | Basaksehir | Konyaspor | 2-0 | ✅ Oynandı |
 
 ### Sakatlıklar (5 adet)
 

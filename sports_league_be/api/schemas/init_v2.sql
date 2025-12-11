@@ -302,6 +302,7 @@ CREATE TABLE IF NOT EXISTS match_event (
     severity ENUM('minor','medium','serious'),
     recovery_days INT,
     note VARCHAR(255),
+    entered_by_referee VARCHAR(8),
     FOREIGN KEY (match_id) REFERENCES `match` (match_id) ON DELETE CASCADE,
     FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE CASCADE,
     FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE SET NULL,

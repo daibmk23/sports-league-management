@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Match, Player } from "@/lib/mock-data";
+import api from "@/lib/api";
 import {
   Card,
   CardContent,
@@ -127,6 +128,7 @@ export default function RecordMatchEventPage() {
   const [cards, setCards] = useState<LoggedCard[]>([]);
   const [subs, setSubs] = useState<LoggedSub[]>([]);
   const [injuries, setInjuries] = useState<LoggedInjury[]>([]);
+  const [events, setEvents] = useState<any[]>([]);
 
   // --- States for Form Inputs ---
   const [goalScorer, setGoalScorer] = useState<string>("");
@@ -157,14 +159,32 @@ export default function RecordMatchEventPage() {
             status: m.status || "Pending",
             teamHome: m.teamHome || { id: m.home_id, name: m.home_name, roster: [] },
             teamAway: m.teamAway || { id: m.away_id, name: m.away_name, roster: [] },
+            referee: m.referee || { id: m.referee?.id || m.referee_id, name: m.referee?.name || m.referee_name },
             score: m.score,
           };
           setMatch(matchData);
-          const allPlayers = [
+          // Include all rostered players (show injured/suspended too for testing)
+          const rawPlayers = [
             ...(matchData.teamHome.roster || []),
             ...(matchData.teamAway.roster || []),
-          ].filter((p) => p.status === "eligible");
+          ];
+          // Deduplicate by id and sort by number
+          const map = new Map<string, any>();
+          rawPlayers.forEach((p: any) => {
+            if (!p) return;
+            map.set(p.id, p);
+          });
+          const allPlayers = Array.from(map.values()).sort((a: any, b: any) => (a.number || 0) - (b.number || 0));
           setCombinedRoster(allPlayers);
+          // fetch match events (past or saved events)
+          try {
+            const evRes = await api.get(`/matches/events/${matchId}/`);
+            const ev = evRes.data?.events || [];
+            setEvents(ev);
+          } catch (e) {
+            console.warn('Failed to fetch match events', e);
+            setEvents([]);
+          }
         } else {
           setMatch(null);
         }
@@ -267,6 +287,9 @@ export default function RecordMatchEventPage() {
           </CardTitle>
           <CardDescription>
             Round {match.round} | Log Events and Finalize Result
+            {match.referee && (
+              <span className="block text-sm text-gray-600 mt-1">Referee: {match.referee.name || 'Unassigned'}</span>
+            )}
           </CardDescription>
         </CardHeader>
       </Card>
@@ -294,6 +317,32 @@ export default function RecordMatchEventPage() {
 
         {/* Tab 2: Log Match Events (1.c) - NOW FUNCTIONAL */}
         <TabsContent value="events" className="space-y-6 mt-4">
+          {/* Recorded events from the database (past matches / saved events) */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Recorded Events</CardTitle>
+              <CardDescription>Events saved in the system (minute order).</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {events.length === 0 ? (
+                <p className="text-sm text-gray-500">No recorded events for this match.</p>
+              ) : (
+                <ul className="list-disc pl-5 text-sm space-y-2">
+                  {events.map((e) => (
+                    <li key={e.event_id}>
+                      <strong>{e.minute}'</strong> — <span className="font-medium">{e.event_type}</span>
+                      {e.player_name && <>: {e.player_name}</>}
+                      {e.assist_player_name && <> (Assist: {e.assist_player_name})</>}
+                      {e.note && <> — {e.note}</>}
+                      {e.entered_by_referee_name && (
+                        <> <span className="text-xs text-gray-500">(entered by {e.entered_by_referee_name})</span></>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
           {/* Log Goal */}
           <Card>
             <CardHeader className="flex flex-row items-center gap-2">
@@ -303,12 +352,24 @@ export default function RecordMatchEventPage() {
             <CardContent className="flex flex-col sm:flex-row gap-4">
               <Select value={goalScorer} onValueChange={setGoalScorer}>
                 <SelectTrigger><SelectValue placeholder="Scoring Player" /></SelectTrigger>
-                <SelectContent>{combinedRoster.map(p => <SelectItem key={p.id} value={p.id}>{p.name} (#{p.number})</SelectItem>)}</SelectContent>
+                  <SelectContent>
+                    {combinedRoster.length === 0 ? (
+                      <SelectItem value="">No players available</SelectItem>
+                    ) : (
+                      combinedRoster.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>{p.name}{p.number ? ` (#${p.number})` : ``}</SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
               </Select>
               <Select value={goalAssister} onValueChange={setGoalAssister}>
                 <SelectTrigger><SelectValue placeholder="Assisting Player (Optional)" /></SelectTrigger>
                 {/* Use a non-empty sentinel id for the "No Assist" option to avoid Radix Select runtime error */}
-                <SelectContent>{[{id: "NO_ASSIST", name: "No Assist", number: 0}, ...combinedRoster].map(p => <SelectItem key={p.id} value={p.id}>{p.name}{p.number ? ` (#${p.number})` : ""}</SelectItem>)}</SelectContent>
+                  <SelectContent>
+                    {[{id: "NO_ASSIST", name: "No Assist", number: 0}, ...combinedRoster].map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name}{p.number ? ` (#${p.number})` : ""}</SelectItem>
+                    ))}
+                  </SelectContent>
               </Select>
               <Button className="w-full sm:w-auto" onClick={handleAddGoal}>
                 <PlusCircle className="w-4 h-4 mr-2" />
