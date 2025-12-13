@@ -15,7 +15,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  Heart, Users, ClipboardCheck, LogOut, AlertCircle, CheckCircle, Plus
+  Heart, Users, ClipboardCheck, LogOut, AlertCircle, CheckCircle, Plus, Activity
 } from 'lucide-react';
 import { medicalApi } from '@/lib/api-helpers';
 
@@ -49,21 +49,11 @@ interface Approval {
   approval_ID: string;
   player_ID: string;
   player_name: string;
-  match_ID: string;
-  match_description: string;
+  approval_type: string;
   status: string;
-  coach_name: string;
-}
-
-interface MedicalInfo {
-  medical_ID: string;
-  user_name: string;
-  specialization: string;
-  team_name: string;
 }
 
 export default function MedicalDashboard() {
-  const [medicalInfo, setMedicalInfo] = useState<MedicalInfo | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
   const [injuries, setInjuries] = useState<Injury[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -71,13 +61,15 @@ export default function MedicalDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState<'overview' | 'players' | 'injuries' | 'approvals'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'injuries' | 'approvals'>('overview');
 
-  // Report injury form
+  // Injury report modal state
+  const [showInjuryModal, setShowInjuryModal] = useState(false);
   const [selectedPlayerId, setSelectedPlayerId] = useState('');
-  const [injuryType, setInjuryType] = useState('');
-  const [recoveryDays, setRecoveryDays] = useState('');
   const [injuryDescription, setInjuryDescription] = useState('');
+  const [recoveryDay, setRecoveryDay] = useState('');
+  const [recoveryMonth, setRecoveryMonth] = useState('');
+  const [recoveryYear, setRecoveryYear] = useState('');
 
   useEffect(() => {
     loadData();
@@ -87,18 +79,16 @@ export default function MedicalDashboard() {
     setLoading(true);
     setError('');
     try {
-      const dashRes = await medicalApi.getDashboard();
-      setMedicalInfo(dashRes.medical_staff || null);
-
       const playersRes = await medicalApi.getPlayers();
       setPlayers(playersRes.players || []);
 
       const injuriesRes = await medicalApi.getInjuries();
       setInjuries(injuriesRes.injuries || []);
 
-      const approvalsRes = await medicalApi.getPendingApprovals();
+      const approvalsRes = await medicalApi.getApprovals();
       setApprovals(approvalsRes.approvals || []);
     } catch (err: any) {
+      console.error('Load data error:', err);
       setError(err.response?.data?.error || 'Failed to load data');
     } finally {
       setLoading(false);
@@ -106,36 +96,39 @@ export default function MedicalDashboard() {
   };
 
   const handleReportInjury = async () => {
-    if (!selectedPlayerId || !injuryType || !recoveryDays) {
-      setError('Please fill in all required fields');
+    if (!selectedPlayerId || !injuryDescription || !recoveryDay || !recoveryMonth || !recoveryYear) {
+      setError('All injury fields are required');
       return;
     }
+
     setError('');
     setSuccess('');
     try {
-      await medicalApi.reportInjury({
-        player_ID: selectedPlayerId,
-        injury_description: injuryType,
-        recovery_days: parseInt(recoveryDays),
-      });
+      await medicalApi.reportInjury(
+        selectedPlayerId,
+        injuryDescription,
+        parseInt(recoveryDay),
+        parseInt(recoveryMonth),
+        parseInt(recoveryYear)
+      );
       setSuccess('Injury reported successfully');
-      loadData();
-      // Clear form
+      setShowInjuryModal(false);
       setSelectedPlayerId('');
-      setInjuryType('');
-      setRecoveryDays('');
       setInjuryDescription('');
+      setRecoveryDay('');
+      setRecoveryMonth('');
+      setRecoveryYear('');
+      loadData();
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to report injury');
     }
   };
 
-  const handleClearInjury = async (playerId: string) => {
-    if (!confirm('Are you sure you want to clear this player\'s injury?')) return;
+  const handleClearInjury = async (injuryId: string) => {
     setError('');
     setSuccess('');
     try {
-      await medicalApi.clearInjury(playerId);
+      await medicalApi.clearInjury(injuryId);
       setSuccess('Player cleared for play');
       loadData();
     } catch (err: any) {
@@ -143,15 +136,15 @@ export default function MedicalDashboard() {
     }
   };
 
-  const handleRespondToApproval = async (approvalId: string, approved: boolean) => {
+  const handleApproval = async (approvalId: string, approve: boolean) => {
     setError('');
     setSuccess('');
     try {
-      await medicalApi.respondToApproval(approvalId, approved);
-      setSuccess(approved ? 'Player approved for match' : 'Player not approved for match');
+      await medicalApi.respondToApproval(approvalId, approve);
+      setSuccess(approve ? 'Approval granted' : 'Approval denied');
       loadData();
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to respond to approval');
+      setError(err.response?.data?.error || 'Failed to process approval');
     }
   };
 
@@ -159,9 +152,6 @@ export default function MedicalDashboard() {
     localStorage.removeItem('sport_league_user');
     window.location.href = '/login';
   };
-
-  const injuredPlayers = players.filter(p => p.is_injured);
-  const healthyPlayers = players.filter(p => !p.is_injured);
 
   if (loading) {
     return (
@@ -171,17 +161,22 @@ export default function MedicalDashboard() {
     );
   }
 
+  const injuredPlayers = players.filter(p => p.is_injured === 1);
+  const healthyPlayers = players.filter(p => p.is_injured === 0);
+  const activeInjuries = injuries.filter(i => i.is_cleared === 0);
+  const pendingApprovals = approvals.filter(a => a.status === 'pending');
+
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white shadow">
         <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Medical Staff Dashboard</h1>
-            {medicalInfo && (
-              <p className="text-sm text-gray-500">
-                {medicalInfo.user_name} - {medicalInfo.team_name}
-              </p>
-            )}
+            <div className="flex items-center gap-4 text-sm text-gray-600 mt-1">
+              <span>{players.length} Total Players</span>
+              <span className="text-red-600">{injuredPlayers.length} Injured</span>
+              <span className="text-green-600">{healthyPlayers.length} Healthy</span>
+            </div>
           </div>
           <Button variant="outline" onClick={handleLogout}>
             <LogOut className="h-4 w-4 mr-2" />
@@ -204,274 +199,108 @@ export default function MedicalDashboard() {
           </div>
         )}
 
-        <div className="flex gap-2 mb-6">
-          <Button
-            variant={activeTab === 'overview' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('overview')}
-          >
-            <Heart className="h-4 w-4 mr-2" />
-            Overview
+        <div className="flex gap-2 mb-6 flex-wrap">
+          <Button variant={activeTab === 'overview' ? 'default' : 'outline'} onClick={() => setActiveTab('overview')}>
+            Team Health
           </Button>
-          <Button
-            variant={activeTab === 'players' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('players')}
-          >
-            <Users className="h-4 w-4 mr-2" />
-            Players
+          <Button variant={activeTab === 'injuries' ? 'default' : 'outline'} onClick={() => setActiveTab('injuries')}>
+            Active Injuries {activeInjuries.length > 0 && (
+              <Badge variant="destructive" className="ml-2">{activeInjuries.length}</Badge>
+            )}
           </Button>
-          <Button
-            variant={activeTab === 'injuries' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('injuries')}
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            Report Injury
-          </Button>
-          <Button
-            variant={activeTab === 'approvals' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('approvals')}
-          >
-            <ClipboardCheck className="h-4 w-4 mr-2" />
-            Approvals
-            {approvals.filter(a => a.status === 'pending').length > 0 && (
-              <Badge className="ml-2" variant="destructive">
-                {approvals.filter(a => a.status === 'pending').length}
-              </Badge>
+          <Button variant={activeTab === 'approvals' ? 'default' : 'outline'} onClick={() => setActiveTab('approvals')}>
+            Approvals {pendingApprovals.length > 0 && (
+              <Badge variant="destructive" className="ml-2">{pendingApprovals.length}</Badge>
             )}
           </Button>
         </div>
 
         {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
             <Card>
               <CardHeader>
-                <CardTitle>Team Health</CardTitle>
+                <CardTitle className="flex items-center">
+                  <Users className="h-5 w-5 mr-2" />
+                  Total Players
+                </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="space-y-4">
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Total Players</span>
-                    <span className="font-bold">{players.length}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Healthy</span>
-                    <span className="font-bold text-green-600">{healthyPlayers.length}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Injured</span>
-                    <span className="font-bold text-red-600">{injuredPlayers.length}</span>
-                  </div>
-                </div>
+                <div className="text-4xl font-bold">{players.length}</div>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader>
-                <CardTitle>Injured Players</CardTitle>
+                <CardTitle className="flex items-center text-green-600">
+                  <CheckCircle className="h-5 w-5 mr-2" />
+                  Healthy
+                </CardTitle>
               </CardHeader>
               <CardContent>
-                {injuredPlayers.length === 0 ? (
-                  <p className="text-green-600">All players are healthy!</p>
-                ) : (
-                  <div className="space-y-2">
-                    {injuredPlayers.slice(0, 5).map((player) => (
-                      <div key={player.player_ID} className="flex justify-between items-center">
-                        <span>{player.user_name}</span>
-                        <Badge variant="destructive">{player.injury_description}</Badge>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="text-4xl font-bold text-green-600">{healthyPlayers.length}</div>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader>
-                <CardTitle>Pending Approvals</CardTitle>
+                <CardTitle className="flex items-center text-red-600">
+                  <Heart className="h-5 w-5 mr-2" />
+                  Injured
+                </CardTitle>
               </CardHeader>
               <CardContent>
-                {approvals.filter(a => a.status === 'pending').length === 0 ? (
-                  <p className="text-gray-500">No pending approvals</p>
-                ) : (
-                  <div className="space-y-2">
-                    {approvals.filter(a => a.status === 'pending').map((approval) => (
-                      <div key={approval.approval_ID} className="p-2 border rounded">
-                        <div className="font-medium">{approval.player_name}</div>
-                        <div className="text-sm text-gray-500">{approval.match_description}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="text-4xl font-bold text-red-600">{injuredPlayers.length}</div>
               </CardContent>
             </Card>
           </div>
         )}
 
-        {activeTab === 'players' && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Team Players</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>#</TableHead>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Position</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Injury</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {players.map((player) => (
-                    <TableRow key={player.player_ID}>
-                      <TableCell>{player.jersey_number}</TableCell>
-                      <TableCell className="font-medium">{player.user_name}</TableCell>
-                      <TableCell>{player.position}</TableCell>
-                      <TableCell>
-                        {player.is_injured ? (
-                          <Badge variant="destructive">Injured</Badge>
-                        ) : (
-                          <Badge variant="default">Healthy</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {player.injury_description || '-'}
-                      </TableCell>
-                      <TableCell>
-                        {player.is_injured && (
-                          <Button 
-                            size="sm" 
-                            variant="outline"
-                            onClick={() => handleClearInjury(player.player_ID)}
-                          >
-                            Clear Injury
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        )}
-
-        {activeTab === 'injuries' && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Report New Injury</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div>
-                <Label>Player</Label>
-                <select 
-                  className="w-full border rounded px-3 py-2 mt-1"
-                  value={selectedPlayerId}
-                  onChange={(e) => setSelectedPlayerId(e.target.value)}
-                >
-                  <option value="">Select player...</option>
-                  {healthyPlayers.map((player) => (
-                    <option key={player.player_ID} value={player.player_ID}>
-                      #{player.jersey_number} {player.user_name} - {player.position}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <Label>Injury Type</Label>
-                <select 
-                  className="w-full border rounded px-3 py-2 mt-1"
-                  value={injuryType}
-                  onChange={(e) => setInjuryType(e.target.value)}
-                >
-                  <option value="">Select injury type...</option>
-                  <option value="hamstring">Hamstring</option>
-                  <option value="knee">Knee</option>
-                  <option value="ankle">Ankle</option>
-                  <option value="muscle_strain">Muscle Strain</option>
-                  <option value="concussion">Concussion</option>
-                  <option value="back">Back</option>
-                  <option value="groin">Groin</option>
-                  <option value="other">Other</option>
-                </select>
-              </div>
-              <div>
-                <Label>Expected Recovery (days)</Label>
-                <Input 
-                  type="number" 
-                  value={recoveryDays}
-                  onChange={(e) => setRecoveryDays(e.target.value)}
-                  placeholder="e.g., 14"
-                />
-              </div>
-              <div>
-                <Label>Description (optional)</Label>
-                <Input 
-                  value={injuryDescription}
-                  onChange={(e) => setInjuryDescription(e.target.value)}
-                  placeholder="Additional details..."
-                />
-              </div>
-              <Button onClick={handleReportInjury} className="w-full">
-                <Plus className="h-4 w-4 mr-2" />
-                Report Injury
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-
-        {activeTab === 'approvals' && (
-          <Card>
-            <CardHeader>
-              <CardTitle>Medical Approvals</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {approvals.length === 0 ? (
-                <p className="text-gray-500">No approval requests</p>
-              ) : (
+        {activeTab === 'overview' && (
+          <div className="grid grid-cols-1 gap-6">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="flex items-center">
+                  <Activity className="h-5 w-5 mr-2" />
+                  Team Roster
+                </CardTitle>
+                <Button onClick={() => setShowInjuryModal(true)}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Report Injury
+                </Button>
+              </CardHeader>
+              <CardContent>
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Player</TableHead>
-                      <TableHead>Match</TableHead>
-                      <TableHead>Requested By</TableHead>
+                      <TableHead>Jersey #</TableHead>
+                      <TableHead>Player Name</TableHead>
+                      <TableHead>Position</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead>Injury Details</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {approvals.map((approval) => (
-                      <TableRow key={approval.approval_ID}>
-                        <TableCell className="font-medium">{approval.player_name}</TableCell>
-                        <TableCell>{approval.match_description}</TableCell>
-                        <TableCell>{approval.coach_name}</TableCell>
+                    {players.map((player) => (
+                      <TableRow key={player.player_ID}>
+                        <TableCell className="font-bold">#{player.jersey_number}</TableCell>
+                        <TableCell className="font-medium">{player.user_name}</TableCell>
+                        <TableCell>{player.position}</TableCell>
                         <TableCell>
-                          <Badge variant={
-                            approval.status === 'approved' ? 'default' :
-                            approval.status === 'rejected' ? 'destructive' :
-                            'secondary'
-                          }>
-                            {approval.status}
-                          </Badge>
+                          {player.is_injured === 1 ? (
+                            <Badge variant="destructive">Injured</Badge>
+                          ) : (
+                            <Badge variant="default">Healthy</Badge>
+                          )}
                         </TableCell>
                         <TableCell>
-                          {approval.status === 'pending' && (
-                            <div className="flex gap-2">
-                              <Button 
-                                size="sm" 
-                                onClick={() => handleRespondToApproval(approval.approval_ID, true)}
-                              >
-                                Approve
-                              </Button>
-                              <Button 
-                                size="sm" 
-                                variant="outline"
-                                onClick={() => handleRespondToApproval(approval.approval_ID, false)}
-                              >
-                                Reject
-                              </Button>
+                          {player.is_injured === 1 && (
+                            <div className="text-sm">
+                              <div>{player.injury_description}</div>
+                              {player.injury_recovery_day && (
+                                <div className="text-gray-500">
+                                  Recovery: {player.injury_recovery_day}/{player.injury_recovery_month}/{player.injury_recovery_year}
+                                </div>
+                              )}
                             </div>
                           )}
                         </TableCell>
@@ -479,9 +308,184 @@ export default function MedicalDashboard() {
                     ))}
                   </TableBody>
                 </Table>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {activeTab === 'injuries' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center">
+                <Heart className="h-5 w-5 mr-2" />
+                Active Injuries
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {activeInjuries.length > 0 ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Player</TableHead>
+                      <TableHead>Injury Description</TableHead>
+                      <TableHead>Injury Date</TableHead>
+                      <TableHead>Expected Recovery</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {activeInjuries.map((injury) => (
+                      <TableRow key={injury.injury_ID}>
+                        <TableCell className="font-medium">{injury.player_name}</TableCell>
+                        <TableCell>{injury.injury_description}</TableCell>
+                        <TableCell>
+                          {injury.start_day}/{injury.start_month}/{injury.start_year}
+                        </TableCell>
+                        <TableCell>
+                          {injury.expected_recovery_day}/{injury.expected_recovery_month}/{injury.expected_recovery_year}
+                        </TableCell>
+                        <TableCell>
+                          <Button size="sm" onClick={() => handleClearInjury(injury.injury_ID)}>
+                            <CheckCircle className="h-4 w-4 mr-1" />
+                            Clear for Play
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <p className="text-gray-500">No active injuries</p>
               )}
             </CardContent>
           </Card>
+        )}
+
+        {activeTab === 'approvals' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center">
+                <ClipboardCheck className="h-5 w-5 mr-2" />
+                Pending Medical Approvals
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {pendingApprovals.length > 0 ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Player</TableHead>
+                      <TableHead>Approval Type</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pendingApprovals.map((approval) => (
+                      <TableRow key={approval.approval_ID}>
+                        <TableCell className="font-medium">{approval.player_name}</TableCell>
+                        <TableCell>{approval.approval_type}</TableCell>
+                        <TableCell>
+                          <Badge variant="secondary">{approval.status}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex gap-2">
+                            <Button size="sm" onClick={() => handleApproval(approval.approval_ID, true)}>
+                              Approve
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => handleApproval(approval.approval_ID, false)}>
+                              Deny
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <p className="text-gray-500">No pending approvals</p>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Report Injury Modal */}
+        {showInjuryModal && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <Card className="w-full max-w-md">
+              <CardHeader>
+                <CardTitle>Report Player Injury</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
+                  <div>
+                    <Label>Player</Label>
+                    <select
+                      className="w-full p-2 border rounded"
+                      value={selectedPlayerId}
+                      onChange={(e) => setSelectedPlayerId(e.target.value)}
+                    >
+                      <option value="">Select Player</option>
+                      {players.filter(p => p.is_injured === 0).map((player) => (
+                        <option key={player.player_ID} value={player.player_ID}>
+                          #{player.jersey_number} - {player.user_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <Label>Injury Description</Label>
+                    <Input
+                      value={injuryDescription}
+                      onChange={(e) => setInjuryDescription(e.target.value)}
+                      placeholder="e.g., Hamstring strain"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <Label>Recovery Day</Label>
+                      <Input
+                        type="number"
+                        value={recoveryDay}
+                        onChange={(e) => setRecoveryDay(e.target.value)}
+                        placeholder="Day"
+                        min="1"
+                        max="31"
+                      />
+                    </div>
+                    <div>
+                      <Label>Month</Label>
+                      <Input
+                        type="number"
+                        value={recoveryMonth}
+                        onChange={(e) => setRecoveryMonth(e.target.value)}
+                        placeholder="Month"
+                        min="1"
+                        max="12"
+                      />
+                    </div>
+                    <div>
+                      <Label>Year</Label>
+                      <Input
+                        type="number"
+                        value={recoveryYear}
+                        onChange={(e) => setRecoveryYear(e.target.value)}
+                        placeholder="Year"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex gap-2 justify-end">
+                    <Button variant="outline" onClick={() => setShowInjuryModal(false)}>
+                      Cancel
+                    </Button>
+                    <Button onClick={handleReportInjury}>
+                      Report Injury
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         )}
       </main>
     </div>

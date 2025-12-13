@@ -16,17 +16,17 @@ def login(request):
     """
     Login endpoint.
     POST /api/auth/login
-    Body: { "email": string, "password": string }
+    Body: { "user_id": string, "password": string }
     """
     try:
         data = json.loads(request.body)
-        email = data.get('email')
+        user_id = data.get('user_id')
         password = data.get('password')
         
-        if not email or not password:
-            return JsonResponse({'error': 'Email and password required'}, status=400)
+        if not user_id or not password:
+            return JsonResponse({'error': 'User ID and password required'}, status=400)
         
-        result, error = UserModel.login(email, password)
+        result, error = UserModel.login_by_user_id(user_id, password)
         
         if error:
             return JsonResponse({'error': error}, status=401)

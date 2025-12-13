@@ -428,22 +428,98 @@ GROUP BY t.team_ID, t.name, t.league_ID, s.season_ID;
 -- =====================================================
 -- INDEXES FOR PERFORMANCE
 -- =====================================================
-CREATE INDEX idx_player_team ON player(team_ID);
-CREATE INDEX idx_player_injured ON player(is_injured);
-CREATE INDEX idx_player_suspended ON player(is_suspended);
-CREATE INDEX idx_match_date ON `match`(match_day, match_month, match_year);
-CREATE INDEX idx_match_season ON `match`(season_ID);
-CREATE INDEX idx_match_status ON `match`(status);
-CREATE INDEX idx_match_event_match ON match_event(match_ID);
-CREATE INDEX idx_match_event_player ON match_event(player_ID);
-CREATE INDEX idx_market_listing_active ON market_listing(is_active);
-CREATE INDEX idx_transfer_offer_status ON transfer_offer(status);
-CREATE INDEX idx_training_date ON training(training_day, training_month, training_year);
-CREATE INDEX idx_contract_active ON player_contract(is_active);
-
 -- =====================================================
 -- INITIAL APP STATE
 -- =====================================================
 INSERT INTO app_state (id, current_day, current_month, current_year) 
 SELECT 1, 10, 1, 2025
 WHERE NOT EXISTS (SELECT 1 FROM app_state WHERE id = 1);
+-- =====================================================
+-- TRIGGERS FOR AUTOMATIC STATISTICS UPDATE
+-- =====================================================
+
+DELIMITER $$
+
+-- Trigger to update match score when match events are inserted/updated
+CREATE TRIGGER IF NOT EXISTS update_match_score_on_event
+AFTER INSERT ON match_event
+FOR EACH ROW
+BEGIN
+    DECLARE home_goals INT DEFAULT 0;
+    DECLARE away_goals INT DEFAULT 0;
+    DECLARE home_id VARCHAR(50);
+    DECLARE away_id VARCHAR(50);
+    
+    -- Get home and away team IDs
+    SELECT home_team_ID, away_team_ID INTO home_id, away_id
+    FROM `match` WHERE match_ID = NEW.match_ID;
+    
+    -- Count goals for home team
+    SELECT COUNT(*) INTO home_goals
+    FROM match_event me
+    JOIN player p ON me.player_ID = p.player_ID
+    WHERE me.match_ID = NEW.match_ID 
+      AND me.event_type = 'goal'
+      AND p.team_ID = home_id;
+    
+    -- Count goals for away team
+    SELECT COUNT(*) INTO away_goals
+    FROM match_event me
+    JOIN player p ON me.player_ID = p.player_ID
+    WHERE me.match_ID = NEW.match_ID 
+      AND me.event_type = 'goal'
+      AND p.team_ID = away_id;
+    
+    -- Update match score
+    UPDATE `match`
+    SET home_score = home_goals, away_score = away_goals
+    WHERE match_ID = NEW.match_ID;
+END$$
+
+-- Trigger to update match events from statistic_v2 (when referee reports match)
+CREATE TRIGGER IF NOT EXISTS sync_events_from_stats
+AFTER INSERT ON statistic_v2
+FOR EACH ROW
+BEGIN
+    -- Insert goal events
+    IF NEW.goals > 0 THEN
+        INSERT INTO match_event (event_ID, match_ID, player_ID, event_type, event_minute, description)
+        SELECT 
+            CONCAT('EVT_', UUID()),
+            NEW.match_ID,
+            NEW.player_ID,
+            'goal',
+            FLOOR(RAND() * 90) + 1,
+            'Goal scored'
+        FROM (SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5) numbers
+        WHERE numbers.1 <= NEW.goals;
+    END IF;
+    
+    -- Insert yellow card event
+    IF NEW.yellow_card > 0 THEN
+        INSERT INTO match_event (event_ID, match_ID, player_ID, event_type, event_minute, description)
+        VALUES (
+            CONCAT('EVT_', UUID()),
+            NEW.match_ID,
+            NEW.player_ID,
+            'yellow_card',
+            FLOOR(RAND() * 90) + 1,
+            'Yellow card'
+        );
+    END IF;
+    
+    -- Insert red card event
+    IF NEW.red_card > 0 THEN
+        INSERT INTO match_event (event_ID, match_ID, player_ID, event_type, event_minute, description)
+        VALUES (
+            CONCAT('EVT_', UUID()),
+            NEW.match_ID,
+            NEW.player_ID,
+            'red_card',
+            FLOOR(RAND() * 90) + 1,
+            'Red card'
+        );
+    END IF;
+END$$
+
+DELIMITER ;

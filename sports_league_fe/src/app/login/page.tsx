@@ -70,7 +70,7 @@ export default function LoginPage() {
     setError('');
 
     if (!inputUserId || !password) {
-      setError('Please enter both email and password.');
+      setError('Please enter both User ID and password.');
       return;
     }
 
@@ -78,7 +78,7 @@ export default function LoginPage() {
       const { default: api } = await import('@/lib/api');
 
       const response = await api.post('/auth/login', {
-        email: inputUserId,
+        user_id: inputUserId,
         password: password
       });
 
@@ -145,9 +145,9 @@ export default function LoginPage() {
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
             <InputWithIcon
-              id="email"
-              label="Email"
-              placeholder="e.g., admin@league.com"
+              id="userId"
+              label="User ID"
+              placeholder="e.g., USR_ADM001"
               value={inputUserId}
               onChange={(e) => setInputUserId(e.target.value)}
               IconComponent={User}

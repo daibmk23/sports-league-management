@@ -130,7 +130,12 @@ export default function AdminMatchesPage() {
   const loadReferees = React.useCallback(async () => {
     try {
       // Prefer league-scoped referees when a league is selected
-      const data = selectedLeague ? await adminApi.getReferees(selectedLeague) : await adminApi.getReferees();
+      if (!selectedLeague) {
+        // No league selected yet — clear referees and skip network call
+        setReferees([]);
+        return;
+      }
+      const data = await adminApi.getReferees(selectedLeague);
       const raw = data.referees || [];
       // Normalize referee objects so the UI has stable fields and a unique key
       const normalized = raw.map((r: RawRef, idx: number) => ({

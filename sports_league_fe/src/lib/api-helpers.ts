@@ -73,6 +73,18 @@ export const adminApi = {
     const response = await api.post(`/admin/leagues/${leagueId}/start-season`);
     return response.data;
   },
+  resetSeason: async (leagueId: string) => {
+    const response = await api.post(`/admin/leagues/${leagueId}/reset-season`);
+    return response.data;
+  },
+  deleteLeague: async (leagueId: string) => {
+    const response = await api.post(`/admin/leagues/${leagueId}/delete`);
+    return response.data;
+  },
+  cancelSeason: async (leagueId: string) => {
+    const response = await api.post(`/admin/leagues/${leagueId}/cancel-season`);
+    return response.data;
+  },
   getFixtures: async (leagueId: string, week?: number) => {
     const url = week 
       ? `/admin/leagues/${leagueId}/fixtures?week=${week}` 
@@ -111,10 +123,18 @@ export const adminApi = {
   },
 
   // Match Management
-  assignReferee: async (matchId: string, refereeId: string) => {
+  assignReferee: async (matchId: string, refereeId: string | null) => {
     const response = await api.post(`/admin/matches/${matchId}/assign-referee`, {
       referee_ID: refereeId,
     });
+    return response.data;
+  },
+  getMatchStatistics: async (matchId: string) => {
+    const response = await api.get(`/admin/matches/${matchId}/statistics`);
+    return response.data;
+  },
+  getSeasonPlayerStatistics: async (leagueId: string) => {
+    const response = await api.get(`/admin/leagues/${leagueId}/player-statistics`);
     return response.data;
   },
 };
@@ -135,16 +155,13 @@ export const coachApi = {
     return response.data;
   },
   listPlayer: async (playerId: string, askingPrice: number) => {
-    const response = await api.post('/coach/squad/list', {
-      player_ID: playerId,
+    const response = await api.post(`/coach/players/${playerId}/list`, {
       asking_price: askingPrice,
     });
     return response.data;
   },
   unlistPlayer: async (playerId: string) => {
-    const response = await api.post('/coach/squad/unlist', {
-      player_ID: playerId,
-    });
+    const response = await api.post(`/coach/players/${playerId}/unlist`, {});
     return response.data;
   },
 

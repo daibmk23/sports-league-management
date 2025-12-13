@@ -15,9 +15,17 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
-  Calendar, ClipboardList, LogOut, AlertCircle, CheckCircle, Plus
+  Whistle, Calendar, ClipboardList, LogOut, AlertCircle, CheckCircle, Plus
 } from 'lucide-react';
 import { refereeApi } from '@/lib/api-helpers';
+
+interface RefereeProfile {
+  referee_ID: string;
+  user_name: string;
+  license_number: string;
+  experience_years: number;
+  total_matches: number;
+}
 
 interface Match {
   match_ID: string;
@@ -26,59 +34,39 @@ interface Match {
   match_day: number;
   match_month: number;
   match_year: number;
-  match_week: number;
+  status: string;
   home_score: number;
   away_score: number;
-  status: string;
-}
-
-interface MatchDetails {
-  match: Match;
-  home_lineup: Player[];
-  away_lineup: Player[];
-  events: MatchEvent[];
-}
-
-interface Player {
-  player_ID: string;
-  user_name: string;
-  position: string;
-  jersey_number: number;
+  league_name: string;
 }
 
 interface MatchEvent {
   event_ID: string;
   event_type: string;
-  event_minute: number;
   player_name: string;
+  team_name: string;
+  minute: number;
   description: string;
 }
 
-interface RefereeInfo {
-  referee_ID: string;
-  user_name: string;
-  licence_no: string;
-  years_of_experience: number;
-  league_name: string;
-}
-
 export default function RefereeDashboard() {
-  const [refereeInfo, setRefereeInfo] = useState<RefereeInfo | null>(null);
-  const [todaysMatches, setTodaysMatches] = useState<Match[]>([]);
-  const [upcomingMatches, setUpcomingMatches] = useState<Match[]>([]);
+  const [profile, setProfile] = useState<RefereeProfile | null>(null);
+  const [matches, setMatches] = useState<Match[]>([]);
   const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
-  const [matchDetails, setMatchDetails] = useState<MatchDetails | null>(null);
+  const [events, setEvents] = useState<MatchEvent[]>([]);
   
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState<'overview' | 'matches' | 'reporting'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'matches' | 'control'>('overview');
 
-  // Event form
-  const [eventType, setEventType] = useState('goal');
+  // Event modal state
+  const [showEventModal, setShowEventModal] = useState(false);
+  const [eventType, setEventType] = useState('');
+  const [eventPlayerId, setEventPlayerId] = useState('');
   const [eventMinute, setEventMinute] = useState('');
-  const [selectedPlayerId, setSelectedPlayerId] = useState('');
   const [eventDescription, setEventDescription] = useState('');
+  const [availablePlayers, setAvailablePlayers] = useState<any[]>([]);
 
   useEffect(() => {
     loadData();
@@ -88,50 +76,58 @@ export default function RefereeDashboard() {
     setLoading(true);
     setError('');
     try {
-      const dashRes = await refereeApi.getDashboard();
-      setRefereeInfo(dashRes.referee || null);
-      setTodaysMatches(dashRes.todays_matches || []);
-      setUpcomingMatches(dashRes.upcoming_matches || []);
+      const profileRes = await refereeApi.getProfile();
+      setProfile(profileRes.referee || null);
+
+      const matchesRes = await refereeApi.getMatches();
+      setMatches(matchesRes.matches || []);
     } catch (err: any) {
+      console.error('Load data error:', err);
       setError(err.response?.data?.error || 'Failed to load data');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSelectMatch = async (match: Match) => {
+  const loadMatchDetails = async (match: Match) => {
     setSelectedMatch(match);
-    setActiveTab('reporting');
+    setActiveTab('control');
+    setError('');
     try {
-      const details = await refereeApi.getMatchDetails(match.match_ID);
-      setMatchDetails(details);
+      const eventsRes = await refereeApi.getMatchEvents(match.match_ID);
+      setEvents(eventsRes.events || []);
+
+      const playersRes = await refereeApi.getMatchPlayers(match.match_ID);
+      setAvailablePlayers(playersRes.players || []);
     } catch (err: any) {
+      console.error('Load match details error:', err);
       setError(err.response?.data?.error || 'Failed to load match details');
     }
   };
 
   const handleAddEvent = async () => {
-    if (!selectedMatch || !eventMinute) {
-      setError('Please fill in required fields');
+    if (!selectedMatch || !eventType || !eventPlayerId || !eventMinute) {
+      setError('All event fields are required');
       return;
     }
+
     setError('');
     setSuccess('');
     try {
-      await refereeApi.addEvent(selectedMatch.match_ID, {
-        event_type: eventType,
-        event_minute: parseInt(eventMinute),
-        player_id: selectedPlayerId || undefined,
-        description: eventDescription || undefined,
-      });
-      setSuccess('Event added successfully');
-      // Refresh match details
-      const details = await refereeApi.getMatchDetails(selectedMatch.match_ID);
-      setMatchDetails(details);
-      // Clear form
+      await refereeApi.addMatchEvent(
+        selectedMatch.match_ID,
+        eventType,
+        eventPlayerId,
+        parseInt(eventMinute),
+        eventDescription
+      );
+      setSuccess('Event recorded successfully');
+      setShowEventModal(false);
+      setEventType('');
+      setEventPlayerId('');
       setEventMinute('');
-      setSelectedPlayerId('');
       setEventDescription('');
+      loadMatchDetails(selectedMatch);
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to add event');
     }
@@ -139,14 +135,15 @@ export default function RefereeDashboard() {
 
   const handleFinalizeMatch = async () => {
     if (!selectedMatch) return;
-    if (!confirm('Are you sure you want to finalize this match? This cannot be undone.')) return;
+
     setError('');
     setSuccess('');
     try {
       await refereeApi.finalizeMatch(selectedMatch.match_ID);
       setSuccess('Match finalized successfully');
-      setActiveTab('overview');
       loadData();
+      setSelectedMatch(null);
+      setActiveTab('matches');
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to finalize match');
     }
@@ -157,10 +154,6 @@ export default function RefereeDashboard() {
     window.location.href = '/login';
   };
 
-  const allPlayers = matchDetails 
-    ? [...(matchDetails.home_lineup || []), ...(matchDetails.away_lineup || [])]
-    : [];
-
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -169,16 +162,27 @@ export default function RefereeDashboard() {
     );
   }
 
+  const todayMatches = matches.filter(m => {
+    // This is a simple filter - in production you'd compare with actual system date
+    return m.status === 'in_progress' || m.status === 'lineup_pending';
+  });
+
+  const upcomingMatches = matches.filter(m => m.status === 'scheduled').slice(0, 10);
+  const completedMatches = matches.filter(m => m.status === 'completed');
+
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white shadow">
         <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Referee Dashboard</h1>
-            {refereeInfo && (
-              <p className="text-sm text-gray-500">
-                {refereeInfo.user_name} - {refereeInfo.league_name}
-              </p>
+            {profile && (
+              <div className="flex items-center gap-4 text-sm text-gray-600 mt-1">
+                <span className="font-medium">{profile.user_name}</span>
+                <span>License: {profile.license_number}</span>
+                <span>{profile.experience_years} years experience</span>
+                <span>{profile.total_matches} matches officiated</span>
+              </div>
             )}
           </div>
           <Button variant="outline" onClick={handleLogout}>
@@ -202,123 +206,188 @@ export default function RefereeDashboard() {
           </div>
         )}
 
-        <div className="flex gap-2 mb-6">
-          <Button
-            variant={activeTab === 'overview' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('overview')}
-          >
-            <Calendar className="h-4 w-4 mr-2" />
+        <div className="flex gap-2 mb-6 flex-wrap">
+          <Button variant={activeTab === 'overview' ? 'default' : 'outline'} onClick={() => setActiveTab('overview')}>
             Overview
           </Button>
-          <Button
-            variant={activeTab === 'matches' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('matches')}
-          >
-            <ClipboardList className="h-4 w-4 mr-2" />
+          <Button variant={activeTab === 'matches' ? 'default' : 'outline'} onClick={() => setActiveTab('matches')}>
             All Matches
           </Button>
+          {selectedMatch && (
+            <Button variant={activeTab === 'control' ? 'default' : 'outline'} onClick={() => setActiveTab('control')}>
+              Match Control
+            </Button>
+          )}
         </div>
 
         {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle>Today&apos;s Matches</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {todaysMatches.length === 0 ? (
-                  <p className="text-gray-500">No matches assigned for today</p>
-                ) : (
-                  <div className="space-y-4">
-                    {todaysMatches.map((match) => (
-                      <div 
-                        key={match.match_ID} 
-                        className="p-4 border rounded-lg hover:bg-gray-50 cursor-pointer"
-                        onClick={() => handleSelectMatch(match)}
-                      >
-                        <div className="flex justify-between items-center">
-                          <div>
-                            <span className="font-medium">{match.home_team_name}</span>
-                            <span className="text-gray-400 mx-2">vs</span>
-                            <span className="font-medium">{match.away_team_name}</span>
-                          </div>
-                          <Badge>{match.status}</Badge>
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <Calendar className="h-5 w-5 mr-2" />
+                    Total Matches
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-4xl font-bold">{matches.length}</div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <Whistle className="h-5 w-5 mr-2 text-green-600" />
+                    Completed
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-4xl font-bold text-green-600">{completedMatches.length}</div>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <ClipboardList className="h-5 w-5 mr-2 text-blue-600" />
+                    Upcoming
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-4xl font-bold text-blue-600">{upcomingMatches.length}</div>
+                </CardContent>
+              </Card>
+            </div>
+
+            {todayMatches.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <Whistle className="h-5 w-5 mr-2" />
+                    Today's Matches
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Home Team</TableHead>
+                        <TableHead>Score</TableHead>
+                        <TableHead>Away Team</TableHead>
+                        <TableHead>League</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {todayMatches.map((match) => (
+                        <TableRow key={match.match_ID}>
+                          <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
+                          <TableCell className="font-medium">{match.home_team_name}</TableCell>
+                          <TableCell className="text-center font-bold">
+                            {match.status === 'completed' 
+                              ? `${match.home_score} - ${match.away_score}`
+                              : 'vs'
+                            }
+                          </TableCell>
+                          <TableCell className="font-medium">{match.away_team_name}</TableCell>
+                          <TableCell>{match.league_name}</TableCell>
+                          <TableCell>
+                            <Badge variant={match.status === 'in_progress' ? 'default' : 'secondary'}>
+                              {match.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <Button size="sm" onClick={() => loadMatchDetails(match)}>
+                              Manage
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            )}
+
+            {upcomingMatches.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <Calendar className="h-5 w-5 mr-2" />
+                    Upcoming Matches
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {upcomingMatches.slice(0, 5).map((match) => (
+                      <div key={match.match_ID} className="p-3 border rounded-lg">
+                        <div className="font-medium">
+                          {match.home_team_name} vs {match.away_team_name}
                         </div>
-                        <div className="text-sm text-gray-500 mt-1">
-                          Week {match.match_week}
+                        <div className="text-sm text-gray-500">
+                          {match.match_day}/{match.match_month}/{match.match_year} • {match.league_name}
                         </div>
                       </div>
                     ))}
                   </div>
-                )}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Referee Info</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {refereeInfo && (
-                  <div className="space-y-4">
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">License No</span>
-                      <span className="font-medium">{refereeInfo.licence_no}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">Experience</span>
-                      <span className="font-medium">{refereeInfo.years_of_experience} years</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">Assigned League</span>
-                      <span className="font-medium">{refereeInfo.league_name}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-500">Upcoming Matches</span>
-                      <span className="font-medium">{upcomingMatches.length}</span>
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            )}
           </div>
         )}
 
         {activeTab === 'matches' && (
           <Card>
             <CardHeader>
-              <CardTitle>All Assigned Matches</CardTitle>
+              <CardTitle className="flex items-center">
+                <Calendar className="h-5 w-5 mr-2" />
+                All Assigned Matches
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Date</TableHead>
-                    <TableHead>Week</TableHead>
-                    <TableHead>Home</TableHead>
-                    <TableHead>Away</TableHead>
+                    <TableHead>Home Team</TableHead>
+                    <TableHead>Score</TableHead>
+                    <TableHead>Away Team</TableHead>
+                    <TableHead>League</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {upcomingMatches.map((match) => (
+                  {matches.map((match) => (
                     <TableRow key={match.match_ID}>
-                      <TableCell>
-                        {match.match_day}/{match.match_month}/{match.match_year}
-                      </TableCell>
-                      <TableCell>Week {match.match_week}</TableCell>
+                      <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
                       <TableCell className="font-medium">{match.home_team_name}</TableCell>
+                      <TableCell className="text-center font-bold">
+                        {match.status === 'completed' 
+                          ? `${match.home_score} - ${match.away_score}`
+                          : 'vs'
+                        }
+                      </TableCell>
                       <TableCell className="font-medium">{match.away_team_name}</TableCell>
+                      <TableCell>{match.league_name}</TableCell>
                       <TableCell>
-                        <Badge variant={match.status === 'completed' ? 'default' : 'secondary'}>
+                        <Badge variant={
+                          match.status === 'completed' ? 'default' :
+                          match.status === 'in_progress' ? 'destructive' :
+                          'secondary'
+                        }>
                           {match.status}
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Button size="sm" onClick={() => handleSelectMatch(match)}>
-                          Report
-                        </Button>
+                        {match.status !== 'completed' && (
+                          <Button size="sm" onClick={() => loadMatchDetails(match)}>
+                            Manage
+                          </Button>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -328,119 +397,156 @@ export default function RefereeDashboard() {
           </Card>
         )}
 
-        {activeTab === 'reporting' && selectedMatch && (
+        {activeTab === 'control' && selectedMatch && (
           <div className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>
-                  Match: {selectedMatch.home_team_name} vs {selectedMatch.away_team_name}
-                </CardTitle>
+                <CardTitle>Match Control</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-center text-4xl font-bold mb-4">
-                  {matchDetails?.match?.home_score || 0} - {matchDetails?.match?.away_score || 0}
-                </div>
-                <div className="flex justify-center gap-4">
-                  <Badge variant={selectedMatch.status === 'completed' ? 'default' : 'secondary'}>
-                    {selectedMatch.status}
-                  </Badge>
+                <div className="space-y-4">
+                  <div className="text-center">
+                    <div className="text-2xl font-bold">
+                      {selectedMatch.home_team_name} vs {selectedMatch.away_team_name}
+                    </div>
+                    <div className="text-gray-500">
+                      {selectedMatch.match_day}/{selectedMatch.match_month}/{selectedMatch.match_year}
+                    </div>
+                    <Badge variant={selectedMatch.status === 'in_progress' ? 'default' : 'secondary'} className="mt-2">
+                      {selectedMatch.status}
+                    </Badge>
+                  </div>
+
+                  <div className="flex gap-2 justify-center">
+                    <Button onClick={() => setShowEventModal(true)}>
+                      <Plus className="h-4 w-4 mr-2" />
+                      Record Event
+                    </Button>
+                    {selectedMatch.status === 'in_progress' && (
+                      <Button variant="outline" onClick={handleFinalizeMatch}>
+                        <CheckCircle className="h-4 w-4 mr-2" />
+                        Finalize Match
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </CardContent>
             </Card>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Add Event</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>Match Events</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {events.length > 0 ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Minute</TableHead>
+                        <TableHead>Event Type</TableHead>
+                        <TableHead>Player</TableHead>
+                        <TableHead>Team</TableHead>
+                        <TableHead>Description</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {events.map((event) => (
+                        <TableRow key={event.event_ID}>
+                          <TableCell className="font-bold">{event.minute}'</TableCell>
+                          <TableCell>
+                            <Badge variant={
+                              event.event_type === 'goal' ? 'default' :
+                              event.event_type === 'yellow_card' ? 'outline' :
+                              event.event_type === 'red_card' ? 'destructive' :
+                              'secondary'
+                            }>
+                              {event.event_type}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-medium">{event.player_name}</TableCell>
+                          <TableCell>{event.team_name}</TableCell>
+                          <TableCell>{event.description}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <p className="text-gray-500">No events recorded yet</p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* Add Event Modal */}
+        {showEventModal && selectedMatch && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <Card className="w-full max-w-md">
+              <CardHeader>
+                <CardTitle>Record Match Event</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
                   <div>
                     <Label>Event Type</Label>
-                    <select 
-                      className="w-full border rounded px-3 py-2 mt-1"
+                    <select
+                      className="w-full p-2 border rounded"
                       value={eventType}
                       onChange={(e) => setEventType(e.target.value)}
                     >
+                      <option value="">Select Event Type</option>
                       <option value="goal">Goal</option>
                       <option value="yellow_card">Yellow Card</option>
                       <option value="red_card">Red Card</option>
-                      <option value="substitution">Substitution</option>
                       <option value="injury">Injury</option>
+                      <option value="substitution">Substitution</option>
                     </select>
                   </div>
                   <div>
-                    <Label>Minute</Label>
-                    <Input 
-                      type="number" 
-                      value={eventMinute}
-                      onChange={(e) => setEventMinute(e.target.value)}
-                      placeholder="e.g., 45"
-                    />
-                  </div>
-                  <div>
                     <Label>Player</Label>
-                    <select 
-                      className="w-full border rounded px-3 py-2 mt-1"
-                      value={selectedPlayerId}
-                      onChange={(e) => setSelectedPlayerId(e.target.value)}
+                    <select
+                      className="w-full p-2 border rounded"
+                      value={eventPlayerId}
+                      onChange={(e) => setEventPlayerId(e.target.value)}
                     >
-                      <option value="">Select player...</option>
-                      {allPlayers.map((player) => (
+                      <option value="">Select Player</option>
+                      {availablePlayers.map((player) => (
                         <option key={player.player_ID} value={player.player_ID}>
-                          #{player.jersey_number} {player.user_name}
+                          #{player.jersey_number} - {player.user_name} ({player.team_name})
                         </option>
                       ))}
                     </select>
                   </div>
                   <div>
-                    <Label>Description (optional)</Label>
-                    <Input 
-                      value={eventDescription}
-                      onChange={(e) => setEventDescription(e.target.value)}
-                      placeholder="Additional details..."
+                    <Label>Minute</Label>
+                    <Input
+                      type="number"
+                      value={eventMinute}
+                      onChange={(e) => setEventMinute(e.target.value)}
+                      placeholder="Match minute"
+                      min="1"
+                      max="120"
                     />
                   </div>
-                  <Button onClick={handleAddEvent} className="w-full">
-                    <Plus className="h-4 w-4 mr-2" />
-                    Add Event
-                  </Button>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>Match Events</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {matchDetails?.events?.length === 0 ? (
-                    <p className="text-gray-500">No events recorded yet</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {matchDetails?.events?.map((event) => (
-                        <div key={event.event_ID} className="flex items-center p-2 border rounded">
-                          <span className="font-bold mr-2">{event.event_minute}&apos;</span>
-                          <Badge variant="outline" className="mr-2">
-                            {event.event_type.replace('_', ' ')}
-                          </Badge>
-                          <span>{event.player_name}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-
-            <div className="flex gap-4">
-              <Button variant="outline" onClick={() => setActiveTab('overview')}>
-                Back to Overview
-              </Button>
-              {selectedMatch.status !== 'completed' && (
-                <Button variant="destructive" onClick={handleFinalizeMatch}>
-                  Finalize Match
-                </Button>
-              )}
-            </div>
+                  <div>
+                    <Label>Description (Optional)</Label>
+                    <Input
+                      value={eventDescription}
+                      onChange={(e) => setEventDescription(e.target.value)}
+                      placeholder="Additional details"
+                    />
+                  </div>
+                  <div className="flex gap-2 justify-end">
+                    <Button variant="outline" onClick={() => setShowEventModal(false)}>
+                      Cancel
+                    </Button>
+                    <Button onClick={handleAddEvent}>
+                      Record Event
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           </div>
         )}
       </main>

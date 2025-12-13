@@ -122,7 +122,8 @@ export default function AssignFirstDay() {
       setAssigningMatch(null);
     } catch (e: unknown) {
       console.error('Failed to assign referee', e);
-      alert('Failed to assign referee. See console for details.');
+      const err = e as { response?: { data?: { error?: string } } };
+      alert(err.response?.data?.error || 'Failed to assign referee. See console for details.');
     }
   };
 
@@ -158,7 +159,9 @@ export default function AssignFirstDay() {
           ) : (
             <div className="grid gap-4">
               {firstDayMatches.map((m) => {
-                const assignedOnSameDay = firstDayMatches
+                // compute referees already assigned on the same calendar day (across all fixtures)
+                const assignedOnSameDay = matches
+                  .filter(x => x.match_day === m.match_day && x.match_month === m.match_month && x.match_year === m.match_year)
                   .map(x => x.referee_id || (x as any).referee_ID)
                   .filter(Boolean);
                 return (

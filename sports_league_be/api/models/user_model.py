@@ -64,6 +64,29 @@ class UserModel:
         }, None
     
     @staticmethod
+    def login_by_user_id(user_id: str, password: str):
+        """
+        Authenticate user by user_ID and return user data with role-specific info.
+        """
+        user = UserModel.get_user_by_id(user_id)
+        if not user:
+            return None, "User not found"
+        
+        if not UserModel.verify_password(password, user['password_hash']):
+            return None, "Invalid password"
+        
+        # Get role-specific data
+        role_data = UserModel.get_role_data(user['user_ID'], user['role'])
+        
+        return {
+            'user_ID': user['user_ID'],
+            'email': user['email'],
+            'user_name': user['user_name'],
+            'role': user['role'],
+            'role_data': role_data
+        }, None
+    
+    @staticmethod
     def get_role_data(user_id: str, role: str):
         """Get role-specific data for a user."""
         if role == 'admin':

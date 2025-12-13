@@ -8,6 +8,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from api.models import AdminModel
 from api.middleware.auth_middleware import require_role
+from api.utils.db_utils import execute_query
 
 
 # =====================================================
@@ -129,7 +130,20 @@ def get_teams(request):
     """
     try:
         league_id = request.GET.get('league_id')
-        teams = AdminModel.get_teams(league_id)
+        if league_id:
+            teams = AdminModel.get_teams(league_id)
+        else:
+            # Get all teams from all leagues
+            teams = execute_query("""
+                SELECT t.*,
+                       (SELECT COUNT(*) FROM player WHERE team_ID = t.team_ID) as player_count,
+                       (SELECT c.coach_ID FROM coach c WHERE c.team_ID = t.team_ID) as coach_id,
+                       (SELECT u.user_name FROM coach c JOIN user u ON c.user_ID = u.user_ID WHERE c.team_ID = t.team_ID) as coach_name,
+                       (SELECT m.medical_staff_ID FROM medical_staff m WHERE m.team_ID = t.team_ID) as medical_staff_id,
+                       (SELECT u.user_name FROM medical_staff m JOIN user u ON m.user_ID = u.user_ID WHERE m.team_ID = t.team_ID) as medical_staff_name
+                FROM team t
+                ORDER BY t.name
+            """)
         return JsonResponse({'teams': teams})
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
@@ -150,13 +164,15 @@ def create_team(request):
         
         name = data.get('name')
         league_id = data.get('league_ID')
-        stadium_name = data.get('stadium_name')
         budget = data.get('budget', 10000000)
+        stadium_name = data.get('stadium_name')
+        stadium_city = data.get('stadium_city')
+        stadium_capacity = data.get('stadium_capacity', 50000)
         
         if not name or not league_id:
             return JsonResponse({'error': 'Name and league_ID required'}, status=400)
         
-        result, error = AdminModel.create_team(name, league_id, stadium_name, budget)
+        result, error = AdminModel.create_team(name, league_id, budget, stadium_name, stadium_city, stadium_capacity)
         
         if error:
             return JsonResponse({'error': error}, status=400)
@@ -208,6 +224,63 @@ def start_season(request, league_id):
         return JsonResponse({'error': str(e)}, status=500)
 
 
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def reset_season(request, league_id):
+    """
+    Reset/stop the current season for a league.
+    POST /api/admin/leagues/<league_id>/reset-season
+    Requires: Admin role
+    """
+    try:
+        result, error = AdminModel.reset_season(league_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def delete_league(request, league_id):
+    """
+    Delete a league and all associated data (teams, staff, players, referees, seasons, matches).
+    POST /api/admin/leagues/<league_id>/delete
+    Requires: Admin role
+    """
+    try:
+        result, error = AdminModel.delete_league(league_id)
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        return JsonResponse(result)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def cancel_season(request, league_id):
+    """
+    Cancel the currently started season for a league if allowed by business rules.
+    POST /api/admin/leagues/<league_id>/cancel-season
+    Requires: Admin role
+    """
+    try:
+        result, error = AdminModel.cancel_season(league_id)
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        return JsonResponse(result)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
 # =====================================================
 # FIXTURES & REFEREE ASSIGNMENT
 # =====================================================
@@ -246,18 +319,16 @@ def get_referees(request, league_id):
 @require_role(['admin'])
 def assign_referee(request, match_id):
     """
-    Assign a referee to a match.
+    Assign or unassign a referee to/from a match.
     POST /api/admin/matches/<match_id>/assign-referee
-    Body: { "referee_ID": string }
+    Body: { "referee_ID": string | null }
     Requires: Admin role
     """
     try:
         data = json.loads(request.body)
         referee_id = data.get('referee_ID')
         
-        if not referee_id:
-            return JsonResponse({'error': 'referee_ID required'}, status=400)
-        
+        # Allow null to unassign referee
         result, error = AdminModel.assign_referee(match_id, referee_id)
         
         if error:
@@ -303,3 +374,38 @@ def get_top_scorers(request, league_id):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_match_statistics(request, match_id):
+    """
+    Get detailed match statistics including player performances.
+    GET /api/admin/matches/<match_id>/statistics
+    """
+    try:
+        result, error = AdminModel.get_match_statistics(match_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=404)
+        
+        return JsonResponse(result)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_season_player_statistics(request, league_id):
+    """
+    Get season player statistics for all players in a league.
+    GET /api/admin/leagues/<league_id>/player-statistics
+    """
+    try:
+        stats, error = AdminModel.get_season_player_statistics(league_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=404)
+        
+        return JsonResponse({'statistics': stats})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)

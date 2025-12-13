@@ -13,7 +13,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
-  User, Calendar, Activity, Trophy, LogOut, AlertCircle, CheckCircle
+  User, Calendar, Activity, Trophy, LogOut, AlertCircle, CheckCircle, 
+  TrendingUp, BarChart
 } from 'lucide-react';
 import { playerApi } from '@/lib/api-helpers';
 
@@ -25,12 +26,36 @@ interface PlayerProfile {
   jersey_number: number;
   nationality: string;
   age: number;
-  market_value: string;
-  is_injured: number;
+  market_value: number;
+  wage: number;
+  is_injured: boolean;
   injury_description: string | null;
-  is_suspended: number;
+  injury_recovery_day: number | null;
+  injury_recovery_month: number | null;
+  injury_recovery_year: number | null;
+  is_suspended: boolean;
   team_name: string;
   league_name: string;
+}
+
+interface PlayerStats {
+  total_matches: number;
+  goals: number;
+  assists: number;
+  yellow_cards: number;
+  red_cards: number;
+  minutes_played: number;
+}
+
+interface MatchPerformance {
+  match_ID: string;
+  opponent: string;
+  match_date: string;
+  goals: number;
+  assists: number;
+  yellow_card: boolean;
+  red_card: boolean;
+  minutes_played: number;
 }
 
 interface Training {
@@ -56,18 +81,22 @@ interface Match {
   status: string;
   home_score: number;
   away_score: number;
+  is_home: boolean;
 }
 
 interface Offer {
   offer_ID: string;
   from_team_name: string;
-  offered_price: string;
-  offered_wage: string;
+  offered_price: number;
+  offered_wage: number;
+  contract_years: number;
   status: string;
 }
 
 export default function PlayerDashboard() {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const [stats, setStats] = useState<PlayerStats | null>(null);
+  const [matchPerformances, setMatchPerformances] = useState<MatchPerformance[]>([]);
   const [trainings, setTrainings] = useState<Training[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
@@ -75,7 +104,7 @@ export default function PlayerDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState<'profile' | 'trainings' | 'matches' | 'offers'>('profile');
+  const [activeTab, setActiveTab] = useState<'overview' | 'stats' | 'trainings' | 'matches' | 'offers'>('overview');
 
   useEffect(() => {
     loadData();
@@ -88,6 +117,10 @@ export default function PlayerDashboard() {
       const dashRes = await playerApi.getDashboard();
       setProfile(dashRes.player || null);
 
+      const statsRes = await playerApi.getStats();
+      setStats(statsRes.stats || null);
+      setMatchPerformances(statsRes.match_performances || []);
+
       const trainingRes = await playerApi.getTrainings();
       setTrainings(trainingRes.trainings || []);
 
@@ -97,6 +130,7 @@ export default function PlayerDashboard() {
       const offerRes = await playerApi.getTransferOffers();
       setOffers(offerRes.offers || []);
     } catch (err: any) {
+      console.error('Load data error:', err);
       setError(err.response?.data?.error || 'Failed to load data');
     } finally {
       setLoading(false);
@@ -140,6 +174,9 @@ export default function PlayerDashboard() {
     );
   }
 
+  const upcomingMatches = matches.filter(m => m.status === 'scheduled' || m.status === 'lineup_pending').slice(0, 5);
+  const pendingTrainings = trainings.filter(t => t.status === 'invited').slice(0, 5);
+
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white shadow">
@@ -147,7 +184,18 @@ export default function PlayerDashboard() {
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Player Dashboard</h1>
             {profile && (
-              <p className="text-sm text-gray-500">{profile.user_name} - {profile.team_name}</p>
+              <div className="flex items-center gap-4 text-sm text-gray-600 mt-1">
+                <span className="font-medium">{profile.user_name}</span>
+                <span>{profile.position}</span>
+                <span>#{profile.jersey_number}</span>
+                <span className="font-medium">{profile.team_name}</span>
+                {profile.is_injured && (
+                  <Badge variant="destructive">Injured</Badge>
+                )}
+                {profile.is_suspended && (
+                  <Badge variant="destructive">Suspended</Badge>
+                )}
+              </div>
             )}
           </div>
           <Button variant="outline" onClick={handleLogout}>
@@ -171,111 +219,242 @@ export default function PlayerDashboard() {
           </div>
         )}
 
-        <div className="flex gap-2 mb-6">
-          <Button
-            variant={activeTab === 'profile' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('profile')}
-          >
-            <User className="h-4 w-4 mr-2" />
-            Profile
-          </Button>
-          <Button
-            variant={activeTab === 'trainings' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('trainings')}
-          >
-            <Activity className="h-4 w-4 mr-2" />
-            Trainings
-          </Button>
-          <Button
-            variant={activeTab === 'matches' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('matches')}
-          >
-            <Calendar className="h-4 w-4 mr-2" />
-            Matches
-          </Button>
-          <Button
-            variant={activeTab === 'offers' ? 'default' : 'outline'}
-            onClick={() => setActiveTab('offers')}
-          >
-            <Trophy className="h-4 w-4 mr-2" />
-            Offers
-            {offers.filter(o => o.status === 'pending').length > 0 && (
-              <Badge className="ml-2" variant="destructive">
-                {offers.filter(o => o.status === 'pending').length}
-              </Badge>
+        <div className="flex gap-2 mb-6 flex-wrap">
+          <Button variant={activeTab === 'overview' ? 'default' : 'outline'} onClick={() => setActiveTab('overview')}>Overview</Button>
+          <Button variant={activeTab === 'stats' ? 'default' : 'outline'} onClick={() => setActiveTab('stats')}>Statistics</Button>
+          <Button variant={activeTab === 'trainings' ? 'default' : 'outline'} onClick={() => setActiveTab('trainings')}>Trainings</Button>
+          <Button variant={activeTab === 'matches' ? 'default' : 'outline'} onClick={() => setActiveTab('matches')}>Matches</Button>
+          <Button variant={activeTab === 'offers' ? 'default' : 'outline'} onClick={() => setActiveTab('offers')}>
+            Transfer Offers {offers.filter(o => o.status === 'pending').length > 0 && (
+              <Badge variant="destructive" className="ml-2">{offers.filter(o => o.status === 'pending').length}</Badge>
             )}
           </Button>
         </div>
 
-        {activeTab === 'profile' && profile && (
+        {activeTab === 'overview' && profile && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <Card>
               <CardHeader>
-                <CardTitle>Player Information</CardTitle>
+                <CardTitle className="flex items-center">
+                  <User className="h-5 w-5 mr-2" />
+                  Player Profile
+                </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Name</span>
-                  <span className="font-medium">{profile.user_name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Position</span>
-                  <span className="font-medium">{profile.position}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Jersey Number</span>
-                  <span className="font-medium">#{profile.jersey_number}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Age</span>
-                  <span className="font-medium">{profile.age}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Nationality</span>
-                  <span className="font-medium">{profile.nationality}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Market Value</span>
-                  <span className="font-medium">€{parseInt(profile.market_value).toLocaleString()}</span>
+              <CardContent>
+                <div className="space-y-3">
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Position</span>
+                    <span className="font-bold">{profile.position}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Jersey Number</span>
+                    <span className="font-bold">#{profile.jersey_number}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Age</span>
+                    <span className="font-bold">{profile.age} years</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Nationality</span>
+                    <span className="font-bold">{profile.nationality}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Market Value</span>
+                    <span className="font-bold">${profile.market_value?.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Current Wage</span>
+                    <span className="font-bold">${profile.wage?.toLocaleString()}/yr</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Team</span>
+                    <span className="font-bold">{profile.team_name || 'Free Agent'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">League</span>
+                    <span className="font-bold">{profile.league_name || 'N/A'}</span>
+                  </div>
+                  {profile.is_injured && (
+                    <div className="p-3 bg-red-50 rounded-lg">
+                      <div className="font-medium text-red-800">Injury Status</div>
+                      <div className="text-sm text-red-700">
+                        {profile.injury_description || 'Injured'}
+                        {profile.injury_recovery_day && (
+                          <div>Expected Recovery: {profile.injury_recovery_day}/{profile.injury_recovery_month}/{profile.injury_recovery_year}</div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>
 
             <Card>
               <CardHeader>
-                <CardTitle>Status</CardTitle>
+                <CardTitle className="flex items-center">
+                  <BarChart className="h-5 w-5 mr-2" />
+                  Season Statistics
+                </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Team</span>
-                  <span className="font-medium">{profile.team_name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">League</span>
-                  <span className="font-medium">{profile.league_name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Health Status</span>
-                  {profile.is_injured ? (
-                    <Badge variant="destructive">Injured</Badge>
-                  ) : (
-                    <Badge variant="default">Fit</Badge>
-                  )}
-                </div>
-                {profile.is_injured && profile.injury_description && (
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Injury</span>
-                    <span className="text-red-500">{profile.injury_description}</span>
+              <CardContent>
+                {stats ? (
+                  <div className="space-y-3">
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Matches Played</span>
+                      <span className="font-bold">{stats.total_matches}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Goals</span>
+                      <span className="font-bold text-green-600">{stats.goals}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Assists</span>
+                      <span className="font-bold text-blue-600">{stats.assists}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Minutes Played</span>
+                      <span className="font-bold">{stats.minutes_played}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Yellow Cards</span>
+                      <span className="font-bold text-yellow-600">{stats.yellow_cards}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Red Cards</span>
+                      <span className="font-bold text-red-600">{stats.red_cards}</span>
+                    </div>
+                    {stats.total_matches > 0 && (
+                      <>
+                        <div className="flex justify-between border-t pt-2">
+                          <span className="text-gray-500">Goals per Match</span>
+                          <span className="font-bold">{(stats.goals / stats.total_matches).toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">Avg Minutes</span>
+                          <span className="font-bold">{Math.round(stats.minutes_played / stats.total_matches)}</span>
+                        </div>
+                      </>
+                    )}
                   </div>
+                ) : (
+                  <p className="text-gray-500">No statistics available</p>
                 )}
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Suspension</span>
-                  {profile.is_suspended ? (
-                    <Badge variant="destructive">Suspended</Badge>
-                  ) : (
-                    <Badge variant="default">None</Badge>
-                  )}
-                </div>
+              </CardContent>
+            </Card>
+
+            {upcomingMatches.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <Calendar className="h-5 w-5 mr-2" />
+                    Upcoming Matches
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {upcomingMatches.map((match) => (
+                      <div key={match.match_ID} className="p-3 border rounded-lg">
+                        <div className="font-medium">
+                          {match.home_team_name} vs {match.away_team_name}
+                        </div>
+                        <div className="text-sm text-gray-500">
+                          {match.match_day}/{match.match_month}/{match.match_year}
+                        </div>
+                        <Badge variant="secondary">{match.status}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
+            {pendingTrainings.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <Activity className="h-5 w-5 mr-2" />
+                    Pending Training Invitations
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {pendingTrainings.map((training) => (
+                      <div key={training.participation_ID} className="p-3 border rounded-lg">
+                        <div className="font-medium">{training.training_type}</div>
+                        <div className="text-sm text-gray-500">
+                          {training.day}/{training.month}/{training.year} at {training.training_time}
+                        </div>
+                        <div className="flex gap-2 mt-2">
+                          <Button size="sm" onClick={() => handleRespondToTraining(training.participation_ID, true)}>
+                            Accept
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => handleRespondToTraining(training.participation_ID, false)}>
+                            Decline
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'stats' && (
+          <div className="grid grid-cols-1 gap-6">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <TrendingUp className="h-5 w-5 mr-2" />
+                  Match-by-Match Performance
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {matchPerformances.length > 0 ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Opponent</TableHead>
+                        <TableHead className="text-center">Goals</TableHead>
+                        <TableHead className="text-center">Assists</TableHead>
+                        <TableHead className="text-center">Minutes</TableHead>
+                        <TableHead className="text-center">Cards</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {matchPerformances.map((perf, idx) => (
+                        <TableRow key={idx}>
+                          <TableCell>{perf.match_date}</TableCell>
+                          <TableCell className="font-medium">{perf.opponent}</TableCell>
+                          <TableCell className="text-center">
+                            {perf.goals > 0 ? (
+                              <Badge variant="default">{perf.goals}</Badge>
+                            ) : (
+                              <span className="text-gray-400">0</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            {perf.assists > 0 ? (
+                              <Badge variant="outline">{perf.assists}</Badge>
+                            ) : (
+                              <span className="text-gray-400">0</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-center">{perf.minutes_played}'</TableCell>
+                          <TableCell className="text-center">
+                            {perf.yellow_card && <Badge variant="outline" className="bg-yellow-100">Y</Badge>}
+                            {perf.red_card && <Badge variant="destructive">R</Badge>}
+                            {!perf.yellow_card && !perf.red_card && <span className="text-gray-400">-</span>}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <p className="text-gray-500">No match performances recorded yet</p>
+                )}
               </CardContent>
             </Card>
           </div>
@@ -284,65 +463,55 @@ export default function PlayerDashboard() {
         {activeTab === 'trainings' && (
           <Card>
             <CardHeader>
-              <CardTitle>Training Sessions</CardTitle>
+              <CardTitle className="flex items-center">
+                <Activity className="h-5 w-5 mr-2" />
+                Training Sessions
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              {trainings.length === 0 ? (
-                <p className="text-gray-500">No training invitations</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead>Time</TableHead>
-                      <TableHead>Duration</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Actions</TableHead>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Time</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Duration</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {trainings.map((training) => (
+                    <TableRow key={training.participation_ID}>
+                      <TableCell>{training.day}/{training.month}/{training.year}</TableCell>
+                      <TableCell>{training.training_time}</TableCell>
+                      <TableCell className="font-medium">{training.training_type}</TableCell>
+                      <TableCell>{training.duration_minutes} min</TableCell>
+                      <TableCell>
+                        <Badge variant={
+                          training.status === 'confirmed' ? 'default' :
+                          training.status === 'declined' ? 'destructive' :
+                          'secondary'
+                        }>
+                          {training.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        {training.status === 'invited' && (
+                          <div className="flex gap-2">
+                            <Button size="sm" onClick={() => handleRespondToTraining(training.participation_ID, true)}>
+                              Accept
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => handleRespondToTraining(training.participation_ID, false)}>
+                              Decline
+                            </Button>
+                          </div>
+                        )}
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {trainings.map((training) => (
-                      <TableRow key={training.participation_ID}>
-                        <TableCell>
-                          {training.day}/{training.month}/{training.year}
-                        </TableCell>
-                        <TableCell>{training.training_type}</TableCell>
-                        <TableCell>{training.training_time}</TableCell>
-                        <TableCell>{training.duration_minutes} min</TableCell>
-                        <TableCell>
-                          <Badge variant={
-                            training.status === 'attending' ? 'default' :
-                            training.status === 'not_attending' ? 'destructive' :
-                            'secondary'
-                          }>
-                            {training.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {training.status === 'invited' && (
-                            <div className="flex gap-2">
-                              <Button 
-                                size="sm" 
-                                onClick={() => handleRespondToTraining(training.participation_ID, true)}
-                              >
-                                Attend
-                              </Button>
-                              <Button 
-                                size="sm" 
-                                variant="outline"
-                                onClick={() => handleRespondToTraining(training.participation_ID, false)}
-                              >
-                                Decline
-                              </Button>
-                            </div>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
+                  ))}
+                </TableBody>
+              </Table>
             </CardContent>
           </Card>
         )}
@@ -350,50 +519,43 @@ export default function PlayerDashboard() {
         {activeTab === 'matches' && (
           <Card>
             <CardHeader>
-              <CardTitle>Team Matches</CardTitle>
+              <CardTitle className="flex items-center">
+                <Calendar className="h-5 w-5 mr-2" />
+                Matches
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              {matches.length === 0 ? (
-                <p className="text-gray-500">No matches scheduled</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Home</TableHead>
-                      <TableHead>Score</TableHead>
-                      <TableHead>Away</TableHead>
-                      <TableHead>Status</TableHead>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Home</TableHead>
+                    <TableHead>Score</TableHead>
+                    <TableHead>Away</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {matches.map((match) => (
+                    <TableRow key={match.match_ID}>
+                      <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
+                      <TableCell className="font-medium">{match.home_team_name}</TableCell>
+                      <TableCell className="text-center font-bold">
+                        {match.status === 'completed' 
+                          ? `${match.home_score} - ${match.away_score}`
+                          : '-'
+                        }
+                      </TableCell>
+                      <TableCell className="font-medium">{match.away_team_name}</TableCell>
+                      <TableCell>
+                        <Badge variant={match.status === 'completed' ? 'default' : 'secondary'}>
+                          {match.status}
+                        </Badge>
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {matches.map((match) => (
-                      <TableRow key={match.match_ID}>
-                        <TableCell>
-                          {match.match_day}/{match.match_month}/{match.match_year}
-                        </TableCell>
-                        <TableCell className="font-medium">{match.home_team_name}</TableCell>
-                        <TableCell>
-                          {match.status === 'completed' 
-                            ? `${match.home_score} - ${match.away_score}`
-                            : '-'
-                          }
-                        </TableCell>
-                        <TableCell className="font-medium">{match.away_team_name}</TableCell>
-                        <TableCell>
-                          <Badge variant={
-                            match.status === 'completed' ? 'default' :
-                            match.status === 'in_progress' ? 'destructive' :
-                            'secondary'
-                          }>
-                            {match.status}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
+                  ))}
+                </TableBody>
+              </Table>
             </CardContent>
           </Card>
         )}
@@ -401,18 +563,20 @@ export default function PlayerDashboard() {
         {activeTab === 'offers' && (
           <Card>
             <CardHeader>
-              <CardTitle>Transfer Offers</CardTitle>
+              <CardTitle className="flex items-center">
+                <Trophy className="h-5 w-5 mr-2" />
+                Transfer Offers
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              {offers.length === 0 ? (
-                <p className="text-gray-500">No transfer offers</p>
-              ) : (
+              {offers.length > 0 ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>From Team</TableHead>
-                      <TableHead>Offered Price</TableHead>
-                      <TableHead>Offered Wage</TableHead>
+                      <TableHead>Transfer Fee</TableHead>
+                      <TableHead>Annual Wage</TableHead>
+                      <TableHead>Contract Length</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Actions</TableHead>
                     </TableRow>
@@ -421,8 +585,9 @@ export default function PlayerDashboard() {
                     {offers.map((offer) => (
                       <TableRow key={offer.offer_ID}>
                         <TableCell className="font-medium">{offer.from_team_name}</TableCell>
-                        <TableCell>€{parseInt(offer.offered_price).toLocaleString()}</TableCell>
-                        <TableCell>€{parseInt(offer.offered_wage).toLocaleString()}/week</TableCell>
+                        <TableCell>${offer.offered_price?.toLocaleString()}</TableCell>
+                        <TableCell>${offer.offered_wage?.toLocaleString()}/yr</TableCell>
+                        <TableCell>{offer.contract_years} years</TableCell>
                         <TableCell>
                           <Badge variant={
                             offer.status === 'accepted' ? 'default' :
@@ -435,17 +600,10 @@ export default function PlayerDashboard() {
                         <TableCell>
                           {offer.status === 'pending' && (
                             <div className="flex gap-2">
-                              <Button 
-                                size="sm" 
-                                onClick={() => handleRespondToOffer(offer.offer_ID, true)}
-                              >
+                              <Button size="sm" onClick={() => handleRespondToOffer(offer.offer_ID, true)}>
                                 Accept
                               </Button>
-                              <Button 
-                                size="sm" 
-                                variant="outline"
-                                onClick={() => handleRespondToOffer(offer.offer_ID, false)}
-                              >
+                              <Button size="sm" variant="outline" onClick={() => handleRespondToOffer(offer.offer_ID, false)}>
                                 Reject
                               </Button>
                             </div>
@@ -455,6 +613,8 @@ export default function PlayerDashboard() {
                     ))}
                   </TableBody>
                 </Table>
+              ) : (
+                <p className="text-gray-500">No transfer offers at the moment</p>
               )}
             </CardContent>
           </Card>

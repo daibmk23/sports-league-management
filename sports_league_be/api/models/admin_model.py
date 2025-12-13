@@ -3,6 +3,7 @@ Admin Model
 Handles all admin operations: leagues, teams, seasons, time management, referee assignments.
 """
 import uuid
+import random
 from datetime import date, timedelta
 from .db_utils import execute_query
 from .base_model import BaseModel
@@ -192,7 +193,7 @@ class AdminModel(BaseModel):
     
     @staticmethod
     def create_league(name: str, country: str, season_budget_increase: float = 1000000.00):
-        """Create a new league with current system date."""
+        """Create a new league with current system date and automatically start first season."""
         sys_date = AdminModel.get_system_date()
         league_id = f"LIG{uuid.uuid4().hex[:6].upper()}"
         
@@ -204,14 +205,22 @@ class AdminModel(BaseModel):
             """, [league_id, name, country, season_budget_increase,
                   sys_date['day'], sys_date['month'], sys_date['year']])
             
-            # Create first season (not started)
+            # Create first season (automatically started)
             season_id = f"SEA_{league_id}_1"
             cursor.execute("""
-                INSERT INTO season (season_ID, league_ID, season_number, is_started, is_finished)
-                VALUES (%s, %s, 1, FALSE, FALSE)
-            """, [season_id, league_id])
+                INSERT INTO season (season_ID, league_ID, season_number, is_started, is_finished,
+                                   start_day, start_month, start_year)
+                VALUES (%s, %s, 1, TRUE, FALSE, %s, %s, %s)
+            """, [season_id, league_id, sys_date['day'], sys_date['month'], sys_date['year']])
         
-        return {'league_ID': league_id, 'season_ID': season_id}
+        return {
+            'league': {
+                'league_ID': league_id,
+                'name': name,
+                'country': country
+            },
+            'season_ID': season_id
+        }, None
     
     @staticmethod
     def get_all_leagues():
@@ -358,27 +367,29 @@ class AdminModel(BaseModel):
             SELECT * FROM season WHERE league_ID = %s ORDER BY season_number DESC LIMIT 1
         """, [league_id], fetch_one=True)
         
-        if not current_season:
-            return None, ["No season found for this league"]
-        
-        if current_season['is_started'] and not current_season['is_finished']:
-            return None, ["Season already in progress"]
-        
-        # If last season finished, create new season
-        if current_season['is_finished']:
+        if current_season:
+            # Check if there's already an active season
+            if current_season['is_started'] and not current_season['is_finished']:
+                return None, ["A season is already in progress. Finish or cancel it first."]
+            # Create next season
             new_season_num = current_season['season_number'] + 1
-            season_id = f"SEA_{league_id}_{new_season_num}"
-            with connection.cursor() as cursor:
-                cursor.execute("""
-                    INSERT INTO season (season_ID, league_ID, season_number, is_started, is_finished)
-                    VALUES (%s, %s, %s, FALSE, FALSE)
-                """, [season_id, league_id, new_season_num])
         else:
-            season_id = current_season['season_ID']
+            # No season exists, create first season
+            new_season_num = 1
+        
+        season_id = f"SEA_{league_id}_{new_season_num}"
         
         # Get system date
         sys_date = AdminModel.get_system_date()
         start_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
+        
+        # Insert new season into database
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO season (season_ID, league_ID, season_number, is_started, is_finished,
+                                   start_day, start_month, start_year)
+                VALUES (%s, %s, %s, TRUE, FALSE, %s, %s, %s)
+            """, [season_id, league_id, new_season_num, sys_date['day'], sys_date['month'], sys_date['year']])
         
         # Get all teams
         teams = execute_query("SELECT team_ID FROM team WHERE league_ID = %s", [league_id])
@@ -422,7 +433,17 @@ class AdminModel(BaseModel):
             week += 1
         
         # Insert matches into database
-        # First match day is the day after season start (season start day has no matches)
+        # Weeks span 7 days each (zero-based offset from start_date):
+        # Week 1 => start_date + 0..6 days, Week 2 => start_date + 7..13 days, etc.
+        # Matches can be played on any day within their week range and multiple matches
+        # may occur on the same calendar day.
+        from collections import defaultdict
+
+        # Group scheduled matches by week so we can assign per-week day offsets
+        weeks_map = defaultdict(list)
+        for m in scheduled_matches:
+            weeks_map[m['week']].append(m)
+
         with connection.cursor() as cursor:
             # Update season as started
             cursor.execute("""
@@ -431,17 +452,28 @@ class AdminModel(BaseModel):
                 WHERE season_ID = %s
             """, [start_date.day, start_date.month, start_date.year, season_id])
             
-            # Insert matches
-            for idx, match in enumerate(scheduled_matches):
-                match_date = start_date + timedelta(days=match['week'])  # Day 1 = first match day
-                match_id = f"MAT{uuid.uuid4().hex[:8].upper()}"
-                
-                cursor.execute("""
-                    INSERT INTO `match` (match_ID, season_ID, league_ID, home_team_ID, away_team_ID,
-                                        match_day, match_month, match_year, match_week, status)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'scheduled')
-                """, [match_id, season_id, league_id, match['home'], match['away'],
-                      match_date.day, match_date.month, match_date.year, match['week']])
+            # Insert matches grouped by week and assign a day offset within each week.
+            # Use a per-week index so matches are distributed within their correct week
+            # range. We keep the assignment simple: for the i-th match in a week,
+            # place it on (start_date + (week-1)*7 + (i % 7)) so multiple matches
+            # may share the same calendar day if more than 7 matches in a week.
+            for week_num in sorted(weeks_map.keys()):
+                week_list = weeks_map[week_num]
+                # For each match in the week, choose a random day within the week's 0..6 range.
+                # We allow multiple matches on the same calendar day (random with replacement).
+                for i, match in enumerate(week_list):
+                    # Zero-based day offset within season from start_date
+                    day_within_week = random.randint(0, 6)
+                    absolute_day_offset = (week_num - 1) * 7 + day_within_week
+                    match_date = start_date + timedelta(days=absolute_day_offset)
+                    match_id = f"MAT{uuid.uuid4().hex[:8].upper()}"
+
+                    cursor.execute("""
+                        INSERT INTO `match` (match_ID, season_ID, league_ID, home_team_ID, away_team_ID,
+                                            match_day, match_month, match_year, match_week, status)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'scheduled')
+                    """, [match_id, season_id, league_id, match['home'], match['away'],
+                          match_date.day, match_date.month, match_date.year, week_num])
         
         return {
             'season_ID': season_id,
@@ -449,6 +481,132 @@ class AdminModel(BaseModel):
             'total_weeks': week - 1,
             'start_date': f"{start_date.year}-{start_date.month:02d}-{start_date.day:02d}"
         }, None
+    
+    @staticmethod
+    def reset_season(league_id: str):
+        """
+        Reset/stop the current season for a league.
+        Deletes all matches, resets season status to not started.
+        """
+        season = execute_query("""
+            SELECT season_ID FROM season 
+            WHERE league_ID = %s AND is_started = TRUE
+            ORDER BY season_number DESC LIMIT 1
+        """, [league_id], fetch_one=True)
+        
+        if not season:
+            return None, "No active season found"
+        
+        season_id = season['season_ID']
+        
+        with connection.cursor() as cursor:
+            # Delete all match events
+            cursor.execute("""
+                DELETE me FROM match_event me
+                JOIN `match` m ON me.match_ID = m.match_ID
+                WHERE m.season_ID = %s
+            """, [season_id])
+            
+            # Delete all matches
+            cursor.execute("DELETE FROM `match` WHERE season_ID = %s", [season_id])
+            
+            # Reset season
+            cursor.execute("""
+                UPDATE season 
+                SET is_started = FALSE, is_finished = FALSE,
+                    start_day = NULL, start_month = NULL, start_year = NULL
+                WHERE season_ID = %s
+            """, [season_id])
+        
+        return {'success': True, 'message': 'Season reset successfully'}, None
+
+    @staticmethod
+    def delete_league(league_id: str):
+        """
+        Delete a league and clean up associated data:
+        - delete coaches and medical staff for teams in the league
+        - unassign players (set team_ID NULL)
+        - delete teams
+        - delete referees for the league
+        - delete seasons, matches and match_events for the league
+        - finally delete the league record
+        """
+        league = execute_query("SELECT * FROM league WHERE league_ID = %s", [league_id], fetch_one=True)
+        if not league:
+            return None, "League not found"
+
+        with connection.cursor() as cursor:
+            # get teams in the league
+            teams = execute_query("SELECT team_ID FROM team WHERE league_ID = %s", [league_id])
+            team_ids = [t['team_ID'] for t in teams]
+
+            if team_ids:
+                # remove coaches and medical staff assigned to those teams
+                cursor.execute("DELETE FROM coach WHERE team_ID IN (%s)" % 
+                               ",".join(["%s"] * len(team_ids)), team_ids)
+                cursor.execute("DELETE FROM medical_staff WHERE team_ID IN (%s)" % 
+                               ",".join(["%s"] * len(team_ids)), team_ids)
+
+                # unassign players from teams (make free agents)
+                cursor.execute("UPDATE player SET team_ID = NULL WHERE team_ID IN (%s)" % 
+                               ",".join(["%s"] * len(team_ids)), team_ids)
+
+                # deactivate player contracts for those teams
+                cursor.execute("UPDATE player_contract SET is_active = FALSE WHERE team_ID IN (%s)" % 
+                               ",".join(["%s"] * len(team_ids)), team_ids)
+
+                # delete teams
+                cursor.execute("DELETE FROM team WHERE team_ID IN (%s)" % 
+                               ",".join(["%s"] * len(team_ids)), team_ids)
+
+            # delete referees for the league
+            cursor.execute("DELETE FROM referee WHERE league_ID = %s", [league_id])
+
+            # delete all match events and matches for seasons of this league
+            seasons = execute_query("SELECT season_ID FROM season WHERE league_ID = %s", [league_id])
+            season_ids = [s['season_ID'] for s in seasons]
+            if season_ids:
+                cursor.execute("DELETE me FROM match_event me JOIN `match` m ON me.match_ID = m.match_ID WHERE m.season_ID IN (%s)" % 
+                               ",".join(["%s"] * len(season_ids)), season_ids)
+                cursor.execute("DELETE FROM `match` WHERE season_ID IN (%s)" % 
+                               ",".join(["%s"] * len(season_ids)), season_ids)
+                cursor.execute("DELETE FROM season WHERE season_ID IN (%s)" % 
+                               ",".join(["%s"] * len(season_ids)), season_ids)
+
+            # finally delete league
+            cursor.execute("DELETE FROM league WHERE league_ID = %s", [league_id])
+
+        return {'success': True, 'message': 'League deleted and data cleaned up'}, None
+
+    @staticmethod
+    def cancel_season(league_id: str):
+        """
+        Cancel and remove the currently started season for a league only if the system date
+        is the same as the season start date and no matches have been played/are in progress.
+        """
+        # find active season
+        season = execute_query("SELECT * FROM season WHERE league_ID = %s AND is_started = TRUE AND is_finished = FALSE ORDER BY season_number DESC LIMIT 1", [league_id], fetch_one=True)
+        if not season:
+            return None, "No active season to cancel"
+
+        sys_date = AdminModel.get_system_date()
+        # require cancellation only on the season start date
+        if not (season.get('start_day') == sys_date['day'] and season.get('start_month') == sys_date['month'] and season.get('start_year') == sys_date['year']):
+            return None, "Season can only be cancelled on its start date before any progress"
+
+        # ensure no match is in progress or completed
+        problematic = execute_query("SELECT match_ID, status FROM `match` WHERE season_ID = %s AND status IN ('in_progress','completed')", [season['season_ID']])
+        if problematic:
+            return None, "Season cannot be cancelled because matches have already started or completed"
+
+        with connection.cursor() as cursor:
+            # delete events and matches for this season
+            cursor.execute("DELETE me FROM match_event me JOIN `match` m ON me.match_ID = m.match_ID WHERE m.season_ID = %s", [season['season_ID']])
+            cursor.execute("DELETE FROM `match` WHERE season_ID = %s", [season['season_ID']])
+            # delete the season record
+            cursor.execute("DELETE FROM season WHERE season_ID = %s", [season['season_ID']])
+
+        return {'success': True, 'message': 'Season cancelled and removed'}, None
     
     # =====================================================
     # REFEREE ASSIGNMENT
@@ -599,3 +757,96 @@ class AdminModel(BaseModel):
             LIMIT %s
         """, [season['season_ID'], limit])
 
+    @staticmethod
+    def get_match_statistics(match_id: str):
+        """Get detailed statistics for a specific match including player performances."""
+        match = execute_query("""
+            SELECT m.*, 
+                   ht.name as home_team_name, 
+                   at.name as away_team_name,
+                   s.season_number,
+                   l.name as league_name
+            FROM `match` m
+            JOIN team ht ON m.home_team_ID = ht.team_ID
+            JOIN team at ON m.away_team_ID = at.team_ID
+            JOIN season s ON m.season_ID = s.season_ID
+            JOIN league l ON s.league_ID = l.league_ID
+            WHERE m.match_ID = %s
+        """, [match_id], fetch_one=True)
+        
+        if not match:
+            return None, "Match not found"
+        
+        # Get all match events (goals, cards, etc.)
+        events = execute_query("""
+            SELECT me.*, 
+                   p.player_ID, 
+                   u.user_name as player_name,
+                   t.name as team_name,
+                   t.team_ID
+            FROM match_event me
+            JOIN player p ON me.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN team t ON p.team_ID = t.team_ID
+            WHERE me.match_ID = %s
+            ORDER BY me.event_minute
+        """, [match_id])
+        
+        # Get player statistics from statistic_v2 table
+        player_stats = execute_query("""
+            SELECT s.*, 
+                   p.player_ID,
+                   u.user_name as player_name,
+                   t.name as team_name,
+                   t.team_ID
+            FROM statistic_v2 s
+            JOIN player p ON s.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN team t ON p.team_ID = t.team_ID
+            WHERE s.match_ID = %s
+        """, [match_id])
+        
+        return {
+            'match': match,
+            'events': events,
+            'player_stats': player_stats
+        }, None
+    
+    @staticmethod
+    def get_season_player_statistics(league_id: str):
+        """Get aggregated player statistics for the current season."""
+        # Get current season
+        season = execute_query("""
+            SELECT season_ID FROM season 
+            WHERE league_ID = %s AND is_started = TRUE
+            ORDER BY season_number DESC LIMIT 1
+        """, [league_id], fetch_one=True)
+        
+        if not season:
+            return [], "No active season found"
+        
+        # Aggregate statistics from match events and statistic_v2
+        stats = execute_query("""
+            SELECT 
+                p.player_ID,
+                u.user_name as player_name,
+                t.name as team_name,
+                p.position,
+                COUNT(DISTINCT s.match_ID) as matches_played,
+                COALESCE(SUM(s.goals), 0) as total_goals,
+                COALESCE(SUM(s.assists), 0) as total_assists,
+                COALESCE(SUM(s.yellow_card), 0) as yellow_cards,
+                COALESCE(SUM(s.red_card), 0) as red_cards,
+                COALESCE(AVG(s.rating), 0) as avg_rating
+            FROM player p
+            JOIN user u ON p.user_ID = u.user_ID
+            LEFT JOIN team t ON p.team_ID = t.team_ID
+            LEFT JOIN statistic_v2 s ON p.player_ID = s.player_ID
+            LEFT JOIN `match` m ON s.match_ID = m.match_ID AND m.season_ID = %s
+            WHERE t.league_ID = %s
+            GROUP BY p.player_ID, u.user_name, t.name, p.position
+            HAVING matches_played > 0
+            ORDER BY total_goals DESC, total_assists DESC, avg_rating DESC
+        """, [season['season_ID'], league_id])
+        
+        return stats, None
