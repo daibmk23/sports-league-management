@@ -23,84 +23,93 @@ class AdminModel(BaseModel):
         return AdminModel.get_system_date()
     
     @staticmethod
-    def advance_day():
+    def advance_day(force: bool = False):
         """
         Advance the system date by one day.
         
-        Requirements before advancing:
-        1. All today's matches must be reported by referees
-        2. All injuries from today's matches must be entered by medical staff
-        3. All tomorrow's matches must have lineups submitted by coaches
+        Active requirement before advancing:
+        - All tomorrow's matches must have lineups submitted by coaches for ALL current seasons
+        
+        Future requirements (TODO - commented out):
+        - All today's matches must be reported by referees
+        - All injuries from today's matches must be entered by medical staff
+        
+        Args:
+            force: If True, skip all checks and just advance the date
         """
         sys_date = AdminModel.get_system_date()
         current = date(sys_date['year'], sys_date['month'], sys_date['day'])
         tomorrow = current + timedelta(days=1)
         
-        # Check all started seasons
-        started_seasons = execute_query("""
-            SELECT s.season_ID, s.league_ID, l.name as league_name
-            FROM season s
-            JOIN league l ON s.league_ID = l.league_ID
-            WHERE s.is_started = TRUE AND s.is_finished = FALSE
-        """)
-        
         errors = []
+        warnings = []
         
-        for season in started_seasons:
-            season_id = season['season_ID']
-            league_name = season['league_name']
+        if not force:
+            # Check all started seasons
+            started_seasons = execute_query("""
+                SELECT s.season_ID, s.league_ID, l.name as league_name
+                FROM season s
+                JOIN league l ON s.league_ID = l.league_ID
+                WHERE s.is_started = TRUE AND s.is_finished = FALSE
+            """) or []
             
-            # Check 1: Today's matches must be reported
-            unreported_today = execute_query("""
-                SELECT match_ID, home_team_ID, away_team_ID
-                FROM `match`
-                WHERE season_ID = %s 
-                  AND match_day = %s AND match_month = %s AND match_year = %s
-                  AND is_reported = FALSE
-            """, [season_id, current.day, current.month, current.year])
-            
-            if unreported_today:
-                match_ids = [m['match_ID'] for m in unreported_today]
-                errors.append(f"{league_name}: Matches not reported by referee: {match_ids}")
-            
-            # Check 2: Injuries from today must have medical info entered
-            # (Check match_events with injury type that don't have recovery date set)
-            unprocessed_injuries = execute_query("""
-                SELECT me.event_ID, me.player_ID, p.user_ID, u.user_name
-                FROM match_event me
-                JOIN `match` m ON me.match_ID = m.match_ID
-                JOIN player p ON me.player_ID = p.player_ID
-                JOIN user u ON p.user_ID = u.user_ID
-                WHERE m.season_ID = %s
-                  AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
-                  AND me.event_type = 'injury'
-                  AND (p.injury_recovery_day IS NULL OR p.is_injured = FALSE)
-            """, [season_id, current.day, current.month, current.year])
-            
-            if unprocessed_injuries:
-                player_names = [i['user_name'] for i in unprocessed_injuries]
-                errors.append(f"{league_name}: Injuries not processed by medical staff: {player_names}")
-            
-            # Check 3: Tomorrow's matches must have lineups submitted
-            tomorrow_matches = execute_query("""
-                SELECT match_ID, home_team_ID, away_team_ID, 
-                       home_lineup_submitted, away_lineup_submitted,
-                       ht.name as home_team_name, at.name as away_team_name
-                FROM `match` m
-                JOIN team ht ON m.home_team_ID = ht.team_ID
-                JOIN team at ON m.away_team_ID = at.team_ID
-                WHERE m.season_ID = %s
-                  AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
-            """, [season_id, tomorrow.day, tomorrow.month, tomorrow.year])
-            
-            for match in tomorrow_matches:
-                if not match['home_lineup_submitted']:
-                    errors.append(f"{league_name}: {match['home_team_name']} has not submitted lineup for match {match['match_ID']}")
-                if not match['away_lineup_submitted']:
-                    errors.append(f"{league_name}: {match['away_team_name']} has not submitted lineup for match {match['match_ID']}")
+            for season in started_seasons:
+                season_id = season['season_ID']
+                league_name = season['league_name']
+                
+                # TODO: Check 1 - Today's matches must be reported by referee
+                # Currently commented out - referee functionality not implemented yet
+                # unreported_today = execute_query("""
+                #     SELECT match_ID, home_team_ID, away_team_ID
+                #     FROM `match`
+                #     WHERE season_ID = %s 
+                #       AND match_day = %s AND match_month = %s AND match_year = %s
+                #       AND is_reported = FALSE
+                # """, [season_id, current.day, current.month, current.year]) or []
+                # 
+                # if unreported_today:
+                #     match_ids = [m['match_ID'] for m in unreported_today]
+                #     errors.append(f"{league_name}: Matches not reported by referee: {match_ids}")
+                
+                # TODO: Check 2 - Injuries from today must have medical info entered
+                # Currently commented out - medical staff functionality not fully implemented
+                # unprocessed_injuries = execute_query("""
+                #     SELECT me.event_ID, me.player_ID, p.user_ID, u.user_name
+                #     FROM match_event me
+                #     JOIN `match` m ON me.match_ID = m.match_ID
+                #     JOIN player p ON me.player_ID = p.player_ID
+                #     JOIN user u ON p.user_ID = u.user_ID
+                #     WHERE m.season_ID = %s
+                #       AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
+                #       AND me.event_type = 'injury'
+                #       AND (p.injury_recovery_day IS NULL OR p.is_injured = FALSE)
+                # """, [season_id, current.day, current.month, current.year]) or []
+                # 
+                # if unprocessed_injuries:
+                #     player_names = [i['user_name'] for i in unprocessed_injuries]
+                #     warnings.append(f"{league_name}: Injuries not yet processed: {player_names}")
+                
+                # Check 3: ALL tomorrow's matches must have lineups submitted
+                # This ensures coaches have submitted lineups for all matches happening tomorrow
+                tomorrows_matches = execute_query("""
+                    SELECT match_ID, home_team_ID, away_team_ID, 
+                           home_lineup_submitted, away_lineup_submitted,
+                           ht.name as home_team_name, at.name as away_team_name
+                    FROM `match` m
+                    JOIN team ht ON m.home_team_ID = ht.team_ID
+                    JOIN team at ON m.away_team_ID = at.team_ID
+                    WHERE m.season_ID = %s
+                      AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
+                """, [season_id, tomorrow.day, tomorrow.month, tomorrow.year]) or []
+                
+                for match in tomorrows_matches:
+                    if not match['home_lineup_submitted']:
+                        errors.append(f"{league_name}: {match['home_team_name']} has not submitted lineup for tomorrow's match")
+                    if not match['away_lineup_submitted']:
+                        errors.append(f"{league_name}: {match['away_team_name']} has not submitted lineup for tomorrow's match")
         
-        if errors:
-            return {'success': False, 'errors': errors}
+        if errors and not force:
+            return {'success': False, 'errors': errors, 'warnings': warnings, 'can_force': True}, None
         
         # All checks passed - advance the date
         with connection.cursor() as cursor:
@@ -140,7 +149,7 @@ class AdminModel(BaseModel):
             'success': True,
             'previous_date': f"{current.year}-{current.month:02d}-{current.day:02d}",
             'new_date': f"{tomorrow.year}-{tomorrow.month:02d}-{tomorrow.day:02d}"
-        }
+        }, None
     
     @staticmethod
     def _check_expired_contracts(cursor, current_date):
@@ -474,12 +483,23 @@ class AdminModel(BaseModel):
                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'scheduled')
                     """, [match_id, season_id, league_id, match['home'], match['away'],
                           match_date.day, match_date.month, match_date.year, week_num])
+            
+            # Calculate and store end date based on total weeks
+            total_weeks = max(weeks_map.keys()) if weeks_map else 1
+            # End date is the last day of the last week
+            end_date = start_date + timedelta(days=(total_weeks * 7) - 1)
+            cursor.execute("""
+                UPDATE season 
+                SET end_day = %s, end_month = %s, end_year = %s
+                WHERE season_ID = %s
+            """, [end_date.day, end_date.month, end_date.year, season_id])
         
         return {
             'season_ID': season_id,
             'total_matches': total_matches,
             'total_weeks': week - 1,
-            'start_date': f"{start_date.year}-{start_date.month:02d}-{start_date.day:02d}"
+            'start_date': f"{start_date.year}-{start_date.month:02d}-{start_date.day:02d}",
+            'end_date': f"{end_date.year}-{end_date.month:02d}-{end_date.day:02d}"
         }, None
     
     @staticmethod
@@ -627,13 +647,20 @@ class AdminModel(BaseModel):
     @staticmethod
     def assign_referee(match_id: str, referee_id: str):
         """
-        Assign a referee to a match.
+        Assign or unassign a referee to/from a match.
         Rule: A referee cannot be assigned to two matches on the same day.
+        Pass referee_id as None or empty string to unassign.
         """
         # Get match details
         match = execute_query("SELECT * FROM `match` WHERE match_ID = %s", [match_id], fetch_one=True)
         if not match:
             return None, "Match not found"
+        
+        # Handle unassignment (referee_id is None or empty string)
+        if not referee_id:
+            with connection.cursor() as cursor:
+                cursor.execute("UPDATE `match` SET referee_ID = NULL WHERE match_ID = %s", [match_id])
+            return {'success': True, 'message': 'Referee unassigned successfully'}, None
         
         # Get referee
         referee = execute_query("SELECT * FROM referee WHERE referee_ID = %s", [referee_id], fetch_one=True)
@@ -850,3 +877,169 @@ class AdminModel(BaseModel):
         """, [season['season_ID'], league_id])
         
         return stats, None
+
+    # =====================================================
+    # SEASON MANAGEMENT - NEW ENDPOINTS
+    # =====================================================
+    
+    @staticmethod
+    def get_seasons(league_id: str):
+        """Get all seasons for a league."""
+        return execute_query("""
+            SELECT 
+                s.season_ID,
+                s.league_ID,
+                s.season_number,
+                s.is_started,
+                s.is_finished,
+                s.start_day,
+                s.start_month,
+                s.start_year,
+                s.end_day,
+                s.end_month,
+                s.end_year,
+                l.name as league_name,
+                (SELECT COUNT(*) FROM `match` m WHERE m.season_ID = s.season_ID) as total_matches,
+                (SELECT COUNT(*) FROM `match` m WHERE m.season_ID = s.season_ID AND m.status = 'completed') as completed_matches
+            FROM season s
+            JOIN league l ON s.league_ID = l.league_ID
+            WHERE s.league_ID = %s
+            ORDER BY s.season_number DESC
+        """, [league_id])
+    
+    @staticmethod
+    def get_matches_by_season(league_id: str, season_id: str = None):
+        """Get all matches for a league and optionally filter by season."""
+        sql = """
+            SELECT 
+                m.match_ID,
+                m.season_ID,
+                m.league_ID,
+                m.home_team_ID,
+                m.away_team_ID,
+                m.match_day,
+                m.match_month,
+                m.match_year,
+                m.match_week,
+                m.status,
+                m.home_score,
+                m.away_score,
+                m.referee_ID,
+                ht.name as home_team_name,
+                at.name as away_team_name,
+                u.user_name as referee_name,
+                s.season_number
+            FROM `match` m
+            JOIN team ht ON m.home_team_ID = ht.team_ID
+            JOIN team at ON m.away_team_ID = at.team_ID
+            LEFT JOIN referee r ON m.referee_ID = r.referee_ID
+            LEFT JOIN user u ON r.user_ID = u.user_ID
+            JOIN season s ON m.season_ID = s.season_ID
+            WHERE m.league_ID = %s
+        """
+        params = [league_id]
+        
+        if season_id:
+            sql += " AND m.season_ID = %s"
+            params.append(season_id)
+        
+        sql += " ORDER BY m.match_year DESC, m.match_month DESC, m.match_day DESC, m.match_week DESC"
+        
+        return execute_query(sql, params)
+    
+    @staticmethod
+    def get_standings_by_season(league_id: str, season_id: str = None):
+        """Get league standings, optionally filter by specific season."""
+        # Get the target season
+        if season_id:
+            season = execute_query("""
+                SELECT season_ID FROM season 
+                WHERE season_ID = %s AND league_ID = %s
+            """, [season_id, league_id], fetch_one=True)
+        else:
+            # Get current active season
+            season = execute_query("""
+                SELECT season_ID FROM season 
+                WHERE league_ID = %s AND is_started = TRUE
+                ORDER BY season_number DESC LIMIT 1
+            """, [league_id], fetch_one=True)
+        
+        if not season:
+            return []
+        
+        return execute_query("""
+            SELECT 
+                t.team_ID, t.name as team_name,
+                COUNT(CASE WHEN m.status = 'completed' THEN 1 END) as played,
+                COUNT(CASE WHEN m.status = 'completed' AND 
+                    ((m.home_team_ID = t.team_ID AND m.home_score > m.away_score) OR
+                     (m.away_team_ID = t.team_ID AND m.away_score > m.home_score)) THEN 1 END) as wins,
+                COUNT(CASE WHEN m.status = 'completed' AND m.home_score = m.away_score THEN 1 END) as draws,
+                COUNT(CASE WHEN m.status = 'completed' AND 
+                    ((m.home_team_ID = t.team_ID AND m.home_score < m.away_score) OR
+                     (m.away_team_ID = t.team_ID AND m.away_score < m.home_score)) THEN 1 END) as losses,
+                COALESCE(SUM(CASE WHEN m.status = 'completed' THEN
+                    CASE WHEN m.home_team_ID = t.team_ID THEN m.home_score ELSE m.away_score END
+                END), 0) as goals_for,
+                COALESCE(SUM(CASE WHEN m.status = 'completed' THEN
+                    CASE WHEN m.home_team_ID = t.team_ID THEN m.away_score ELSE m.home_score END
+                END), 0) as goals_against,
+                COUNT(CASE WHEN m.status = 'completed' AND 
+                    ((m.home_team_ID = t.team_ID AND m.home_score > m.away_score) OR
+                     (m.away_team_ID = t.team_ID AND m.away_score > m.home_score)) THEN 1 END) * 3 +
+                COUNT(CASE WHEN m.status = 'completed' AND m.home_score = m.away_score THEN 1 END) as points
+            FROM team t
+            LEFT JOIN `match` m ON (m.home_team_ID = t.team_ID OR m.away_team_ID = t.team_ID) 
+                                   AND m.season_ID = %s
+            WHERE t.league_ID = %s
+            GROUP BY t.team_ID, t.name
+            ORDER BY points DESC, goals_for - goals_against DESC, goals_for DESC
+        """, [season['season_ID'], league_id])
+    
+    @staticmethod
+    def get_player_statistics_by_season(league_id: str, season_id: str = None):
+        """Get player statistics, optionally filter by specific season."""
+        # Get the target season
+        if season_id:
+            season = execute_query("""
+                SELECT season_ID FROM season 
+                WHERE season_ID = %s AND league_ID = %s
+            """, [season_id, league_id], fetch_one=True)
+        else:
+            # Get current active season
+            season = execute_query("""
+                SELECT season_ID FROM season 
+                WHERE league_ID = %s AND is_started = TRUE
+                ORDER BY season_number DESC LIMIT 1
+            """, [league_id], fetch_one=True)
+        
+        if not season:
+            return [], "No season found"
+        
+        # Aggregate statistics from match_event and match_lineup tables
+        stats = execute_query("""
+            SELECT 
+                p.player_ID,
+                u.user_name as player_name,
+                t.name as team_name,
+                p.position,
+                COUNT(DISTINCT ml.match_ID) as matches_played,
+                COALESCE(SUM(CASE WHEN me.event_type = 'goal' THEN 1 ELSE 0 END), 0) as total_goals,
+                COALESCE(SUM(CASE WHEN me.event_type = 'assist' THEN 1 ELSE 0 END), 0) as total_assists,
+                COALESCE(SUM(CASE WHEN me.event_type = 'yellow_card' THEN 1 ELSE 0 END), 0) as yellow_cards,
+                COALESCE(SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END), 0) as red_cards,
+                0 as avg_rating
+            FROM player p
+            JOIN user u ON p.user_ID = u.user_ID
+            LEFT JOIN team t ON p.team_ID = t.team_ID
+            LEFT JOIN match_lineup ml ON p.player_ID = ml.player_ID
+            LEFT JOIN `match` m ON ml.match_ID = m.match_ID AND m.season_ID = %s AND m.status = 'completed'
+            LEFT JOIN match_event me ON p.player_ID = me.player_ID AND me.match_ID = m.match_ID
+            WHERE t.league_ID = %s
+            GROUP BY p.player_ID, u.user_name, t.name, p.position
+            HAVING matches_played > 0
+            ORDER BY total_goals DESC, total_assists DESC
+        """, [season['season_ID'], league_id])
+        
+        return stats, None
+

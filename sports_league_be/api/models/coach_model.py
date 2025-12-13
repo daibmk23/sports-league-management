@@ -614,21 +614,36 @@ class CoachModel(BaseModel):
     
     @staticmethod
     def get_team_fixtures(coach_user_id: str):
-        """Get upcoming and past fixtures for coach's team."""
+        """Get upcoming and past fixtures for coach's team in current season."""
         coach = CoachModel.get_coach_by_user_id(coach_user_id)
         if not coach:
             return None, "Coach not found"
         
+        # Get current/latest active season for the team's league
+        season = execute_query("""
+            SELECT season_ID FROM season 
+            WHERE league_ID = %s AND is_started = TRUE
+            ORDER BY season_number DESC LIMIT 1
+        """, [coach['league_ID']], fetch_one=True)
+        
+        if not season:
+            return [], None  # No active season
+        
         return execute_query("""
             SELECT m.*, 
                    ht.name as home_team_name, at.name as away_team_name,
-                   CASE WHEN m.home_team_ID = %s THEN 'home' ELSE 'away' END as team_side
+                   ht.stadium_name, ht.stadium_city,
+                   CASE WHEN m.home_team_ID = %s THEN 'home' ELSE 'away' END as team_side,
+                   u.user_name as referee_name
             FROM `match` m
             JOIN team ht ON m.home_team_ID = ht.team_ID
             JOIN team at ON m.away_team_ID = at.team_ID
-            WHERE m.home_team_ID = %s OR m.away_team_ID = %s
+            LEFT JOIN referee r ON m.referee_ID = r.referee_ID
+            LEFT JOIN user u ON r.user_ID = u.user_ID
+            WHERE m.season_ID = %s 
+              AND (m.home_team_ID = %s OR m.away_team_ID = %s)
             ORDER BY m.match_year, m.match_month, m.match_day
-        """, [coach['team_ID'], coach['team_ID'], coach['team_ID']]), None
+        """, [coach['team_ID'], season['season_ID'], coach['team_ID'], coach['team_ID']]), None
     
     @staticmethod
     def get_league_standings(coach_user_id: str):

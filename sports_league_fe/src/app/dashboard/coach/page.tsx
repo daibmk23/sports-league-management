@@ -45,10 +45,17 @@ interface Match {
   match_day: number;
   match_month: number;
   match_year: number;
+  match_week?: number;
   status: string;
   is_home: boolean;
+  team_side?: string;
   home_lineup_submitted: boolean;
   away_lineup_submitted: boolean;
+  stadium_name?: string;
+  stadium_city?: string;
+  referee_name?: string;
+  home_score?: number;
+  away_score?: number;
 }
 
 interface MarketPlayer {
@@ -104,7 +111,6 @@ export default function CoachDashboard() {
     if (storedUser) {
       const u = JSON.parse(storedUser);
       setUser(u);
-      setTeamBudget(u.role_data?.budget || 0);
     }
     loadData();
   }, []);
@@ -113,11 +119,31 @@ export default function CoachDashboard() {
     setLoading(true);
     setError('');
     try {
+      // Load dashboard first to get team info and budget
+      const dashboardRes = await coachApi.getDashboard();
+      if (dashboardRes.coach) {
+        setTeamBudget(dashboardRes.team_budget || dashboardRes.coach.budget || 0);
+        // Update user with team info
+        setUser((prev: any) => ({
+          ...prev,
+          role_data: {
+            ...prev?.role_data,
+            team_name: dashboardRes.coach.team_name,
+            budget: dashboardRes.team_budget || dashboardRes.coach.budget || 0
+          }
+        }));
+      }
+
       const squadRes = await coachApi.getSquad();
       setSquad(squadRes.squad || []);
 
       const matchesRes = await coachApi.getMatches();
-      setMatches(matchesRes.matches || []);
+      // Normalize matches: backend returns team_side as 'home'/'away', frontend expects is_home boolean
+      const normalizedMatches = (matchesRes.matches || []).map((m: any) => ({
+        ...m,
+        is_home: m.team_side === 'home' || m.is_home === true,
+      }));
+      setMatches(normalizedMatches);
 
       const marketRes = await coachApi.getMarket();
       setMarketPlayers(marketRes.listings || []);
@@ -133,11 +159,20 @@ export default function CoachDashboard() {
   };
 
   const handleSelectMatchForLineup = async (match: Match) => {
+    // If clicking the same match, toggle off
+    if (selectedMatch?.match_ID === match.match_ID) {
+      setSelectedMatch(null);
+      setSelectedLineup([]);
+      setAvailablePlayers([]);
+      return;
+    }
+    
     setSelectedMatch(match);
     setSelectedLineup([]);
     try {
       const res = await coachApi.getAvailablePlayers(match.match_ID);
-      setAvailablePlayers(res.players || []);
+      // Backend returns { available: [...], unavailable: [...] }
+      setAvailablePlayers(res.available || res.players || []);
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to load available players');
     }
@@ -146,15 +181,15 @@ export default function CoachDashboard() {
   const togglePlayerInLineup = (playerId: string) => {
     if (selectedLineup.includes(playerId)) {
       setSelectedLineup(selectedLineup.filter(id => id !== playerId));
-    } else if (selectedLineup.length < 11) {
+    } else if (selectedLineup.length < 5) {
       setSelectedLineup([...selectedLineup, playerId]);
     }
   };
 
   const handleSubmitLineup = async () => {
     if (!selectedMatch) return;
-    if (selectedLineup.length !== 11) {
-      setError('You must select exactly 11 players');
+    if (selectedLineup.length !== 5) {
+      setError('You must select exactly 5 players');
       return;
     }
     setError('');
@@ -246,7 +281,10 @@ export default function CoachDashboard() {
     );
   }
 
-  const upcomingMatches = matches.filter(m => m.status === 'scheduled' || m.status === 'lineup_pending').slice(0, 5);
+  // Filter matches - show all scheduled or pending matches, plus show completed ones in a separate view
+  const upcomingMatches = matches.filter(m => m.status === 'scheduled' || m.status === 'lineup_pending' || !m.status).slice(0, 5);
+  const completedMatches = matches.filter(m => m.status === 'completed');
+  const allMatches = matches; // Keep reference to all matches for the matches tab
   const myPosition = standings.findIndex(s => s.team_name === user?.role_data?.team_name) + 1;
 
   return (
@@ -298,51 +336,132 @@ export default function CoachDashboard() {
         </div>
 
         {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center">
-                  <Calendar className="h-5 w-5 mr-2" />
-                  Upcoming Matches
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {upcomingMatches.length > 0 ? (
-                  <div className="space-y-3">
-                    {upcomingMatches.map((match) => (
-                      <div key={match.match_ID} className="p-3 border rounded-lg">
-                        <div className="flex justify-between items-center mb-2">
-                          <span className="font-medium">{match.home_team_name} vs {match.away_team_name}</span>
-                          <Badge variant={match.status === 'lineup_pending' ? 'destructive' : 'secondary'}>
-                            {match.status}
-                          </Badge>
-                        </div>
-                        <div className="text-sm text-gray-500 mb-2">
-                          {match.match_day}/{match.match_month}/{match.match_year}
-                        </div>
-                        {!match.home_lineup_submitted && match.is_home && (
-                          <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
-                            Submit Lineup
-                          </Button>
-                        )}
-                        {!match.away_lineup_submitted && !match.is_home && (
-                          <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
-                            Submit Lineup
-                          </Button>
-                        )}
-                      </div>
-                    ))}
+          <div className="space-y-6">
+            {/* Lineup Selection Panel - Shows when a match is selected */}
+            {selectedMatch && (
+              <Card className="border-2 border-blue-500">
+                <CardHeader className="bg-blue-50">
+                  <CardTitle className="flex items-center justify-between">
+                    <span className="flex items-center">
+                      <Users className="h-5 w-5 mr-2" />
+                      Submit Lineup: {selectedMatch.home_team_name} vs {selectedMatch.away_team_name}
+                    </span>
+                    <Button variant="outline" size="sm" onClick={() => { setSelectedMatch(null); setSelectedLineup([]); setAvailablePlayers([]); }}>
+                      <X className="h-4 w-4 mr-1" /> Close
+                    </Button>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="pt-4">
+                  <div className="mb-4 p-3 bg-blue-50 rounded flex justify-between items-center">
+                    <p className="text-sm font-medium">Selected: {selectedLineup.length}/5 players</p>
+                    <Button 
+                      onClick={handleSubmitLineup} 
+                      disabled={selectedLineup.length !== 5}
+                      size="sm"
+                    >
+                      <Send className="h-4 w-4 mr-2" />
+                      Submit Lineup
+                    </Button>
                   </div>
-                ) : (
-                  <p className="text-gray-500">No upcoming matches</p>
-                )}
-              </CardContent>
-            </Card>
+                  {availablePlayers.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                      {availablePlayers.map((player) => {
+                        const availability = getPlayerAvailability(player);
+                        const isSelected = selectedLineup.includes(player.player_ID);
+                        return (
+                          <div 
+                            key={player.player_ID} 
+                            className={`p-3 border rounded-lg cursor-pointer transition-all ${
+                              isSelected ? 'border-blue-500 bg-blue-50' : 
+                              !availability.available ? 'border-gray-200 bg-gray-100 opacity-50' : 
+                              'border-gray-200 hover:border-blue-300'
+                            }`}
+                            onClick={() => availability.available && togglePlayerInLineup(player.player_ID)}
+                          >
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <p className="font-medium text-sm">{player.user_name}</p>
+                                <p className="text-xs text-gray-500">{player.position}</p>
+                              </div>
+                              {isSelected && <CheckCircle className="h-5 w-5 text-blue-500" />}
+                              {!availability.available && (
+                                <Badge variant="destructive" className="text-xs">{player.is_injured ? 'Injured' : 'Suspended'}</Badge>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-gray-500 text-center py-4">Loading available players...</p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center">
-                  <Users className="h-5 w-5 mr-2" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <Calendar className="h-5 w-5 mr-2" />
+                    Upcoming Matches
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {upcomingMatches.length > 0 ? (
+                    <div className="space-y-3">
+                      {upcomingMatches.map((match) => {
+                        const needsLineup = (match.is_home && !match.home_lineup_submitted) || 
+                                           (!match.is_home && !match.away_lineup_submitted);
+                        const isCurrentlySelected = selectedMatch?.match_ID === match.match_ID;
+                        
+                        return (
+                          <div 
+                            key={match.match_ID} 
+                            className={`p-3 border rounded-lg ${isCurrentlySelected ? 'border-blue-500 bg-blue-50' : ''}`}
+                          >
+                            <div className="flex justify-between items-center mb-2">
+                              <span className="font-medium">{match.home_team_name} vs {match.away_team_name}</span>
+                              <Badge variant={match.status === 'lineup_pending' ? 'destructive' : 'secondary'}>
+                                {match.status || 'scheduled'}
+                              </Badge>
+                            </div>
+                            <div className="text-sm text-gray-500 mb-2">
+                              {match.match_day}/{match.match_month}/{match.match_year}
+                              {match.stadium_name && ` • ${match.stadium_name}`}
+                            </div>
+                            {needsLineup && (
+                              <Button 
+                                size="sm" 
+                                variant={isCurrentlySelected ? 'default' : 'outline'}
+                                onClick={() => handleSelectMatchForLineup(match)}
+                              >
+                                {isCurrentlySelected ? 'Selecting Lineup...' : 'Submit Lineup'}
+                              </Button>
+                            )}
+                            {!needsLineup && (
+                              <Badge variant="default" className="bg-green-500">
+                                <CheckCircle className="h-3 w-3 mr-1" /> Lineup Submitted
+                              </Badge>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-gray-500">
+                      {matches.length === 0 
+                        ? 'No matches found. The season may not have started yet.' 
+                        : 'No upcoming matches - all matches have been played.'}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <Users className="h-5 w-5 mr-2" />
                   Squad Overview
                 </CardTitle>
               </CardHeader>
@@ -371,6 +490,7 @@ export default function CoachDashboard() {
                 </div>
               </CardContent>
             </Card>
+          </div>
           </div>
         )}
 
@@ -477,7 +597,7 @@ export default function CoachDashboard() {
                     </Button>
                   </div>
                   <div className="mb-4 p-3 bg-blue-50 rounded">
-                    <p className="text-sm">Selected: {selectedLineup.length}/11 players</p>
+                    <p className="text-sm">Selected: {selectedLineup.length}/5 players</p>
                   </div>
                   <Table>
                     <TableHeader>
@@ -519,13 +639,13 @@ export default function CoachDashboard() {
                     </TableBody>
                   </Table>
                   <div className="mt-4">
-                    <Button onClick={handleSubmitLineup} disabled={selectedLineup.length !== 11}>
+                    <Button onClick={handleSubmitLineup} disabled={selectedLineup.length !== 5}>
                       <Send className="h-4 w-4 mr-2" />
-                      Submit Lineup ({selectedLineup.length}/11)
+                      Submit Lineup ({selectedLineup.length}/5)
                     </Button>
                   </div>
                 </div>
-              ) : (
+              ) : matches.length > 0 ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -544,11 +664,11 @@ export default function CoachDashboard() {
                         <TableCell className="font-medium">{match.away_team_name}</TableCell>
                         <TableCell>
                           <Badge variant={match.status === 'completed' ? 'default' : 'secondary'}>
-                            {match.status}
+                            {match.status || 'scheduled'}
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          {match.status === 'lineup_pending' && (
+                          {(match.status === 'scheduled' || match.status === 'lineup_pending' || !match.status) && (
                             (!match.home_lineup_submitted && match.is_home) ||
                             (!match.away_lineup_submitted && !match.is_home)
                           ) && (
@@ -556,11 +676,20 @@ export default function CoachDashboard() {
                               Submit Lineup
                             </Button>
                           )}
+                          {match.status === 'completed' && (
+                            <span className="text-sm text-gray-500">
+                              {match.home_score ?? 0} - {match.away_score ?? 0}
+                            </span>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
+              ) : (
+                <p className="text-center text-gray-500 py-8">
+                  No matches found. The season may not have started yet.
+                </p>
               )}
             </CardContent>
           </Card>

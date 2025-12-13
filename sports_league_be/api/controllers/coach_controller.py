@@ -32,8 +32,22 @@ def dashboard(request):
         # Get upcoming fixtures
         fixtures, _ = CoachModel.get_team_fixtures(user['user_ID'])
         
+        # Get squad for player count
+        squad = CoachModel.get_squad(coach['team_ID'])
+        
         return JsonResponse({
-            'coach': coach,
+            'coach': {
+                'coach_ID': coach['coach_ID'],
+                'user_ID': coach['user_ID'],
+                'team_ID': coach['team_ID'],
+                'team_name': coach['team_name'],
+                'league_ID': coach['league_ID'],
+                'league_name': coach['league_name'],
+                'budget': float(coach['budget']) if coach['budget'] else 0,
+                'years_of_experience': coach.get('years_of_experience', 0)
+            },
+            'team_budget': float(coach['budget']) if coach['budget'] else 0,
+            'squad_count': len(squad) if squad else 0,
             'upcoming_fixtures': fixtures[:5] if fixtures else []
         })
         
@@ -389,7 +403,7 @@ def get_training_stats(request):
 def get_fixtures(request):
     """
     Get team fixtures.
-    GET /api/coach/fixtures
+    GET /api/coach/fixtures or GET /api/coach/matches
     """
     try:
         user = request.user
@@ -398,7 +412,8 @@ def get_fixtures(request):
         if error:
             return JsonResponse({'error': error}, status=400)
         
-        return JsonResponse({'fixtures': fixtures})
+        # Also return as 'matches' for frontend compatibility
+        return JsonResponse({'fixtures': fixtures, 'matches': fixtures})
         
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)

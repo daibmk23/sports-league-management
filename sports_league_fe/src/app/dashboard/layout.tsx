@@ -220,9 +220,21 @@ export default function DashboardLayout({
       roles: ["admin"],
     },
     {
-      text: "Matches & Fixtures",
+      text: "Current Matches & Fixtures",
       href: "/dashboard/admin/matches",
       icon: Calendar,
+      roles: ["admin"],
+    },
+    {
+      text: "Match Statistics",
+      href: "/dashboard/admin/match-stats",
+      icon: BarChart2,
+      roles: ["admin"],
+    },
+    {
+      text: "Player Statistics",
+      href: "/dashboard/admin/player-stats",
+      icon: Users,
       roles: ["admin"],
     },
     {

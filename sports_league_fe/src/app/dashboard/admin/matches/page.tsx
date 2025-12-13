@@ -24,7 +24,7 @@ interface Match {
   away_score?: number;
   referee_name?: string;
   referee_id?: string;
-  week_number: number;
+  match_week: number;
 }
 
 type RawRef = {
@@ -190,8 +190,15 @@ export default function AdminMatchesPage() {
 
   // Get selected league data for potential future use
   const _selectedLeagueData = leagues.find(l => l.league_ID === selectedLeague);
-  // Suppress unused variable warning for now
-  void _selectedLeagueData;
+  // Calculate max weeks for DOUBLE ROUND-ROBIN (each team plays every other team twice - home and away):
+  // matches per week = team_count / 2 (half of teams play at home each week)
+  // total_matches = team_count * (team_count - 1) (each team plays n-1 opponents twice)
+  // total_weeks = total_matches / matches_per_week = 2 * (team_count - 1)
+  // Example: 4 teams => 4*3 = 12 matches, 12/(4/2) = 6 weeks
+  const teamCount = _selectedLeagueData?.team_count || 0;
+  const matchesPerWeek = Math.floor(teamCount / 2);
+  const totalMatches = teamCount * (teamCount - 1); // Double round-robin
+  const maxWeeks = matchesPerWeek > 0 ? Math.ceil(totalMatches / matchesPerWeek) : 99;
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
@@ -245,53 +252,6 @@ export default function AdminMatchesPage() {
           ))}
         </div>
 
-          <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                if (!_selectedLeagueData) return alert('No league selected');
-                const teamCount = _selectedLeagueData.team_count || 0;
-                if (teamCount % 2 !== 0) return alert('Cannot start league: team count must be even');
-                const minRefs = Math.floor(teamCount / 2);
-                if (referees.length < minRefs) return alert(`Cannot start league: need at least ${minRefs} referees`);
-                try {
-                  setLoading(true);
-                  await adminApi.startLeague(selectedLeague);
-                  alert('Schedule generated. Assign first-day referees to start the season.');
-                  await loadMatches();
-                } catch (err: unknown) {
-                  const e = err as { response?: { data?: { error?: string } }; message?: string };
-                  alert(e?.response?.data?.error || e?.message || 'Failed to start league');
-                } finally {
-                  setLoading(false);
-                }
-              }}
-            >
-              Start League
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={async () => {
-                if (!selectedLeague) return alert('No league selected');
-                const ok = confirm('Advance the system by one day for this league? This checks that today\'s matches are completed and next day lineups are submitted.');
-                if (!ok) return;
-                try {
-                  setLoading(true);
-                  const res = await adminApi.advanceDay(selectedLeague);
-                  alert(`Advanced: ${res.previous_date} → ${res.new_date}`);
-                  await loadMatches();
-                } catch (err: unknown) {
-                  const e = err as { response?: { data?: { error?: string } }; message?: string };
-                  alert(e?.response?.data?.error || e?.message || 'Failed to advance day');
-                } finally {
-                  setLoading(false);
-                }
-              }}
-            >
-              Advance Day
-            </Button>
-          </div>
-
         <div className="flex items-center gap-2 ml-auto">
           <Button
             variant="outline"
@@ -302,12 +262,13 @@ export default function AdminMatchesPage() {
             <ChevronLeft className="w-4 h-4" />
           </Button>
           <span className="px-4 py-2 bg-gray-100 rounded-md font-medium">
-            Week {currentWeek}
+            Week {currentWeek} of {maxWeeks}
           </span>
           <Button
             variant="outline"
             size="icon"
             onClick={() => setCurrentWeek(currentWeek + 1)}
+            disabled={currentWeek >= maxWeeks}
           >
             <ChevronRight className="w-4 h-4" />
           </Button>
@@ -328,7 +289,7 @@ export default function AdminMatchesPage() {
         </Card>
       ) : (
         <div className="grid gap-4">
-          {matches.map((match) => (
+          {matches.filter(m => m.match_week === currentWeek).map((match) => (
             <Card key={match.match_ID} className="hover:shadow-md transition-shadow">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
@@ -384,12 +345,7 @@ export default function AdminMatchesPage() {
 
                     {match.status === 'scheduled' && (
                       <div className="relative">
-                        {match.referee_name ? (
-                          <div className="flex items-center gap-2 px-3 py-1.5 bg-green-50 border border-green-200 rounded-lg">
-                            <User className="w-4 h-4 text-green-600" />
-                            <span className="text-sm text-green-700">{match.referee_name}</span>
-                          </div>
-                        ) : assigningMatch === match.match_ID ? (
+                        {assigningMatch === match.match_ID ? (
                           <div className="absolute right-0 top-0 z-10 bg-white border rounded-lg shadow-lg p-2 min-w-[200px]">
                             <p className="text-sm font-medium mb-2 px-2">Select Referee</p>
                             {referees.map((ref) => {
@@ -416,22 +372,38 @@ export default function AdminMatchesPage() {
                                 </button>
                               );
                             })}
+                            {match.referee_name && (
+                              <button
+                                className="w-full text-left px-2 py-1.5 text-sm text-red-600 hover:bg-red-50 rounded mt-1 border-t"
+                                onClick={() => handleAssignReferee(match.match_ID, null as unknown as string)}
+                              >
+                                Unassign Referee
+                              </button>
+                            )}
                             <button
-                              className="w-full text-left px-2 py-1.5 text-sm text-red-500 hover:bg-red-50 rounded mt-1 border-t"
+                              className="w-full text-left px-2 py-1.5 text-sm text-gray-500 hover:bg-gray-50 rounded mt-1 border-t"
                               onClick={() => setAssigningMatch(null)}
                             >
                               Cancel
                             </button>
                           </div>
                         ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setAssigningMatch(match.match_ID)}
-                          >
-                            <Users className="w-4 h-4 mr-1" />
-                            Assign Referee
-                          </Button>
+                          <div className="flex items-center gap-2">
+                            {match.referee_name ? (
+                              <div className="flex items-center gap-2 px-3 py-1.5 bg-green-50 border border-green-200 rounded-lg">
+                                <User className="w-4 h-4 text-green-600" />
+                                <span className="text-sm text-green-700">{match.referee_name}</span>
+                              </div>
+                            ) : null}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setAssigningMatch(match.match_ID)}
+                            >
+                              <Users className="w-4 h-4 mr-1" />
+                              {match.referee_name ? 'Change' : 'Assign'}
+                            </Button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -443,31 +415,6 @@ export default function AdminMatchesPage() {
         </div>
       )}
 
-      {/* Referees Overview */}
-      <Card className="mt-8">
-        <CardHeader>
-          <CardTitle>Available Referees</CardTitle>
-          <CardDescription>List of referees and their current assignments</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid md:grid-cols-3 gap-4">
-            {referees.map((referee) => (
-              <div
-                key={referee.referee_ID}
-                className="flex items-center justify-between p-4 border rounded-lg"
-              >
-                <div>
-                  <p className="font-medium">{referee.name} {referee.surname}</p>
-                  <p className="text-sm text-gray-500">{referee.experience_level}</p>
-                </div>
-                <Badge variant="outline">
-                  {referee.assigned_matches} matches
-                </Badge>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }

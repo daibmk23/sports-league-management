@@ -40,8 +40,8 @@ export const adminApi = {
     const response = await api.get('/admin/state');
     return response.data.state; // unwrap backend envelope { state: { day, month, year } }
   },
-  advanceDay: async () => {
-    const response = await api.post('/admin/advance-day');
+  advanceDay: async (force: boolean = false) => {
+    const response = await api.post('/admin/advance-day', { force });
     return response.data;
   },
 
@@ -133,8 +133,31 @@ export const adminApi = {
     const response = await api.get(`/admin/matches/${matchId}/statistics`);
     return response.data;
   },
-  getSeasonPlayerStatistics: async (leagueId: string) => {
-    const response = await api.get(`/admin/leagues/${leagueId}/player-statistics`);
+  getSeasonPlayerStatistics: async (leagueId: string, seasonId?: string) => {
+    const url = seasonId 
+      ? `/admin/leagues/${leagueId}/player-statistics?season_id=${seasonId}`
+      : `/admin/leagues/${leagueId}/player-statistics`;
+    const response = await api.get(url);
+    return response.data;
+  },
+  
+  // Seasons
+  getSeasons: async (leagueId: string) => {
+    const response = await api.get(`/admin/leagues/${leagueId}/seasons`);
+    return response.data;
+  },
+  getMatches: async (leagueId: string, seasonId?: string) => {
+    const url = seasonId 
+      ? `/admin/leagues/${leagueId}/matches?season_id=${seasonId}`
+      : `/admin/leagues/${leagueId}/matches`;
+    const response = await api.get(url);
+    return response.data;
+  },
+  getStandingsBySeason: async (leagueId: string, seasonId?: string) => {
+    const url = seasonId 
+      ? `/admin/leagues/${leagueId}/standings?season_id=${seasonId}`
+      : `/admin/leagues/${leagueId}/standings`;
+    const response = await api.get(url);
     return response.data;
   },
 };

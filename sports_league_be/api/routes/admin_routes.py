@@ -21,9 +21,11 @@ urlpatterns = [
     path('leagues/<str:league_id>/referees', admin_controller.get_referees, name='get_referees'),
     path('leagues/<str:league_id>/delete', admin_controller.delete_league, name='delete_league'),
     path('leagues/<str:league_id>/cancel-season', admin_controller.cancel_season, name='cancel_season'),
-    path('leagues/<str:league_id>/standings', admin_controller.get_standings, name='get_standings'),
+    path('leagues/<str:league_id>/standings', admin_controller.get_standings_by_season, name='get_standings'),
     path('leagues/<str:league_id>/top-scorers', admin_controller.get_top_scorers, name='get_top_scorers'),
     path('leagues/<str:league_id>/player-statistics', admin_controller.get_season_player_statistics, name='get_season_player_statistics'),
+    path('leagues/<str:league_id>/seasons', admin_controller.get_seasons, name='get_seasons'),
+    path('leagues/<str:league_id>/matches', admin_controller.get_matches, name='get_matches'),
     
     # Teams
     path('teams', admin_controller.get_teams, name='get_teams'),

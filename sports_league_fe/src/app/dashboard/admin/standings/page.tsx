@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Trophy, Medal } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Trophy, Medal, Calendar } from 'lucide-react';
 import { adminApi } from '@/lib/api-helpers';
 
 interface TeamStanding {
@@ -11,9 +12,9 @@ interface TeamStanding {
   team_ID: string;
   team_name: string;
   played: number;
-  won: number;
-  drawn: number;
-  lost: number;
+  wins: number;
+  draws: number;
+  losses: number;
   goals_for: number;
   goals_against: number;
   goal_difference: number;
@@ -28,22 +29,77 @@ interface League {
   current_week: number;
 }
 
+interface Season {
+  season_ID: string;
+  league_ID: string;
+  season_number: number;
+  is_started: boolean;
+  is_finished: boolean;
+  start_day: number | null;
+  start_month: number | null;
+  start_year: number | null;
+  league_name: string;
+  total_matches: number;
+  completed_matches: number;
+}
+
 export default function AdminStandingsPage() {
   const [standings, setStandings] = useState<TeamStanding[]>([]);
   const [leagues, setLeagues] = useState<League[]>([]);
+  const [seasons, setSeasons] = useState<Season[]>([]);
   const [selectedLeague, setSelectedLeague] = useState<string>('');
+  const [selectedSeason, setSelectedSeason] = useState<Season | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     loadLeagues();
   }, []);
 
+  const loadSeasons = useCallback(async () => {
+    if (!selectedLeague) return;
+    try {
+      setLoading(true);
+      const data = await adminApi.getSeasons(selectedLeague);
+      setSeasons(data.seasons || []);
+      // Auto-select first season (most recent)
+      if (data.seasons?.length > 0) {
+        setSelectedSeason(data.seasons[0]);
+      } else {
+        setSelectedSeason(null);
+      }
+      // Reset standings
+      setStandings([]);
+    } catch (err) {
+      console.error('Failed to load seasons:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedLeague]);
+
   useEffect(() => {
     if (selectedLeague) {
+      loadSeasons();
+    }
+  }, [selectedLeague, loadSeasons]);
+
+  const loadStandings = useCallback(async () => {
+    if (!selectedLeague || !selectedSeason) return;
+    try {
+      setLoading(true);
+      const data = await adminApi.getStandingsBySeason(selectedLeague, selectedSeason.season_ID);
+      setStandings(data.standings || []);
+    } catch (err) {
+      console.error('Failed to load standings:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedLeague, selectedSeason]);
+
+  useEffect(() => {
+    if (selectedSeason) {
       loadStandings();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedLeague]);
+  }, [selectedSeason, loadStandings]);
 
   const loadLeagues = async () => {
     try {
@@ -57,16 +113,17 @@ export default function AdminStandingsPage() {
     }
   };
 
-  const loadStandings = async () => {
-    try {
-      setLoading(true);
-      const data = await adminApi.getStandings(selectedLeague);
-      setStandings(data.standings || []);
-    } catch (err) {
-      console.error('Failed to load standings:', err);
-    } finally {
-      setLoading(false);
-    }
+  const handleLeagueChange = (leagueId: string) => {
+    setSelectedLeague(leagueId);
+    setSelectedSeason(null);
+    setSeasons([]);
+    setStandings([]);
+  };
+
+  const handleSeasonChange = (seasonId: string) => {
+    const season = seasons.find(s => s.season_ID === seasonId);
+    setSelectedSeason(season || null);
+    // Don't reset standings here - let loadStandings handle it to avoid flicker
   };
 
   const selectedLeagueData = leagues.find(l => l.league_ID === selectedLeague);
@@ -122,19 +179,68 @@ export default function AdminStandingsPage() {
       </div>
 
       {/* League Selector */}
-      <div className="flex gap-2 mb-6">
-        {leagues.map((league) => (
-          <Button
-            key={league.league_ID}
-            variant={selectedLeague === league.league_ID ? 'default' : 'outline'}
-            onClick={() => setSelectedLeague(league.league_ID)}
-          >
-            {league.name}
-          </Button>
-        ))}
-      </div>
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle className="flex items-center">
+            <Trophy className="h-5 w-5 mr-2" />
+            Select League
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex gap-2 flex-wrap">
+            {leagues.map((league) => (
+              <Button
+                key={league.league_ID}
+                variant={selectedLeague === league.league_ID ? 'default' : 'outline'}
+                onClick={() => handleLeagueChange(league.league_ID)}
+              >
+                {league.name}
+              </Button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
-      {selectedLeagueData && (
+      {/* Season Selector */}
+      {selectedLeague && (
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center">
+              <Calendar className="h-5 w-5 mr-2" />
+              Select Season
+            </CardTitle>
+            <CardDescription>Choose a season to view standings</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {seasons.length === 0 ? (
+              <p className="text-gray-500">No seasons available for this league</p>
+            ) : (
+              <div className="flex gap-2 flex-wrap">
+                {seasons.map((season) => (
+                  <Button
+                    key={season.season_ID}
+                    variant={selectedSeason?.season_ID === season.season_ID ? 'default' : 'outline'}
+                    onClick={() => handleSeasonChange(season.season_ID)}
+                  >
+                    Season {season.season_number}
+                    {season.is_started && !season.is_finished && (
+                      <Badge variant="secondary" className="ml-2">Active</Badge>
+                    )}
+                    {season.is_finished && (
+                      <Badge variant="outline" className="ml-2">Finished</Badge>
+                    )}
+                    <span className="text-xs ml-2 text-gray-500">
+                      ({season.completed_matches}/{season.total_matches} matches)
+                    </span>
+                  </Button>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {selectedLeagueData && selectedSeason && (
         <Card className="mb-6">
           <CardHeader className="pb-2">
             <div className="flex items-center gap-3">
@@ -142,7 +248,9 @@ export default function AdminStandingsPage() {
               <div>
                 <CardTitle>{selectedLeagueData.name}</CardTitle>
                 <CardDescription>
-                  Season {selectedLeagueData.season} • Week {selectedLeagueData.current_week}
+                  Season {selectedSeason.season_number}
+                  {selectedSeason.is_started && !selectedSeason.is_finished && ' (Active)'}
+                  {selectedSeason.is_finished && ' (Finished)'}
                 </CardDescription>
               </div>
             </div>
@@ -155,6 +263,13 @@ export default function AdminStandingsPage() {
         <div className="flex items-center justify-center h-64">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
         </div>
+      ) : !selectedSeason ? (
+        <Card>
+          <CardContent className="py-12 text-center text-gray-500">
+            <Calendar className="w-12 h-12 mx-auto mb-4 opacity-50" />
+            <p>Please select a season to view standings</p>
+          </CardContent>
+        </Card>
       ) : standings.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center text-gray-500">
@@ -215,20 +330,20 @@ export default function AdminStandingsPage() {
                       }`}
                     >
                       <td className="px-4 py-4">
-                        {getPositionBadge(team.position)}
+                        {getPositionBadge(index + 1)}
                       </td>
                       <td className="px-4 py-4">
                         <span className="font-semibold text-gray-900">{team.team_name}</span>
                       </td>
                       <td className="px-4 py-4 text-center text-gray-600">{team.played}</td>
-                      <td className="px-4 py-4 text-center text-green-600 font-medium">{team.won}</td>
-                      <td className="px-4 py-4 text-center text-gray-500">{team.drawn}</td>
-                      <td className="px-4 py-4 text-center text-red-600 font-medium">{team.lost}</td>
+                      <td className="px-4 py-4 text-center text-green-600 font-medium">{team.wins}</td>
+                      <td className="px-4 py-4 text-center text-gray-500">{team.draws}</td>
+                      <td className="px-4 py-4 text-center text-red-600 font-medium">{team.losses}</td>
                       <td className="px-4 py-4 text-center text-gray-600">{team.goals_for}</td>
                       <td className="px-4 py-4 text-center text-gray-600">{team.goals_against}</td>
                       <td className="px-4 py-4 text-center font-medium">
-                        <span className={team.goal_difference > 0 ? 'text-green-600' : team.goal_difference < 0 ? 'text-red-600' : 'text-gray-500'}>
-                          {team.goal_difference > 0 ? '+' : ''}{team.goal_difference}
+                        <span className={Number(team.goals_for) - Number(team.goals_against) > 0 ? 'text-green-600' : Number(team.goals_for) - Number(team.goals_against) < 0 ? 'text-red-600' : 'text-gray-500'}>
+                          {Number(team.goals_for) - Number(team.goals_against) > 0 ? '+' : ''}{Number(team.goals_for) - Number(team.goals_against)}
                         </span>
                       </td>
                       <td className="px-4 py-4 text-center">

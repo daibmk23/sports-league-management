@@ -224,15 +224,34 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleAdvanceDay = async () => {
+  const handleAdvanceDay = async (force: boolean = false) => {
     setError('');
     setSuccess('');
     try {
-      const res = await adminApi.advanceDay();
-      setSystemDate(res.new_date);
-      setSuccess(`Day advanced to ${res.new_date.day}/${res.new_date.month}/${res.new_date.year}`);
+      const res = await adminApi.advanceDay(force);
+      if (res.success === false && res.errors) {
+        // Show errors and offer force option
+        const errorMsg = res.errors.join('\n');
+        const warningMsg = res.warnings?.length ? '\nWarnings:\n' + res.warnings.join('\n') : '';
+        setError(`Cannot advance day:\n${errorMsg}${warningMsg}`);
+        return;
+      }
+      
+      // Parse new_date string (format: "2025-1-12") into object
+      if (res.new_date) {
+        const [year, month, day] = res.new_date.split('-').map(Number);
+        setSystemDate({ day, month, year });
+      }
+      
+      setSuccess(`Day advanced to ${res.new_date}`);
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to advance day');
+      const data = err.response?.data;
+      if (data?.errors) {
+        const errorMsg = Array.isArray(data.errors) ? data.errors.join('\n') : data.errors;
+        setError(`Cannot advance day:\n${errorMsg}`);
+      } else {
+        setError(data?.error || 'Failed to advance day');
+      }
     }
   };
 
@@ -365,7 +384,7 @@ export default function AdminDashboard() {
             )}
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={handleAdvanceDay}>
+            <Button variant="outline" onClick={() => handleAdvanceDay(false)}>
               <RefreshCw className="h-4 w-4 mr-2" />
               Advance Day
             </Button>
@@ -437,24 +456,24 @@ export default function AdminDashboard() {
                       </Badge>
                     </div>
                     <div className="p-4 bg-gray-50 rounded-lg">
-                      {matches.length === 0 && seasonCheck.can_start && (
-                        <Button onClick={handleCreateSeason} className="w-full">
-                          <Play className="h-4 w-4 mr-2" />
-                          Create New Season
+                      <div className="flex flex-col gap-2">
+                        {matches.length === 0 && seasonCheck.can_start && (
+                          <Button onClick={handleCreateSeason} className="w-full">
+                            <Play className="h-4 w-4 mr-2" />
+                            Create New Season
+                          </Button>
+                        )}
+                        {matches.length > 0 && (
+                          <Button onClick={handleCancelSeason} variant="destructive" className="w-full">
+                            <RotateCcw className="h-4 w-4 mr-2" />
+                            Cancel Season
+                          </Button>
+                        )}
+                        <Button onClick={handleDeleteLeague} variant="destructive" className="w-full">
+                          <AlertCircle className="h-4 w-4 mr-2" />
+                          Delete League
                         </Button>
-                      )}
-                      {matches.length > 0 && (
-                        <Button onClick={handleCancelSeason} variant="destructive" className="w-full">
-                          <RotateCcw className="h-4 w-4 mr-2" />
-                          Cancel Season
-                        </Button>
-                      )}
-                    </div>
-                    <div className="p-4 bg-gray-50 rounded-lg">
-                      <Button onClick={handleDeleteLeague} variant="destructive" className="w-full">
-                        <AlertCircle className="h-4 w-4 mr-2" />
-                        Delete League
-                      </Button>
+                      </div>
                     </div>
                   </div>
                   
@@ -480,11 +499,8 @@ export default function AdminDashboard() {
 
             <div className="flex gap-2 mb-4 flex-wrap">
               <Button variant={activeTab === 'overview' ? 'default' : 'outline'} onClick={() => setActiveTab('overview')}>Overview</Button>
-              <Button variant={activeTab === 'fixtures' ? 'default' : 'outline'} onClick={() => setActiveTab('fixtures')}>Fixtures</Button>
               <Button variant={activeTab === 'referees' ? 'default' : 'outline'} onClick={() => setActiveTab('referees')}>Referees</Button>
               <Button variant={activeTab === 'standings' ? 'default' : 'outline'} onClick={() => setActiveTab('standings')}>Standings</Button>
-              <Button variant={activeTab === 'match-stats' ? 'default' : 'outline'} onClick={() => { setActiveTab('match-stats'); }}>Match Stats</Button>
-              <Button variant={activeTab === 'player-stats' ? 'default' : 'outline'} onClick={() => { setActiveTab('player-stats'); handleLoadPlayerStats(); }}>Player Stats</Button>
               <Button variant={activeTab === 'teams' ? 'default' : 'outline'} onClick={() => setActiveTab('teams')}>Teams</Button>
               <Button variant={activeTab === 'create' ? 'default' : 'outline'} onClick={() => setActiveTab('create')}>Create</Button>
             </div>
@@ -650,118 +666,6 @@ export default function AdminDashboard() {
               </Card>
             )}
 
-            {activeTab === 'fixtures' && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center">
-                    <Calendar className="h-5 w-5 mr-2" />
-                    Fixtures
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {matches.length === 0 ? (
-                    <p className="text-gray-500">No fixtures yet. Create a new season to generate fixtures.</p>
-                  ) : (
-                    <div className="space-y-8">
-                      {/* Group matches by week */}
-                      {Array.from(new Set(matches.map(m => m.match_week))).sort((a, b) => a - b).map((week) => {
-                        const weekMatches = matches.filter(m => m.match_week === week);
-                        return (
-                          <div key={week} className="border rounded-lg p-4">
-                            <h3 className="text-lg font-semibold mb-4">Week {week}</h3>
-                            <Table>
-                              <TableHeader>
-                                <TableRow>
-                                  <TableHead>Date</TableHead>
-                                  <TableHead>Home</TableHead>
-                                  <TableHead>Score</TableHead>
-                                  <TableHead>Away</TableHead>
-                                  <TableHead>Status</TableHead>
-                                  <TableHead>Referee</TableHead>
-                                  <TableHead>Actions</TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {weekMatches.map((match) => (
-                                  <TableRow key={match.match_ID}>
-                                    <TableCell>
-                                      {match.match_day}/{match.match_month}/{match.match_year}
-                                    </TableCell>
-                                    <TableCell className="font-medium">{match.home_team_name}</TableCell>
-                                    <TableCell>
-                                      {match.status === 'completed' 
-                                        ? `${match.home_score} - ${match.away_score}`
-                                        : '-'
-                                      }
-                                    </TableCell>
-                                    <TableCell className="font-medium">{match.away_team_name}</TableCell>
-                                    <TableCell>
-                                      <Badge variant={
-                                        match.status === 'completed' ? 'default' :
-                                        match.status === 'in_progress' ? 'destructive' :
-                                        'secondary'
-                                      }>
-                                        {match.status}
-                                      </Badge>
-                                    </TableCell>
-                                    <TableCell>
-                                      {match.referee_name ? (
-                                        <span className="text-green-600 font-medium">{match.referee_name}</span>
-                                      ) : (
-                                        <span className="text-red-500">Not assigned</span>
-                                      )}
-                                    </TableCell>
-                                    <TableCell>
-                                      <div className="flex gap-2">
-                                        <select
-                                          className="border rounded px-2 py-1 text-sm"
-                                          onChange={(e) => {
-                                            if (e.target.value === 'unassign') {
-                                              handleAssignReferee(match.match_ID, null);
-                                            } else if (e.target.value) {
-                                              handleAssignReferee(match.match_ID, e.target.value);
-                                            }
-                                            e.target.value = ''; // Reset dropdown
-                                          }}
-                                          defaultValue=""
-                                        >
-                                          <option value="">{match.referee_name ? 'Change Referee' : 'Assign Referee'}</option>
-                                          {match.referee_name && (
-                                            <option value="unassign" className="text-red-600">Unassign Referee</option>
-                                          )}
-                                          {referees.map((ref) => (
-                                            <option key={ref.referee_ID} value={ref.referee_ID}>
-                                              {ref.user_name}
-                                            </option>
-                                          ))}
-                                        </select>
-                                        {match.status === 'completed' && (
-                                          <Button 
-                                            size="sm" 
-                                            variant="outline"
-                                            onClick={() => {
-                                              handleOpenMatchStats(match.match_ID);
-                                              setActiveTab('match-stats');
-                                            }}
-                                          >
-                                            Stats
-                                          </Button>
-                                        )}
-                                      </div>
-                                    </TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-
             {activeTab === 'referees' && (
               <Card>
                 <CardHeader>
@@ -791,165 +695,6 @@ export default function AdminDashboard() {
                       ))}
                     </TableBody>
                   </Table>
-                </CardContent>
-              </Card>
-            )}
-
-            {activeTab === 'match-stats' && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Match Statistics</CardTitle>
-                  <CardDescription>Select a match to view detailed statistics</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {matches.length === 0 ? (
-                    <p className="text-gray-500">No matches available</p>
-                  ) : (
-                    <>
-                      <div className="mb-4">
-                        <Label>Select Match</Label>
-                        <select
-                          className="w-full border rounded px-3 py-2"
-                          value={selectedMatchForStats}
-                          onChange={(e) => handleOpenMatchStats(e.target.value)}
-                        >
-                          <option value="">-- Select a match --</option>
-                          {matches.map((match) => (
-                            <option key={match.match_ID} value={match.match_ID}>
-                              {match.home_team_name} vs {match.away_team_name} - Week {match.match_week}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {matchStats && (
-                        <div className="space-y-6">
-                          <div className="grid grid-cols-2 gap-4 p-4 bg-gray-50 rounded-lg">
-                            <div className="text-center">
-                              <div className="text-2xl font-bold">{matchStats.match.home_team_name}</div>
-                              <div className="text-3xl font-bold my-2">{matchStats.match.home_score || 0}</div>
-                            </div>
-                            <div className="text-center">
-                              <div className="text-2xl font-bold">{matchStats.match.away_team_name}</div>
-                              <div className="text-3xl font-bold my-2">{matchStats.match.away_score || 0}</div>
-                            </div>
-                          </div>
-
-                          {matchStats.events.length > 0 && (
-                            <div>
-                              <h3 className="text-lg font-semibold mb-3">Match Events</h3>
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Minute</TableHead>
-                                    <TableHead>Event</TableHead>
-                                    <TableHead>Player</TableHead>
-                                    <TableHead>Team</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {matchStats.events.map((event: any, idx: number) => (
-                                    <TableRow key={idx}>
-                                      <TableCell>{event.event_minute}'</TableCell>
-                                      <TableCell>
-                                        <Badge variant={
-                                          event.event_type === 'goal' ? 'default' :
-                                          event.event_type === 'yellow_card' ? 'secondary' :
-                                          event.event_type === 'red_card' ? 'destructive' :
-                                          'outline'
-                                        }>
-                                          {event.event_type}
-                                        </Badge>
-                                      </TableCell>
-                                      <TableCell>{event.player_name}</TableCell>
-                                      <TableCell>{event.team_name}</TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            </div>
-                          )}
-
-                          {matchStats.player_stats.length > 0 && (
-                            <div>
-                              <h3 className="text-lg font-semibold mb-3">Player Performances</h3>
-                              <Table>
-                                <TableHeader>
-                                  <TableRow>
-                                    <TableHead>Player</TableHead>
-                                    <TableHead>Team</TableHead>
-                                    <TableHead>Goals</TableHead>
-                                    <TableHead>Assists</TableHead>
-                                    <TableHead>Yellow</TableHead>
-                                    <TableHead>Red</TableHead>
-                                    <TableHead>Rating</TableHead>
-                                  </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                  {matchStats.player_stats.map((stat: any) => (
-                                    <TableRow key={stat.player_ID}>
-                                      <TableCell className="font-medium">{stat.player_name}</TableCell>
-                                      <TableCell>{stat.team_name}</TableCell>
-                                      <TableCell>{stat.goals || 0}</TableCell>
-                                      <TableCell>{stat.assists || 0}</TableCell>
-                                      <TableCell>{stat.yellow_card || 0}</TableCell>
-                                      <TableCell>{stat.red_card || 0}</TableCell>
-                                      <TableCell>{stat.rating ? stat.rating.toFixed(1) : 'N/A'}</TableCell>
-                                    </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-
-            {activeTab === 'player-stats' && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Season Player Statistics</CardTitle>
-                  <CardDescription>All player performances this season</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {playerStats.length === 0 ? (
-                    <p className="text-gray-500">No statistics available for this season</p>
-                  ) : (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Player</TableHead>
-                          <TableHead>Team</TableHead>
-                          <TableHead>Position</TableHead>
-                          <TableHead>Matches</TableHead>
-                          <TableHead>Goals</TableHead>
-                          <TableHead>Assists</TableHead>
-                          <TableHead>Yellow Cards</TableHead>
-                          <TableHead>Red Cards</TableHead>
-                          <TableHead>Avg Rating</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {playerStats.map((stat: any) => (
-                          <TableRow key={stat.player_ID}>
-                            <TableCell className="font-medium">{stat.player_name}</TableCell>
-                            <TableCell>{stat.team_name}</TableCell>
-                            <TableCell>{stat.position}</TableCell>
-                            <TableCell>{stat.matches_played}</TableCell>
-                            <TableCell className="font-bold">{stat.total_goals}</TableCell>
-                            <TableCell>{stat.total_assists}</TableCell>
-                            <TableCell>{stat.yellow_cards}</TableCell>
-                            <TableCell>{stat.red_cards}</TableCell>
-                            <TableCell>{stat.avg_rating > 0 ? stat.avg_rating.toFixed(2) : 'N/A'}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  )}
                 </CardContent>
               </Card>
             )}

@@ -37,9 +37,19 @@ def advance_day(request):
     Advance system date by one day.
     POST /api/admin/advance-day
     Requires: Admin role
+    Optional body: { "force": true } to skip validation checks
     """
     try:
-        result, error = AdminModel.advance_day()
+        # Check if force flag is set
+        force = False
+        if request.body:
+            try:
+                data = json.loads(request.body)
+                force = data.get('force', False)
+            except:
+                pass
+        
+        result, error = AdminModel.advance_day(force=force)
         
         if error:
             return JsonResponse({'error': error}, status=400)
@@ -47,6 +57,8 @@ def advance_day(request):
         return JsonResponse(result)
         
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
 
 
@@ -398,10 +410,11 @@ def get_match_statistics(request, match_id):
 def get_season_player_statistics(request, league_id):
     """
     Get season player statistics for all players in a league.
-    GET /api/admin/leagues/<league_id>/player-statistics
+    GET /api/admin/leagues/<league_id>/player-statistics?season_id=xxx
     """
     try:
-        stats, error = AdminModel.get_season_player_statistics(league_id)
+        season_id = request.GET.get('season_id')
+        stats, error = AdminModel.get_player_statistics_by_season(league_id, season_id)
         
         if error:
             return JsonResponse({'error': error}, status=404)
@@ -409,3 +422,52 @@ def get_season_player_statistics(request, league_id):
         return JsonResponse({'statistics': stats})
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# SEASONS MANAGEMENT
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_seasons(request, league_id):
+    """
+    Get all seasons for a league.
+    GET /api/admin/leagues/<league_id>/seasons
+    """
+    try:
+        seasons = AdminModel.get_seasons(league_id)
+        return JsonResponse({'seasons': seasons})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_matches(request, league_id):
+    """
+    Get matches for a league, optionally filtered by season.
+    GET /api/admin/leagues/<league_id>/matches?season_id=xxx
+    """
+    try:
+        season_id = request.GET.get('season_id')
+        matches = AdminModel.get_matches_by_season(league_id, season_id)
+        return JsonResponse({'matches': matches})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_standings_by_season(request, league_id):
+    """
+    Get league standings, optionally filtered by season.
+    GET /api/admin/leagues/<league_id>/standings?season_id=xxx
+    """
+    try:
+        season_id = request.GET.get('season_id')
+        standings = AdminModel.get_standings_by_season(league_id, season_id)
+        return JsonResponse({'standings': standings})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+

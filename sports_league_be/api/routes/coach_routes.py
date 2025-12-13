@@ -31,5 +31,6 @@ urlpatterns = [
     
     # Fixtures & standings
     path('fixtures', coach_controller.get_fixtures, name='coach_fixtures'),
+    path('matches', coach_controller.get_fixtures, name='coach_matches'),  # Alias for frontend compatibility
     path('standings', coach_controller.get_standings, name='coach_standings'),
 ]
