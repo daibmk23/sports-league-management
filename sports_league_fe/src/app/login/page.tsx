@@ -77,26 +77,23 @@ export default function LoginPage() {
     try {
       const { default: api } = await import('@/lib/api');
 
-      const response = await api.post('/auth/login/', {
+      const response = await api.post('/auth/login', {
         email: inputUserId,
         password: password
       });
 
       const data = response.data;
+      // Backend returns: { token, user: { user_ID, email, user_name, role, role_data } }
 
-      const normalizedRole = (data.role || 'player').toLowerCase();
-      // Data should contain: { token, message, role, user_id, username, email, team_id?, team_name?, league_id?, league_name? }
+      const normalizedRole = (data.user?.role || 'player').toLowerCase();
 
       const userToStore = {
-        id: data.user_id || data.id || inputUserId || 'unknown-id',
-        name: data.username || inputUserId,
-        email: data.email,
+        id: data.user?.user_ID || 'unknown-id',
+        name: data.user?.user_name || inputUserId,
+        email: data.user?.email,
         role: normalizedRole,
         token: data.token,
-        team_id: data.team_id,
-        team_name: data.team_name,
-        league_id: data.league_id,
-        league_name: data.league_name,
+        role_data: data.user?.role_data || {},
       };
 
       // Save session
@@ -107,16 +104,16 @@ export default function LoginPage() {
         return;
       }
 
-      // Redirect
+      // Redirect based on role
       let dashboardPath = '/dashboard';
-      // Normalize role string comparison
       const role = userToStore.role.toLowerCase();
 
-      if (role.includes('referee')) dashboardPath = '/dashboard/referee';
-      else if (role.includes('coach')) dashboardPath = '/dashboard/coach';
-      else if (role.includes('admin')) dashboardPath = '/dashboard/admin';
-      else if (role.includes('medical')) dashboardPath = '/dashboard/medical-staff';
-      else dashboardPath = '/dashboard/player-view'; // Default to player view
+      if (role === 'referee') dashboardPath = '/dashboard/referee';
+      else if (role === 'coach') dashboardPath = '/dashboard/coach';
+      else if (role === 'admin') dashboardPath = '/dashboard/admin';
+      else if (role === 'medical_staff') dashboardPath = '/dashboard/medical';
+      else if (role === 'player') dashboardPath = '/dashboard/player';
+      else dashboardPath = '/dashboard';
 
       window.location.href = dashboardPath;
 
@@ -169,10 +166,10 @@ export default function LoginPage() {
             <div className="text-xs text-gray-500 bg-gray-50 p-3 rounded-md">
               <p className="font-medium mb-1">Test Accounts (password: 123456):</p>
               <p>Admin: admin@league.com</p>
-              <p>Coach: coach.gs@mail.com</p>
-              <p>Medical: med.gs@mail.com</p>
-              <p>Referee: ref1@mail.com</p>
-              <p>Player: muslera@mail.com</p>
+              <p>Coach: coach.manu@league.com</p>
+              <p>Medical: med.manu@league.com</p>
+              <p>Referee: ref.oliver@league.com</p>
+              <p>Player: rashford@league.com</p>
             </div>
 
             <Button type="submit" className="w-full mt-6 bg-blue-600 hover:bg-blue-700">

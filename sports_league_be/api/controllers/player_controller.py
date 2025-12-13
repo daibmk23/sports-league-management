@@ -1,138 +1,293 @@
+"""
+Player Controller
+Handles all player endpoints: profile, stats, transfers, training.
+"""
 import json
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from api.models.player_model import PlayerModel
+from django.views.decorators.http import require_http_methods
+from api.models import PlayerModel
+from api.middleware.auth_middleware import require_role
 
 
-def parse_body(request):
-    try:
-        return json.loads(request.body)
-    except json.JSONDecodeError:
-        return {}
+# =====================================================
+# PROFILE & DASHBOARD
+# =====================================================
 
-
-def _get_player_id(request):
-    actor = getattr(request, "actor", {}) or {}
-    return actor.get("id") or actor.get("user_id")
-
-
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
 def dashboard(request):
-    """Player dashboard with profile and alerts."""
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    profile = PlayerModel.get_profile(player_id)
-    alerts = PlayerModel.get_alerts(player_id)
-
-    return JsonResponse({
-        'message': 'Welcome to Player Dashboard',
-        'profile': profile,
-        'alerts': alerts
-    })
-
-
-def profile(request):
-    """Get player profile."""
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    profile = PlayerModel.get_profile(player_id)
-    return JsonResponse({"profile": profile})
-
-
-def stats(request):
-    """Get player statistics."""
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    season = request.GET.get("season")
-    stats = PlayerModel.get_stats(player_id, season)
-    return JsonResponse({"stats": stats})
-
-
-def match_stats(request):
-    """Get match-by-match statistics."""
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    stats = PlayerModel.get_match_stats(player_id)
-    return JsonResponse({"match_stats": stats})
-
-
-def injuries(request):
-    """Get injury history."""
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    injuries = PlayerModel.get_injuries(player_id)
-    return JsonResponse({"injuries": injuries})
-
-
-def cards(request):
-    """Get card history."""
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    cards = PlayerModel.get_cards(player_id)
-    return JsonResponse({"cards": cards})
-
-
-def fixtures(request):
-    """Get team fixtures."""
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    fixtures = PlayerModel.get_fixtures(player_id)
-    return JsonResponse({"fixtures": fixtures})
-
-
-def standings(request):
-    """Get league standings."""
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    standings = PlayerModel.get_standings(player_id)
-    return JsonResponse({"standings": standings})
-
-
-def training_invitations(request):
-    """Get pending training invitations."""
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    invitations = PlayerModel.get_training_invitations(player_id)
-    return JsonResponse({"invitations": invitations})
+    """
+    Player dashboard.
+    GET /api/player/dashboard
+    """
+    try:
+        user = request.user
+        profile, error = PlayerModel.get_profile(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        # Get pending training invitations
+        invitations, _ = PlayerModel.get_training_invitations(user['user_ID'])
+        
+        # Get pending transfer offers (if free agent)
+        offers = []
+        if not profile['player'].get('team_ID'):
+            offers, _ = PlayerModel.get_pending_offers(user['user_ID'])
+        
+        return JsonResponse({
+            'profile': profile,
+            'training_invitations': invitations or [],
+            'transfer_offers': offers or []
+        })
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
 
 
 @csrf_exempt
-def respond_training(request, participation_id: str):
-    """Respond to training invitation."""
-    if request.method != "POST":
-        return JsonResponse({"error": "Method not allowed"}, status=405)
-
-    player_id = _get_player_id(request)
-    if not player_id:
-        return JsonResponse({"error": "Unauthorized"}, status=401)
-
-    data = parse_body(request)
-    response = data.get("response")
-
-    if not response:
-        return JsonResponse({"error": "response required"}, status=400)
-
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_profile(request):
+    """
+    Get player profile.
+    GET /api/player/profile
+    """
     try:
-        result = PlayerModel.respond_to_training(player_id, participation_id, response)
-        return JsonResponse(result)
-    except ValueError as e:
-        return JsonResponse({"error": str(e)}, status=400)
+        user = request.user
+        profile, error = PlayerModel.get_profile(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(profile)
+        
     except Exception as e:
-        return JsonResponse({"error": f"Failed: {e}"}, status=500)
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# STATISTICS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_statistics(request):
+    """
+    Get player statistics.
+    GET /api/player/stats?season_id=xxx
+    """
+    try:
+        user = request.user
+        season_id = request.GET.get('season_id')
+        
+        stats, error = PlayerModel.get_my_statistics(user['user_ID'], season_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(stats)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_match_history(request):
+    """
+    Get player match history.
+    GET /api/player/history?limit=20
+    """
+    try:
+        user = request.user
+        limit = int(request.GET.get('limit', 20))
+        
+        history, error = PlayerModel.get_match_history(user['user_ID'], limit)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'history': history})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# TRANSFER OFFERS (FREE AGENT)
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_offers(request):
+    """
+    Get pending transfer offers (for free agents).
+    GET /api/player/offers
+    """
+    try:
+        user = request.user
+        offers, error = PlayerModel.get_pending_offers(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'offers': offers})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['player'])
+def respond_to_offer(request, offer_id):
+    """
+    Accept or reject a transfer offer.
+    POST /api/player/offers/<offer_id>/respond
+    Body: { "accept": boolean }
+    """
+    try:
+        data = json.loads(request.body)
+        accept = data.get('accept', False)
+        
+        user = request.user
+        result, error = PlayerModel.respond_to_offer(user['user_ID'], offer_id, accept)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# TRAINING
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_training_invitations(request):
+    """
+    Get pending training invitations.
+    GET /api/player/training
+    """
+    try:
+        user = request.user
+        invitations, error = PlayerModel.get_training_invitations(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'invitations': invitations})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['player'])
+def respond_to_training(request, participation_id):
+    """
+    Accept or decline a training invitation.
+    POST /api/player/training/<participation_id>/respond
+    Body: { "accept": boolean }
+    """
+    try:
+        data = json.loads(request.body)
+        accept = data.get('accept', False)
+        
+        user = request.user
+        result, error = PlayerModel.respond_to_training(user['user_ID'], participation_id, accept)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# FIXTURES & STANDINGS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_fixtures(request):
+    """
+    Get team fixtures.
+    GET /api/player/fixtures
+    """
+    try:
+        user = request.user
+        fixtures, error = PlayerModel.get_team_fixtures(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'fixtures': fixtures})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_standings(request):
+    """
+    Get league standings.
+    GET /api/player/standings
+    """
+    try:
+        user = request.user
+        standings, error = PlayerModel.get_league_standings(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'standings': standings})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# MARKET STATUS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_market_status(request):
+    """
+    Get player's market status (if listed).
+    GET /api/player/market-status
+    """
+    try:
+        user = request.user
+        status, error = PlayerModel.view_market_status(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(status)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)

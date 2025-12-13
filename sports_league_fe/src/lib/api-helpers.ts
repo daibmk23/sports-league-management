@@ -8,7 +8,7 @@ export const api = apiInstance;
 // ============================================
 export const authApi = {
   login: async (email: string, password: string) => {
-    const response = await api.post('/auth/login/', { email, password });
+    const response = await api.post('/auth/login', { email, password });
     return response.data;
   },
   register: async (data: {
@@ -26,7 +26,7 @@ export const authApi = {
     years_of_experience?: number;
     specialization?: string;
   }) => {
-    const response = await api.post('/auth/register/', data);
+    const response = await api.post('/auth/register', data);
     return response.data;
   },
 };
@@ -35,19 +35,23 @@ export const authApi = {
 // ADMIN HELPERS
 // ============================================
 export const adminApi = {
-  // Dashboard
-  getDashboard: async () => {
-    const response = await api.get('/admin/dashboard/');
+  // System State
+  getAppState: async () => {
+    const response = await api.get('/admin/state');
+    return response.data.state; // unwrap backend envelope { state: { day, month, year } }
+  },
+  advanceDay: async () => {
+    const response = await api.post('/admin/advance-day');
     return response.data;
   },
 
   // League Management
   getLeagues: async () => {
-    const response = await api.get('/admin/leagues/');
+    const response = await api.get('/admin/leagues');
     return response.data;
   },
   getLeague: async (leagueId: string) => {
-    const response = await api.get(`/admin/leagues/${leagueId}/`);
+    const response = await api.get(`/admin/leagues/${leagueId}`);
     return response.data;
   },
   createLeague: async (data: {
@@ -58,106 +62,59 @@ export const adminApi = {
     start_month: number;
     start_year: number;
   }) => {
-    const response = await api.post('/admin/leagues/create/', data);
+    const response = await api.post('/admin/leagues/create', data);
     return response.data;
   },
-  startLeague: async (leagueId: string) => {
-    const response = await api.post(`/admin/leagues/${leagueId}/start/`);
+  checkSeasonConditions: async (leagueId: string) => {
+    const response = await api.get(`/admin/leagues/${leagueId}/season-check`);
     return response.data;
   },
-  advanceDay: async (leagueId: string) => {
-    const response = await api.post(`/admin/leagues/${leagueId}/advance/`);
+  startSeason: async (leagueId: string) => {
+    const response = await api.post(`/admin/leagues/${leagueId}/start-season`);
     return response.data;
   },
-  advanceAllLeagues: async () => {
-    const response = await api.post('/admin/advance-all/');
+  getFixtures: async (leagueId: string, week?: number) => {
+    const url = week 
+      ? `/admin/leagues/${leagueId}/fixtures?week=${week}` 
+      : `/admin/leagues/${leagueId}/fixtures`;
+    const response = await api.get(url);
+    return { matches: response.data.fixtures || [] };
+  },
+  getStandings: async (leagueId: string) => {
+    const response = await api.get(`/admin/leagues/${leagueId}/standings`);
+    return response.data;
+  },
+  getTopScorers: async (leagueId: string) => {
+    const response = await api.get(`/admin/leagues/${leagueId}/top-scorers`);
+    return response.data;
+  },
+  getReferees: async (leagueId: string) => {
+    const response = await api.get(`/admin/leagues/${leagueId}/referees`);
     return response.data;
   },
 
-  // Team Management
-  getTeams: async (leagueId: string) => {
-    const response = await api.get(`/admin/leagues/${leagueId}/teams/`);
+  // Teams
+  getTeams: async () => {
+    const response = await api.get('/admin/teams');
     return response.data;
   },
   createTeam: async (data: {
     name: string;
-    league_id: string;
+    league_ID: string;
     budget: number;
     stadium_name?: string;
     stadium_city?: string;
     stadium_capacity?: number;
   }) => {
-    const response = await api.post('/admin/teams/create/', data);
-    return response.data;
-  },
-  getTeamSquad: async (teamId: string) => {
-    const response = await api.get(`/admin/teams/${teamId}/squad/`);
+    const response = await api.post('/admin/teams/create', data);
     return response.data;
   },
 
-  // Fixture Management
-  getFixtures: async (leagueId: string, week?: number) => {
-    const url = week 
-      ? `/admin/leagues/${leagueId}/fixtures/?week=${week}` 
-      : `/admin/leagues/${leagueId}/fixtures/`;
-    const response = await api.get(url);
-    return response.data;
-  },
-  getMatchDetail: async (matchId: string) => {
-    const response = await api.get(`/admin/matches/${matchId}/`);
-    return response.data;
-  },
-
-  // Referee Management
-  getReferees: async (leagueId?: string) => {
-    const url = leagueId ? `/admin/leagues/${leagueId}/referees/` : '/admin/referees/';
-    const response = await api.get(url);
-    return response.data;
-  },
+  // Match Management
   assignReferee: async (matchId: string, refereeId: string) => {
-    const response = await api.post(`/admin/matches/${matchId}/assign-referee/`, {
-      referee_id: refereeId,
+    const response = await api.post(`/admin/matches/${matchId}/assign-referee`, {
+      referee_ID: refereeId,
     });
-    return response.data;
-  },
-
-  // Standings
-  getStandings: async (leagueId: string) => {
-    const response = await api.get(`/admin/leagues/${leagueId}/standings/`);
-    return response.data;
-  },
-
-  // Player History
-  getPlayerCardHistory: async (playerId: string) => {
-    const response = await api.get(`/admin/players/${playerId}/cards/`);
-    return response.data;
-  },
-  getPlayerInjuryHistory: async (playerId: string) => {
-    const response = await api.get(`/admin/players/${playerId}/injuries/`);
-    return response.data;
-  },
-
-  // Transfer Window
-  setTransferWindow: async (leagueId: string, action: 'open' | 'close') => {
-    const response = await api.post(`/admin/leagues/${leagueId}/transfer-window/`, { action });
-    return response.data;
-  },
-
-  // Season History
-  getSeasonHistory: async (leagueId: string) => {
-    const response = await api.get(`/admin/leagues/${leagueId}/seasons/`);
-    return response.data;
-  },
-
-  // App State
-  getAppState: async () => {
-    const response = await api.get('/admin/app-state/');
-    return response.data;
-  },
-
-  // League Readiness Check
-  checkLeagueReadiness: async (leagueId: string) => {
-    const response = await api.get(`/admin/leagues/${leagueId}/readiness/`);
     return response.data;
   },
 };
@@ -168,121 +125,92 @@ export const adminApi = {
 export const coachApi = {
   // Dashboard
   getDashboard: async () => {
-    const response = await api.get('/coach/dashboard/');
-    return response.data;
-  },
-
-  // Team Info
-  getTeamInfo: async () => {
-    const response = await api.get('/coach/team/');
+    const response = await api.get('/coach/dashboard');
     return response.data;
   },
 
   // Squad Management
   getSquad: async () => {
-    const response = await api.get('/coach/squad/');
+    const response = await api.get('/coach/squad');
+    return response.data;
+  },
+  listPlayer: async (playerId: string, askingPrice: number) => {
+    const response = await api.post('/coach/squad/list', {
+      player_ID: playerId,
+      asking_price: askingPrice,
+    });
+    return response.data;
+  },
+  unlistPlayer: async (playerId: string) => {
+    const response = await api.post('/coach/squad/unlist', {
+      player_ID: playerId,
+    });
     return response.data;
   },
 
   // Market & Transfers
   getMarket: async () => {
-    const response = await api.get('/coach/market/');
+    const response = await api.get('/coach/market');
     return response.data;
   },
-  makeOffer: async (listingId: string, offeredPrice: number) => {
-    const response = await api.post('/coach/market/offer/', {
-      listing_id: listingId,
+  makeOffer: async (playerId: string, offeredPrice: number, offeredWage: number, contractYears: number) => {
+    const response = await api.post('/coach/market/offer', {
+      player_ID: playerId,
       offered_price: offeredPrice,
+      offered_wage: offeredWage,
+      contract_years: contractYears,
     });
     return response.data;
   },
-  createOffer: async (data: {
-    listing_id: string;
-    offered_price: number;
-    offered_wage: number;
-    contract_end_date: string;
-  }) => {
-    const response = await api.post('/coach/market/offer/', data);
+  getIncomingOffers: async () => {
+    const response = await api.get('/coach/offers/incoming');
     return response.data;
   },
-  getMyOffers: async () => {
-    const response = await api.get('/coach/market/offers/');
+  respondToOffer: async (offerId: string, accept: boolean) => {
+    const response = await api.post(`/coach/offers/${offerId}/respond`, {
+      accept: accept,
+    });
     return response.data;
   },
-  releasePlayer: async (playerId: string) => {
-    const response = await api.post('/coach/squad/release/', { player_id: playerId });
+
+  // Matches & Lineups
+  getMatches: async () => {
+    const response = await api.get('/coach/matches');
+    return response.data;
+  },
+  getAvailablePlayers: async (matchId: string) => {
+    const response = await api.get(`/coach/matches/${matchId}/available`);
+    return response.data;
+  },
+  submitLineup: async (matchId: string, playerIds: string[]) => {
+    const response = await api.post(`/coach/matches/${matchId}/lineup`, {
+      player_ids: playerIds,
+    });
     return response.data;
   },
 
   // Training
   getTrainings: async () => {
-    const response = await api.get('/coach/trainings/');
+    const response = await api.get('/coach/trainings');
     return response.data;
   },
   createTraining: async (data: {
-    training_type?: string;
-    focus_area?: string;
-    training_day?: number;
-    training_month?: number;
-    training_year?: number;
-    training_time?: string;
-    day?: number;
-    month?: number;
-    year?: number;
-    duration?: number;
+    day: number;
+    month: number;
+    year: number;
+    training_time: string;
+    duration_minutes: number;
+    training_type: string;
     description?: string;
     player_ids?: string[];
-    invited_players?: string[];
   }) => {
-    // Normalize the data for the API
-    const normalizedData = {
-      training_type: data.training_type || data.focus_area || 'general',
-      day: data.day || data.training_day,
-      month: data.month || data.training_month,
-      year: data.year || data.training_year,
-      training_time: data.training_time,
-      duration: data.duration,
-      description: data.description,
-      player_ids: data.player_ids || data.invited_players || [],
-    };
-    const response = await api.post('/coach/trainings/', normalizedData);
-    return response.data;
-  },
-  getTrainingParticipants: async (trainingId: string) => {
-    const response = await api.get(`/coach/trainings/${trainingId}/participants/`);
+    const response = await api.post('/coach/trainings', data);
     return response.data;
   },
 
-  // Match & Lineup
-  getUpcomingMatches: async () => {
-    const response = await api.get('/coach/matches/upcoming/');
-    return response.data;
-  },
-  submitLineup: async (matchId: string, playerIds: string[]) => {
-    const response = await api.post(`/coach/matches/${matchId}/lineup/`, {
-      player_ids: playerIds,
-    });
-    return response.data;
-  },
-  getMatchEvents: async (matchId: string) => {
-    const response = await api.get(`/coach/matches/${matchId}/events/`);
-    return response.data;
-  },
-  requestMedicalApproval: async (playerId: string, matchId: string) => {
-    const response = await api.post('/coach/medical-approval/request/', {
-      player_id: playerId,
-      match_id: matchId,
-    });
-    return response.data;
-  },
-
-  // Fixtures & Standings
-  getFixtures: async () => {
-    const response = await api.get('/coach/fixtures/');
-    return response.data;
-  },
+  // Standings
   getStandings: async () => {
-    const response = await api.get('/coach/standings/');
+    const response = await api.get('/coach/standings');
     return response.data;
   },
 };
@@ -293,197 +221,49 @@ export const coachApi = {
 export const playerApi = {
   // Dashboard
   getDashboard: async () => {
-    const response = await api.get('/player/dashboard/');
+    const response = await api.get('/player/dashboard');
     return response.data;
   },
 
   // Profile
   getProfile: async () => {
-    const response = await api.get('/player/profile/');
+    const response = await api.get('/player/profile');
     return response.data;
   },
 
   // Stats
-  getStats: async (season?: string) => {
-    const url = season ? `/player/stats/?season=${season}` : '/player/stats/';
-    const response = await api.get(url);
-    return response.data;
-  },
-  getMatchStats: async () => {
-    const response = await api.get('/player/match-stats/');
-    return response.data;
-  },
-
-  // History
-  getInjuries: async () => {
-    const response = await api.get('/player/injuries/');
-    return response.data;
-  },
-  getCards: async () => {
-    const response = await api.get('/player/cards/');
-    return response.data;
-  },
-
-  // Team Info
-  getFixtures: async () => {
-    const response = await api.get('/player/fixtures/');
-    return response.data;
-  },
-  getStandings: async () => {
-    const response = await api.get('/player/standings/');
+  getStats: async () => {
+    const response = await api.get('/player/stats');
     return response.data;
   },
 
   // Transfer
-  getTransferStatus: async () => {
-    const response = await api.get('/player/transfer/status/');
+  getTransferOffers: async () => {
+    const response = await api.get('/player/offers');
     return response.data;
   },
-  requestTransferListing: async () => {
-    const response = await api.post('/player/transfer/request/');
+  respondToOffer: async (offerId: string, accept: boolean) => {
+    const response = await api.post(`/player/offers/${offerId}/respond`, {
+      accept: accept,
+    });
     return response.data;
   },
 
   // Training
-  getTrainingInvitations: async () => {
-    const response = await api.get('/player/training/invitations/');
+  getTrainings: async () => {
+    const response = await api.get('/player/trainings');
     return response.data;
   },
-  respondToTraining: async (participationId: string, response: boolean | 'attending' | 'not_attending' | 'accept' | 'reject') => {
-    // Normalize various formats to API expected format
-    let responseStr: string;
-    if (typeof response === 'boolean') {
-      responseStr = response ? 'attending' : 'not_attending';
-    } else if (response === 'accept') {
-      responseStr = 'attending';
-    } else if (response === 'reject') {
-      responseStr = 'not_attending';
-    } else {
-      responseStr = response;
-    }
-    const res = await api.post(`/player/training/${participationId}/respond/`, { response: responseStr });
-    return res.data;
-  },
-};
-
-// ============================================
-// MEDICAL STAFF HELPERS
-// ============================================
-export const medicalApi = {
-  // Dashboard
-  getDashboard: async () => {
-    const response = await api.get('/medical/dashboard/');
-    return response.data;
-  },
-
-  // Team Info
-  getTeamInfo: async () => {
-    const response = await api.get('/medical/team/');
-    return response.data;
-  },
-  getTeamPlayers: async () => {
-    const response = await api.get('/medical/players/');
-    return response.data;
-  },
-  getPlayers: async () => {
-    const response = await api.get('/medical/players/');
-    return response.data;
-  },
-
-  // Injuries
-  getInjuries: async () => {
-    const response = await api.get('/medical/injuries/');
-    return response.data;
-  },
-  getActiveInjuries: async () => {
-    const response = await api.get('/medical/injuries/active/');
-    return response.data;
-  },
-  getCurrentInjuries: async () => {
-    const response = await api.get('/medical/injuries/');
-    return response.data;
-  },
-  getInjuryHistory: async () => {
-    const response = await api.get('/medical/injuries/history/');
-    return response.data;
-  },
-  reportInjury: async (
-    playerId: string, 
-    injuryType: string, 
-    severity?: string, 
-    expectedRecovery?: string | number, 
-    notes?: string
-  ) => {
-    const response = await api.post('/medical/injuries/', {
-      player_id: playerId,
-      injury_type: injuryType,
-      severity,
-      estimated_recovery_days: typeof expectedRecovery === 'string' 
-        ? parseInt(expectedRecovery) || 7 
-        : expectedRecovery || 7,
-      medical_notes: notes,
-    });
-    return response.data;
-  },
-  clearInjury: async (injuryId: string) => {
-    const response = await api.post(`/medical/injuries/${injuryId}/clear/`);
-    return response.data;
-  },
-  addInjury: async (data: {
-    player_id: string;
-    injury_type: string;
-    start_day: number;
-    start_month: number;
-    start_year: number;
-    estimated_recovery_days: number;
-    medical_notes?: string;
-  }) => {
-    const response = await api.post('/medical/injuries/', data);
-    return response.data;
-  },
-  markRecovered: async (injuryId: string) => {
-    const response = await api.post(`/medical/injuries/${injuryId}/recover/`);
-    return response.data;
-  },
-  treatInjury: async (injuryId: string, daysToReduce: number, notes?: string) => {
-    const response = await api.post(`/medical/injuries/${injuryId}/treat/`, {
-      days_to_reduce: daysToReduce,
-      notes,
+  respondToTraining: async (participationId: string, attending: boolean) => {
+    const response = await api.post(`/player/trainings/${participationId}/respond`, {
+      attending: attending,
     });
     return response.data;
   },
 
-  // Medical Approvals
-  getApprovalRequests: async () => {
-    const response = await api.get('/medical/approvals/');
-    return response.data;
-  },
-  getPendingApprovals: async () => {
-    const response = await api.get('/medical/approvals/');
-    return response.data;
-  },
-  processApproval: async (requestId: string, approved: boolean, notes?: string) => {
-    const response = await api.post(`/medical/approvals/${requestId}/respond/`, {
-      approved,
-      notes,
-    });
-    return response.data;
-  },
-  respondToApproval: async (approvalId: string, approved: boolean, notes?: string) => {
-    const response = await api.post(`/medical/approvals/${approvalId}/respond/`, {
-      approved,
-      notes,
-    });
-    return response.data;
-  },
-
-  // Team Info
-  getFixtures: async () => {
-    const response = await api.get('/medical/fixtures/');
-    return response.data;
-  },
-  getStandings: async () => {
-    const response = await api.get('/medical/standings/');
+  // Matches
+  getMatches: async () => {
+    const response = await api.get('/player/matches');
     return response.data;
   },
 };
@@ -494,98 +274,110 @@ export const medicalApi = {
 export const refereeApi = {
   // Dashboard
   getDashboard: async () => {
-    const response = await api.get('/referee/dashboard/');
+    const response = await api.get('/referee/dashboard');
     return response.data;
   },
 
   // Matches
-  getMatches: async (season?: string, status?: string) => {
-    let url = '/referee/matches/';
-    const params = new URLSearchParams();
-    if (season) params.append('season', season);
-    if (status) params.append('status', status);
-    if (params.toString()) url += `?${params.toString()}`;
-    const response = await api.get(url);
+  getAssignedMatches: async () => {
+    const response = await api.get('/referee/matches');
     return response.data;
   },
-  getTodaysMatch: async () => {
-    const response = await api.get('/referee/matches/today/');
+  getTodaysMatches: async () => {
+    const response = await api.get('/referee/matches/today');
     return response.data;
   },
-  getMatchDetail: async (matchId: string) => {
-    const response = await api.get(`/referee/matches/${matchId}/`);
-    return response.data;
-  },
-  getMatchPlayers: async (matchId: string) => {
-    const response = await api.get(`/referee/matches/${matchId}/players/`);
-    return response.data;
-  },
-
-  // Match Control
-  startMatch: async (matchId: string) => {
-    const response = await api.post(`/referee/matches/${matchId}/start/`);
-    return response.data;
-  },
-  endMatch: async (matchId: string) => {
-    const response = await api.post(`/referee/matches/${matchId}/end/`);
+  getMatchDetails: async (matchId: string) => {
+    const response = await api.get(`/referee/matches/${matchId}`);
     return response.data;
   },
 
   // Events
-  recordGoal: async (matchId: string, data: {
-    player_id: string;
-    minute: number;
-    assist_player_id?: string;
+  addEvent: async (matchId: string, data: {
+    event_type: string;
+    event_minute: number;
+    player_id?: string;
+    secondary_player_id?: string;
+    description?: string;
   }) => {
-    const response = await api.post(`/referee/matches/${matchId}/goal/`, data);
+    const response = await api.post(`/referee/matches/${matchId}/events`, data);
     return response.data;
   },
-  recordCard: async (matchId: string, data: {
-    player_id: string;
-    card_type: 'Yellow' | 'Red' | 'Yellow-Red';
-    minute: number;
-    reason?: string;
-  }) => {
-    const response = await api.post(`/referee/matches/${matchId}/card/`, data);
-    return response.data;
-  },
-  recordInjury: async (matchId: string, data: {
-    player_id: string;
-    minute: number;
-    injury_type: string;
-    severity: 'minor' | 'moderate' | 'severe';
-    recovery_days: number;
-  }) => {
-    const response = await api.post(`/referee/matches/${matchId}/injury/`, data);
+  deleteEvent: async (eventId: string) => {
+    const response = await api.delete(`/referee/events/${eventId}`);
     return response.data;
   },
 
-  // Additional methods for referee dashboard
-  getProfile: async () => {
-    const response = await api.get('/referee/profile/');
+  // Match Control
+  finalizeMatch: async (matchId: string) => {
+    const response = await api.post(`/referee/matches/${matchId}/finalize`);
     return response.data;
   },
-  getAssignedMatches: async () => {
-    const response = await api.get('/referee/matches/assigned/');
+
+  // Stats
+  getStats: async () => {
+    const response = await api.get('/referee/stats');
     return response.data;
   },
-  getMatchEvents: async (matchId: string) => {
-    const response = await api.get(`/referee/matches/${matchId}/events/`);
+};
+
+// ============================================
+// MEDICAL STAFF HELPERS
+// ============================================
+export const medicalApi = {
+  // Dashboard
+  getDashboard: async () => {
+    const response = await api.get('/medical/dashboard');
     return response.data;
   },
-  addEvent: async (matchId: string, eventData: {
-    event_type: string;
-    player_id?: string;
-    team: string;
-    minute: number;
-    card_type?: string;
-    reason?: string;
-    assist_player_id?: string;
-    injury_type?: string;
-    severity?: string;
-    recovery_days?: number;
+
+  // Players & Injuries
+  getPlayers: async () => {
+    const response = await api.get('/medical/players');
+    return response.data;
+  },
+  getInjuredPlayers: async () => {
+    const response = await api.get('/medical/injured');
+    return response.data;
+  },
+  getInjuries: async () => {
+    // Alias for get injured players
+    const response = await api.get('/medical/injured');
+    return response.data;
+  },
+  reportInjury: async (data: {
+    player_ID: string;
+    injury_description: string;
+    recovery_days: number;
   }) => {
-    const response = await api.post(`/referee/matches/${matchId}/event/`, eventData);
+    const response = await api.post(`/medical/players/${data.player_ID}/injury`, data);
+    return response.data;
+  },
+  clearInjury: async (playerId: string) => {
+    const response = await api.post(`/medical/players/${playerId}/clear-injury`);
+    return response.data;
+  },
+
+  // Approvals
+  getPendingApprovals: async () => {
+    const response = await api.get('/medical/approvals');
+    return response.data;
+  },
+  respondToApproval: async (approvalId: string, approved: boolean, notes?: string) => {
+    const response = await api.post(`/medical/approvals/${approvalId}/respond`, {
+      approved: approved,
+      notes: notes,
+    });
+    return response.data;
+  },
+
+  // Fixtures & Standings
+  getFixtures: async () => {
+    const response = await api.get('/medical/fixtures');
+    return response.data;
+  },
+  getStandings: async () => {
+    const response = await api.get('/medical/standings');
     return response.data;
   },
 };

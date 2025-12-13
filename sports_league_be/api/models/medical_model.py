@@ -1,240 +1,332 @@
+"""
+Medical Staff Model
+Handles all medical operations: injury management, approval requests.
+"""
 import uuid
-from typing import Optional
-from api.utils.db_utils import execute_query
+from datetime import date
+from .db_utils import execute_query
+from .base_model import BaseModel
 from django.db import connection
 
 
-class MedicalModel:
-    """Model for Medical Staff operations."""
-
+class MedicalModel(BaseModel):
+    """Model for medical staff operations."""
+    
     @staticmethod
-    def get_staff_team(staff_id: str):
-        """Get team info for medical staff."""
-        sql = """
-            SELECT ms.team_ID, ms.years_of_experience, ms.specialization,
-                   t.name as team_name, t.league_ID,
-                   l.name as league_name, l.season,
-                   c.user_ID as coach_id, uc.user_name as coach_name
+    def get_medical_by_user_id(user_id: str):
+        """Get medical staff details by user ID."""
+        return execute_query("""
+            SELECT ms.*, u.user_name, u.email,
+                   t.name as team_name, t.team_ID, t.league_ID,
+                   l.name as league_name
             FROM medical_staff ms
+            JOIN user u ON ms.user_ID = u.user_ID
             JOIN team t ON ms.team_ID = t.team_ID
             JOIN league l ON t.league_ID = l.league_ID
-            LEFT JOIN coach c ON t.team_ID = c.team_ID
-            LEFT JOIN user uc ON c.user_ID = uc.user_ID
             WHERE ms.user_ID = %s
-        """
-        result = execute_query(sql, [staff_id])
-        return result[0] if result else None
-
+        """, [user_id], fetch_one=True)
+    
+    # =====================================================
+    # INJURY MANAGEMENT
+    # =====================================================
+    
     @staticmethod
-    def get_current_injuries(staff_id: str):
-        """Get currently injured players in the team."""
-        team_info = MedicalModel.get_staff_team(staff_id)
-        if not team_info:
-            return []
-
-        sql = """
-            SELECT 
-                pi.injury_ID,
-                pi.player_ID,
-                u.user_name as player_name,
-                p.position,
-                pi.severity,
-                pi.body_part,
-                pi.injury_date,
-                pi.expected_recovery_date,
-                DATEDIFF(pi.expected_recovery_date, CURDATE()) as days_until_recovery,
-                (SELECT COUNT(*) FROM medical_treatment mt WHERE mt.injury_ID = pi.injury_ID) as treatments_given
-            FROM player_injury pi
-            JOIN player p ON pi.player_ID = p.user_ID
+    def get_team_players(user_id: str):
+        """Get all players in the team with their health status."""
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        return execute_query("""
+            SELECT p.*, u.user_name, u.email
+            FROM player p
             JOIN user u ON p.user_ID = u.user_ID
-            JOIN player_contract pc ON p.user_ID = pc.player_ID AND pc.is_active = TRUE
-            WHERE pc.team_ID = %s AND pi.is_recovered = FALSE
-            ORDER BY pi.expected_recovery_date
-        """
-        return execute_query(sql, [team_info['team_ID']])
-
+            WHERE p.team_ID = %s
+            ORDER BY p.is_injured DESC, u.user_name
+        """, [medical['team_ID']]), None
+    
     @staticmethod
-    def get_all_injuries(staff_id: str):
-        """Get all injury history for team players."""
-        team_info = MedicalModel.get_staff_team(staff_id)
-        if not team_info:
-            return []
-
-        sql = """
-            SELECT 
-                pi.injury_ID,
-                pi.player_ID,
-                u.user_name as player_name,
-                p.position,
-                pi.severity,
-                pi.body_part,
-                pi.injury_date,
-                pi.expected_recovery_date,
-                pi.actual_recovery_date,
-                pi.is_recovered
-            FROM player_injury pi
-            JOIN player p ON pi.player_ID = p.user_ID
+    def get_injured_players(user_id: str):
+        """Get all injured players in the team."""
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        return execute_query("""
+            SELECT p.*, u.user_name,
+                   (SELECT COUNT(*) FROM medical_approval_request mar
+                    WHERE mar.player_ID = p.player_ID AND mar.status = 'pending') as pending_requests
+            FROM player p
             JOIN user u ON p.user_ID = u.user_ID
-            JOIN player_contract pc ON p.user_ID = pc.player_ID AND pc.is_active = TRUE
-            WHERE pc.team_ID = %s
-            ORDER BY pi.injury_date DESC
-        """
-        return execute_query(sql, [team_info['team_ID']])
-
+            WHERE p.team_ID = %s AND p.is_injured = TRUE
+            ORDER BY p.injury_recovery_year, p.injury_recovery_month, p.injury_recovery_day
+        """, [medical['team_ID']]), None
+    
     @staticmethod
-    def apply_treatment(staff_id: str, injury_id: str, days_reduced: int, notes: str = None):
-        """Apply treatment to reduce recovery time."""
-        team_info = MedicalModel.get_staff_team(staff_id)
-        if not team_info:
-            raise ValueError("Medical staff not found")
-
-        # Get injury
-        injury = execute_query("""
-            SELECT pi.*, pc.team_ID
-            FROM player_injury pi
-            JOIN player_contract pc ON pi.player_ID = pc.player_ID AND pc.is_active = TRUE
-            WHERE pi.injury_ID = %s AND pi.is_recovered = FALSE
-        """, [injury_id])
-
-        if not injury:
-            raise ValueError("Injury not found or already recovered")
-
-        injury = injury[0]
-
-        if injury['team_ID'] != team_info['team_ID']:
-            raise ValueError("Player not in your team")
-
-        # Calculate reduction based on experience
-        max_reduction = min(days_reduced, team_info['years_of_experience'] + 1)
-
-        treatment_id = uuid.uuid4().hex[:8]
-
+    def update_injury(user_id: str, player_id: str, injury_type: str = None,
+                     recovery_day: int = None, recovery_month: int = None, recovery_year: int = None):
+        """Update injury details for a player."""
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        # Check player is in team
+        player = execute_query("""
+            SELECT * FROM player WHERE player_ID = %s AND team_ID = %s
+        """, [player_id, medical['team_ID']], fetch_one=True)
+        
+        if not player:
+            return None, "Player not found in your team"
+        
+        if not player['is_injured']:
+            return None, "Player is not injured"
+        
+        # Validate recovery date is in future
+        if recovery_day and recovery_month and recovery_year:
+            sys_date = MedicalModel.get_system_date()
+            recovery_date = date(recovery_year, recovery_month, recovery_day)
+            current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
+            
+            if recovery_date < current_date:
+                return None, "Recovery date must be today or in the future"
+        
         with connection.cursor() as cursor:
-            # Create treatment record
-            cursor.execute("""
-                INSERT INTO medical_treatment 
-                (treatment_ID, injury_ID, medical_staff_ID, treatment_date, days_reduced, notes)
-                VALUES (%s, %s, %s, CURDATE(), %s, %s)
-            """, [treatment_id, injury_id, staff_id, max_reduction, notes])
-
-            # Update expected recovery date
-            cursor.execute("""
-                UPDATE player_injury 
-                SET expected_recovery_date = DATE_SUB(expected_recovery_date, INTERVAL %s DAY)
-                WHERE injury_ID = %s
-            """, [max_reduction, injury_id])
-
-            # Check if recovered
-            cursor.execute("""
-                UPDATE player_injury 
-                SET is_recovered = TRUE, actual_recovery_date = CURDATE()
-                WHERE injury_ID = %s AND expected_recovery_date <= CURDATE()
-            """, [injury_id])
-
-        return {
-            'message': 'Treatment applied',
-            'treatment_id': treatment_id,
-            'days_reduced': max_reduction
-        }
-
+            updates = []
+            params = []
+            
+            if injury_type is not None:
+                updates.append("injury_description = %s")
+                params.append(injury_type)
+            
+            if recovery_day is not None:
+                updates.append("injury_recovery_day = %s")
+                params.append(recovery_day)
+            
+            if recovery_month is not None:
+                updates.append("injury_recovery_month = %s")
+                params.append(recovery_month)
+            
+            if recovery_year is not None:
+                updates.append("injury_recovery_year = %s")
+                params.append(recovery_year)
+            
+            if updates:
+                params.append(player_id)
+                cursor.execute(f"""
+                    UPDATE player SET {', '.join(updates)} WHERE player_ID = %s
+                """, params)
+        
+        return {'success': True}, None
+    
     @staticmethod
-    def get_pending_approvals(staff_id: str):
-        """Get pending medical approval requests."""
-        team_info = MedicalModel.get_staff_team(staff_id)
-        if not team_info:
-            return []
-
-        sql = """
-            SELECT 
-                ma.approval_ID,
-                ma.player_ID,
-                u.user_name as player_name,
-                p.position,
-                ma.match_ID,
-                CONCAT(m.match_year, '-', LPAD(m.match_month, 2, '0'), '-', LPAD(m.match_day, 2, '0')) as match_date,
-                ht.name as home_team, at.name as away_team,
-                ma.requested_at,
-                pi.severity as injury_severity,
-                pi.body_part,
-                pi.expected_recovery_date
-            FROM medical_approval ma
-            JOIN player p ON ma.player_ID = p.user_ID
+    def clear_injury(user_id: str, player_id: str):
+        """Clear injury status for a player (mark as recovered)."""
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        player = execute_query("""
+            SELECT * FROM player WHERE player_ID = %s AND team_ID = %s
+        """, [player_id, medical['team_ID']], fetch_one=True)
+        
+        if not player:
+            return None, "Player not found in your team"
+        
+        if not player['is_injured']:
+            return None, "Player is not injured"
+        
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                UPDATE player 
+                SET is_injured = FALSE, injury_type = NULL, injury_description = NULL,
+                    injury_recovery_day = NULL, injury_recovery_month = NULL, injury_recovery_year = NULL
+                WHERE player_ID = %s
+            """, [player_id])
+            
+            # Auto-reject pending approval requests since player is now healthy
+            cursor.execute("""
+                UPDATE medical_approval_request 
+                SET status = 'rejected', response_notes = 'Player recovered'
+                WHERE player_ID = %s AND status = 'pending'
+            """, [player_id])
+        
+        return {'success': True, 'message': 'Player marked as recovered'}, None
+    
+    @staticmethod
+    def set_injury_from_match(user_id: str, player_id: str, injury_type: str,
+                               recovery_day: int, recovery_month: int, recovery_year: int):
+        """
+        Set injury for a player after match injury event.
+        Called after referee reports injury during match.
+        """
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        player = execute_query("""
+            SELECT * FROM player WHERE player_ID = %s AND team_ID = %s
+        """, [player_id, medical['team_ID']], fetch_one=True)
+        
+        if not player:
+            return None, "Player not found in your team"
+        
+        # Validate recovery date
+        sys_date = MedicalModel.get_system_date()
+        recovery_date = date(recovery_year, recovery_month, recovery_day)
+        current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
+        
+        if recovery_date < current_date:
+            return None, "Recovery date must be today or in the future"
+        
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                UPDATE player 
+                SET is_injured = TRUE, injury_description = %s,
+                    injury_recovery_day = %s, injury_recovery_month = %s, injury_recovery_year = %s
+                WHERE player_ID = %s
+            """, [injury_type, recovery_day, recovery_month, recovery_year, player_id])
+        
+        return {'success': True}, None
+    
+    # =====================================================
+    # MEDICAL APPROVAL REQUESTS
+    # =====================================================
+    
+    @staticmethod
+    def get_pending_approvals(user_id: str):
+        """Get pending medical approval requests from coach."""
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        return execute_query("""
+            SELECT mar.*, 
+                   p.player_ID, u.user_name as player_name, p.injury_description,
+                   p.injury_recovery_day, p.injury_recovery_month, p.injury_recovery_year,
+                   m.match_day, m.match_month, m.match_year,
+                   ht.name as home_team, at.name as away_team
+            FROM medical_approval_request mar
+            JOIN player p ON mar.player_ID = p.player_ID
             JOIN user u ON p.user_ID = u.user_ID
-            JOIN `match` m ON ma.match_ID = m.match_ID
+            JOIN `match` m ON mar.match_ID = m.match_ID
             JOIN team ht ON m.home_team_ID = ht.team_ID
             JOIN team at ON m.away_team_ID = at.team_ID
-            JOIN player_contract pc ON p.user_ID = pc.player_ID AND pc.is_active = TRUE
-            LEFT JOIN player_injury pi ON p.user_ID = pi.player_ID AND pi.is_recovered = FALSE
-            WHERE pc.team_ID = %s AND ma.status = 'pending'
-            ORDER BY ma.requested_at
-        """
-        return execute_query(sql, [team_info['team_ID']])
-
+            WHERE p.team_ID = %s AND mar.status = 'pending'
+            ORDER BY m.match_year, m.match_month, m.match_day
+        """, [medical['team_ID']]), None
+    
     @staticmethod
-    def respond_to_approval(staff_id: str, approval_id: str, approved: bool, notes: str = None):
+    def respond_to_approval(user_id: str, request_id: str, approve: bool, notes: str = None):
         """Approve or reject a medical approval request."""
-        team_info = MedicalModel.get_staff_team(staff_id)
-        if not team_info:
-            raise ValueError("Medical staff not found")
-
-        # Verify approval exists and belongs to team
-        approval = execute_query("""
-            SELECT ma.*, pc.team_ID
-            FROM medical_approval ma
-            JOIN player_contract pc ON ma.player_ID = pc.player_ID AND pc.is_active = TRUE
-            WHERE ma.approval_ID = %s AND ma.status = 'pending'
-        """, [approval_id])
-
-        if not approval:
-            raise ValueError("Approval not found or already processed")
-
-        approval = approval[0]
-
-        if approval['team_ID'] != team_info['team_ID']:
-            raise ValueError("Player not in your team")
-
-        status = 'approved' if approved else 'rejected'
-
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        # Verify request belongs to a player in medical's team
+        request = execute_query("""
+            SELECT mar.*, p.team_ID
+            FROM medical_approval_request mar
+            JOIN player p ON mar.player_ID = p.player_ID
+            WHERE mar.request_ID = %s AND mar.status = 'pending'
+        """, [request_id], fetch_one=True)
+        
+        if not request:
+            return None, "Request not found or already processed"
+        
+        if request['team_ID'] != medical['team_ID']:
+            return None, "Player not in your team"
+        
+        status = 'approved' if approve else 'rejected'
+        
         with connection.cursor() as cursor:
             cursor.execute("""
-                UPDATE medical_approval 
-                SET status = %s, medical_staff_ID = %s, notes = %s
-                WHERE approval_ID = %s
-            """, [status, staff_id, notes, approval_id])
-
-        return {'message': f'Approval {status}'}
-
+                UPDATE medical_approval_request 
+                SET status = %s, medical_staff_ID = %s, 
+                    response_notes = %s, responded_at = NOW()
+                WHERE request_ID = %s
+            """, [status, medical['medical_staff_ID'], notes, request_id])
+        
+        return {'success': True, 'status': status}, None
+    
     @staticmethod
-    def get_team_fixtures(staff_id: str):
-        """Get team fixtures."""
-        team_info = MedicalModel.get_staff_team(staff_id)
-        if not team_info:
-            return []
-
-        sql = """
-            SELECT 
-                m.match_ID, m.match_week, m.match_day, m.match_month, m.match_year,
-                m.home_score, m.away_score, m.status,
-                m.home_team_ID, ht.name as home_team_name,
-                m.away_team_ID, at.name as away_team_name
+    def get_approval_history(user_id: str):
+        """Get history of all approval requests for the team."""
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        return execute_query("""
+            SELECT mar.*, 
+                   u.user_name as player_name,
+                   m.match_day, m.match_month, m.match_year,
+                   ht.name as home_team, at.name as away_team
+            FROM medical_approval_request mar
+            JOIN player p ON mar.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN `match` m ON mar.match_ID = m.match_ID
+            JOIN team ht ON m.home_team_ID = ht.team_ID
+            JOIN team at ON m.away_team_ID = at.team_ID
+            WHERE p.team_ID = %s
+            ORDER BY mar.created_at DESC
+        """, [medical['team_ID']]), None
+    
+    # =====================================================
+    # FIXTURES & STANDINGS (VIEW ONLY)
+    # =====================================================
+    
+    @staticmethod
+    def get_team_fixtures(user_id: str):
+        """Get fixtures for medical staff's team."""
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        return execute_query("""
+            SELECT m.*, 
+                   ht.name as home_team_name, at.name as away_team_name,
+                   CASE WHEN m.home_team_ID = %s THEN 'home' ELSE 'away' END as team_side
             FROM `match` m
             JOIN team ht ON m.home_team_ID = ht.team_ID
             JOIN team at ON m.away_team_ID = at.team_ID
-            WHERE m.league_ID = %s
+            WHERE m.home_team_ID = %s OR m.away_team_ID = %s
             ORDER BY m.match_year, m.match_month, m.match_day
-        """
-        return execute_query(sql, [team_info['league_ID']])
-
+        """, [medical['team_ID'], medical['team_ID'], medical['team_ID']]), None
+    
     @staticmethod
-    def get_standings(staff_id: str):
-        """Get league standings."""
-        team_info = MedicalModel.get_staff_team(staff_id)
-        if not team_info:
-            return []
-
-        sql = """
-            SELECT * FROM league_standings 
-            WHERE league_ID = %s 
-            ORDER BY points DESC, goal_difference DESC, goals_for DESC
-        """
-        return execute_query(sql, [team_info['league_ID']])
+    def get_league_standings(user_id: str):
+        """Get league standings for medical staff's league."""
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        from .admin_model import AdminModel
+        return AdminModel.get_standings(medical['league_ID']), None
+    
+    # =====================================================
+    # MATCH DAY INJURY REPORTING
+    # =====================================================
+    
+    @staticmethod
+    def get_match_injuries_to_process(user_id: str):
+        """Get injuries from today's matches that need recovery dates."""
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        sys_date = MedicalModel.get_system_date()
+        
+        # Get players who got injured today in a match but don't have recovery dates yet
+        return execute_query("""
+            SELECT DISTINCT p.*, u.user_name, me.event_ID, me.description as injury_description,
+                   m.match_ID, ht.name as home_team, at.name as away_team
+            FROM match_event me
+            JOIN `match` m ON me.match_ID = m.match_ID
+            JOIN player p ON me.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN team ht ON m.home_team_ID = ht.team_ID
+            JOIN team at ON m.away_team_ID = at.team_ID
+            WHERE me.event_type = 'injury'
+              AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
+              AND p.team_ID = %s
+              AND p.injury_recovery_day IS NULL
+        """, [sys_date['day'], sys_date['month'], sys_date['year'], medical['team_ID']]), None

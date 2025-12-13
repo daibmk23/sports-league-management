@@ -74,7 +74,28 @@ export default function AdminMatchesPage() {
     try {
       setLoading(true);
       const data = await adminApi.getFixtures(selectedLeague, currentWeek);
-      setMatches(data.matches || []);
+      const raw = data.matches || [];
+      // Normalize fixture objects so fields are predictable for the UI
+      const normalized = raw.map((m: any) => ({
+        match_ID: m.match_ID || m.id || m.ID,
+        home_team: m.home_team_name || m.home_team || m.homeTeam || '',
+        away_team: m.away_team_name || m.away_team || m.awayTeam || '',
+        home_team_id: m.home_team_ID || m.home_team_id || m.homeTeamID || '',
+        away_team_id: m.away_team_ID || m.away_team_id || m.awayTeamID || '',
+        match_day: m.match_day || m.day || 0,
+        match_month: m.match_month || m.month || 0,
+        match_year: m.match_year || m.year || 0,
+        match_time: m.match_time || m.time || '',
+        stadium_name: m.stadium_name || m.stadium || null,
+        status: m.status || 'scheduled',
+        home_score: m.home_score ?? 0,
+        away_score: m.away_score ?? 0,
+        referee_name: m.referee_name || m.refereeName || null,
+        // unify referee id field used by UI
+        referee_id: m.referee_ID || m.referee_id || m.refereeId || null,
+        match_week: m.match_week || m.week_number || m.week || 0,
+      }));
+      setMatches(normalized as Match[]);
     } catch (err) {
       console.error('Failed to load matches:', err);
     } finally {
@@ -218,6 +239,53 @@ export default function AdminMatchesPage() {
             </Button>
           ))}
         </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                if (!_selectedLeagueData) return alert('No league selected');
+                const teamCount = _selectedLeagueData.team_count || 0;
+                if (teamCount % 2 !== 0) return alert('Cannot start league: team count must be even');
+                const minRefs = Math.floor(teamCount / 2);
+                if (referees.length < minRefs) return alert(`Cannot start league: need at least ${minRefs} referees`);
+                try {
+                  setLoading(true);
+                  await adminApi.startLeague(selectedLeague);
+                  alert('Schedule generated. Assign first-day referees to start the season.');
+                  await loadMatches();
+                } catch (err: unknown) {
+                  const e = err as { response?: { data?: { error?: string } }; message?: string };
+                  alert(e?.response?.data?.error || e?.message || 'Failed to start league');
+                } finally {
+                  setLoading(false);
+                }
+              }}
+            >
+              Start League
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={async () => {
+                if (!selectedLeague) return alert('No league selected');
+                const ok = confirm('Advance the system by one day for this league? This checks that today\'s matches are completed and next day lineups are submitted.');
+                if (!ok) return;
+                try {
+                  setLoading(true);
+                  const res = await adminApi.advanceDay(selectedLeague);
+                  alert(`Advanced: ${res.previous_date} → ${res.new_date}`);
+                  await loadMatches();
+                } catch (err: unknown) {
+                  const e = err as { response?: { data?: { error?: string } }; message?: string };
+                  alert(e?.response?.data?.error || e?.message || 'Failed to advance day');
+                } finally {
+                  setLoading(false);
+                }
+              }}
+            >
+              Advance Day
+            </Button>
+          </div>
 
         <div className="flex items-center gap-2 ml-auto">
           <Button

@@ -1,251 +1,305 @@
+"""
+Admin Controller
+Handles all admin endpoints: leagues, teams, seasons, fixtures, day management.
+"""
 import json
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from api.models.admin_model import AdminModel
+from django.views.decorators.http import require_http_methods
+from api.models import AdminModel
+from api.middleware.auth_middleware import require_role
 
 
-def parse_body(request):
+# =====================================================
+# SYSTEM STATE
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_app_state(request):
+    """
+    Get current application state (system date).
+    GET /api/admin/state
+    """
     try:
-        return json.loads(request.body)
-    except json.JSONDecodeError:
-        return {}
+        state = AdminModel.get_app_state()
+        return JsonResponse({'state': state})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
 
 
-def dashboard(request):
-    """Admin dashboard with overview."""
-    leagues = AdminModel.get_all_leagues()
-    return JsonResponse({
-        'message': 'Welcome to Admin Dashboard',
-        'actor': request.actor,
-        'leagues': leagues
-    })
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def advance_day(request):
+    """
+    Advance system date by one day.
+    POST /api/admin/advance-day
+    Requires: Admin role
+    """
+    try:
+        result, error = AdminModel.advance_day()
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
 
 
-# ============================================
+# =====================================================
 # LEAGUE MANAGEMENT
-# ============================================
-
-def leagues(request):
-    """Get all leagues."""
-    leagues = AdminModel.get_all_leagues()
-    return JsonResponse({'leagues': leagues})
-
-
-def league_detail(request, league_id: str):
-    """Get league details."""
-    league = AdminModel.get_league(league_id)
-    if not league:
-        return JsonResponse({'error': 'League not found'}, status=404)
-    return JsonResponse({'league': league})
-
+# =====================================================
 
 @csrf_exempt
-def start_league(request, league_id: str):
-    """Start the league and generate fixtures."""
-    if request.method != 'POST':
-        return JsonResponse({'error': 'Method not allowed'}, status=405)
-
+@require_http_methods(["GET"])
+def get_leagues(request):
+    """
+    Get all leagues.
+    GET /api/admin/leagues
+    """
     try:
-        result = AdminModel.start_league(league_id)
-        return JsonResponse(result)
-    except ValueError as e:
-        return JsonResponse({'error': str(e)}, status=400)
+        leagues = AdminModel.get_all_leagues()
+        return JsonResponse({'leagues': leagues})
     except Exception as e:
-        return JsonResponse({'error': f'Failed to start league: {e}'}, status=500)
+        return JsonResponse({'error': str(e)}, status=500)
 
 
 @csrf_exempt
-def advance_day(request, league_id: str):
-    """Advance the league by one day."""
-    if request.method != 'POST':
-        return JsonResponse({'error': 'Method not allowed'}, status=405)
-
+@require_http_methods(["GET"])
+def get_league(request, league_id):
+    """
+    Get a specific league.
+    GET /api/admin/leagues/<league_id>
+    """
     try:
-        result = AdminModel.advance_day(league_id)
-        return JsonResponse(result)
-    except ValueError as e:
-        return JsonResponse({'error': str(e)}, status=400)
+        league = AdminModel.get_league(league_id)
+        if not league:
+            return JsonResponse({'error': 'League not found'}, status=404)
+        return JsonResponse({'league': league})
     except Exception as e:
-        return JsonResponse({'error': f'Failed to advance day: {e}'}, status=500)
-
-
-# ============================================
-# FIXTURE MANAGEMENT
-# ============================================
-
-def fixtures(request, league_id: str):
-    """Get all fixtures for a league."""
-    fixtures = AdminModel.get_fixtures(league_id)
-    return JsonResponse({'fixtures': fixtures})
-
-
-def match_detail(request, match_id: str):
-    """Get detailed match info."""
-    detail = AdminModel.get_match_detail(match_id)
-    if not detail['match']:
-        return JsonResponse({'error': 'Match not found'}, status=404)
-    return JsonResponse(detail)
-
-
-# ============================================
-# REFEREE MANAGEMENT
-# ============================================
-
-def referees(request, league_id: str):
-    """Get all referees for a league."""
-    referees = AdminModel.get_referees(league_id)
-    return JsonResponse({'referees': referees})
-
-
-def referees_all(request):
-    """Get all referees across leagues."""
-    referees = AdminModel.get_all_referees()
-    return JsonResponse({'referees': referees})
+        return JsonResponse({'error': str(e)}, status=500)
 
 
 @csrf_exempt
-def assign_referee(request, match_id: str):
-    """Assign a referee to a match."""
-    if request.method != 'POST':
-        return JsonResponse({'error': 'Method not allowed'}, status=405)
-
-    data = parse_body(request)
-    referee_id = data.get('referee_id') or data.get('referee_ID')
-
-    if not referee_id:
-        return JsonResponse({'error': 'referee_id is required'}, status=400)
-
-    try:
-        result = AdminModel.assign_referee(match_id, referee_id)
-        return JsonResponse(result)
-    except ValueError as e:
-        return JsonResponse({'error': str(e)}, status=400)
-    except Exception as e:
-        return JsonResponse({'error': f'Failed to assign referee: {e}'}, status=500)
-
-
-# ============================================
-# STANDINGS & TEAMS
-# ============================================
-
-def standings(request, league_id: str):
-    """Get league standings."""
-    standings = AdminModel.get_standings(league_id)
-    return JsonResponse({'standings': standings})
-
-
-def teams(request, league_id: str):
-    """Get all teams with squads."""
-    teams = AdminModel.get_teams(league_id)
-    return JsonResponse({'teams': teams})
-
-
-def app_state(request):
-    """Return the global app state (system date)."""
-    state = AdminModel.get_system_date()
-    return JsonResponse({'app_state': state})
-
-
-# ============================================
-# PLAYER HISTORY
-# ============================================
-
-def player_card_history(request, player_id: str):
-    """Get card history for a player."""
-    history = AdminModel.get_player_card_history(player_id)
-    return JsonResponse({'card_history': history})
-
-
-def player_injury_history(request, player_id: str):
-    """Get injury history for a player."""
-    history = AdminModel.get_player_injury_history(player_id)
-    return JsonResponse({'injury_history': history})
-
-
-# ============================================
-# TRANSFER WINDOW
-# ============================================
-
-@csrf_exempt
-def transfer_window(request, league_id: str):
-    """Open or close transfer window."""
-    if request.method != 'POST':
-        return JsonResponse({'error': 'Method not allowed'}, status=405)
-
-    data = parse_body(request)
-    action = data.get('action')
-
-    try:
-        if action == 'open':
-            result = AdminModel.open_transfer_window(league_id)
-        elif action == 'close':
-            result = AdminModel.close_transfer_window(league_id)
-        else:
-            return JsonResponse({'error': 'action must be "open" or "close"'}, status=400)
-        return JsonResponse(result)
-    except Exception as e:
-        return JsonResponse({'error': f'Failed: {e}'}, status=500)
-
-
-# ============================================
-# MULTI-LEAGUE OPERATIONS
-# ============================================
-
-@csrf_exempt
-def advance_all_leagues(request):
-    """Advance all leagues by one day simultaneously."""
-    if request.method != 'POST':
-        return JsonResponse({'error': 'Method not allowed'}, status=405)
-
-    try:
-        result = AdminModel.advance_all_leagues()
-        return JsonResponse(result)
-    except ValueError as e:
-        return JsonResponse({'error': str(e)}, status=400)
-    except Exception as e:
-        return JsonResponse({'error': f'Failed: {e}'}, status=500)
-
-
-@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
 def create_league(request):
-    """Create a new league."""
-    if request.method != 'POST':
-        return JsonResponse({'error': 'Method not allowed'}, status=405)
-
-    data = parse_body(request)
-    name = data.get('name')
-    season = data.get('season')
-    start_day = data.get('start_day', 1)
-    start_month = data.get('start_month', 1)
-    start_year = data.get('start_year', 2025)
-
-    if not name or not season:
-        return JsonResponse({'error': 'name and season are required'}, status=400)
-
+    """
+    Create a new league.
+    POST /api/admin/leagues
+    Body: { "name": string, "country": string, "budget_increase_per_season": float }
+    Requires: Admin role
+    """
     try:
-        league_id = AdminModel.create_league(name, season, start_day, start_month, start_year)
-        return JsonResponse({'message': 'League created', 'league_id': league_id}, status=201)
+        data = json.loads(request.body)
+        
+        name = data.get('name')
+        country = data.get('country')
+        budget_increase = data.get('budget_increase_per_season', 1000000)
+        
+        if not name or not country:
+            return JsonResponse({'error': 'Name and country required'}, status=400)
+        
+        result, error = AdminModel.create_league(name, country, budget_increase)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result, status=201)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
     except Exception as e:
-        return JsonResponse({'error': f'Failed: {e}'}, status=500)
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# TEAM MANAGEMENT
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_teams(request):
+    """
+    Get teams, optionally filtered by league.
+    GET /api/admin/teams?league_id=xxx
+    """
+    try:
+        league_id = request.GET.get('league_id')
+        teams = AdminModel.get_teams(league_id)
+        return JsonResponse({'teams': teams})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
 
 
 @csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
 def create_team(request):
-    """Create a new team."""
-    if request.method != 'POST':
-        return JsonResponse({'error': 'Method not allowed'}, status=405)
-
-    data = parse_body(request)
-    name = data.get('name')
-    league_id = data.get('league_id')
-    budget = data.get('budget', 5000000)
-
-    if not name or not league_id:
-        return JsonResponse({'error': 'name and league_id are required'}, status=400)
-
+    """
+    Create a new team.
+    POST /api/admin/teams
+    Body: { "name": string, "league_ID": string, "stadium_name": string, "budget": float }
+    Requires: Admin role
+    """
     try:
-        team_id = AdminModel.create_team(name, league_id, budget)
-        return JsonResponse({'message': 'Team created', 'team_id': team_id}, status=201)
+        data = json.loads(request.body)
+        
+        name = data.get('name')
+        league_id = data.get('league_ID')
+        stadium_name = data.get('stadium_name')
+        budget = data.get('budget', 10000000)
+        
+        if not name or not league_id:
+            return JsonResponse({'error': 'Name and league_ID required'}, status=400)
+        
+        result, error = AdminModel.create_team(name, league_id, stadium_name, budget)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result, status=201)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
     except Exception as e:
-        return JsonResponse({'error': f'Failed: {e}'}, status=500)
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# SEASON MANAGEMENT
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def check_season_conditions(request, league_id):
+    """
+    Check if a league meets conditions to start a season.
+    GET /api/admin/leagues/<league_id>/season-check
+    """
+    try:
+        result = AdminModel.check_season_start_conditions(league_id)
+        return JsonResponse(result)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def start_season(request, league_id):
+    """
+    Start a new season for a league.
+    POST /api/admin/leagues/<league_id>/start-season
+    Requires: Admin role
+    """
+    try:
+        result, error = AdminModel.start_season(league_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# FIXTURES & REFEREE ASSIGNMENT
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_fixtures(request, league_id):
+    """
+    Get fixtures for a league.
+    GET /api/admin/leagues/<league_id>/fixtures?season_id=xxx
+    """
+    try:
+        season_id = request.GET.get('season_id')
+        fixtures = AdminModel.get_fixtures(league_id, season_id)
+        return JsonResponse({'fixtures': fixtures})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_referees(request, league_id):
+    """
+    Get referees for a league.
+    GET /api/admin/leagues/<league_id>/referees
+    """
+    try:
+        referees = AdminModel.get_referees(league_id)
+        return JsonResponse({'referees': referees})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def assign_referee(request, match_id):
+    """
+    Assign a referee to a match.
+    POST /api/admin/matches/<match_id>/assign-referee
+    Body: { "referee_ID": string }
+    Requires: Admin role
+    """
+    try:
+        data = json.loads(request.body)
+        referee_id = data.get('referee_ID')
+        
+        if not referee_id:
+            return JsonResponse({'error': 'referee_ID required'}, status=400)
+        
+        result, error = AdminModel.assign_referee(match_id, referee_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# STANDINGS & STATISTICS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_standings(request, league_id):
+    """
+    Get league standings.
+    GET /api/admin/leagues/<league_id>/standings
+    """
+    try:
+        standings = AdminModel.get_standings(league_id)
+        return JsonResponse({'standings': standings})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_top_scorers(request, league_id):
+    """
+    Get top scorers in a league.
+    GET /api/admin/leagues/<league_id>/top-scorers?limit=10
+    """
+    try:
+        limit = int(request.GET.get('limit', 10))
+        scorers = AdminModel.get_top_scorers(league_id, limit)
+        return JsonResponse({'top_scorers': scorers})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
 

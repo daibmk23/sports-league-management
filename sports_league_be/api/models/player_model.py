@@ -1,271 +1,321 @@
-import uuid
-from typing import Optional
-from api.utils.db_utils import execute_query
+"""
+Player Model
+Handles all player operations: profile, stats, transfers, training responses.
+"""
+from datetime import date
+from .db_utils import execute_query
+from .base_model import BaseModel
 from django.db import connection
 
 
-class PlayerModel:
-    """Model for Player operations."""
-
+class PlayerModel(BaseModel):
+    """Model for player operations."""
+    
     @staticmethod
-    def get_profile(player_id: str):
-        """Get player profile with team info."""
-        sql = """
-            SELECT
-                p.user_ID as player_id,
-                u.user_name,
-                u.email,
-                p.position,
-                p.age,
-                p.nationality,
-                p.height,
-                p.weight,
-                p.market_value,
-                p.overall_rating,
-                pc.team_ID,
-                t.name AS team_name,
-                pc.jersey_number,
-                pc.wage,
-                pc.contract_start_date,
-                pc.contract_end_date,
-                c.user_ID as coach_id,
-                uc.user_name as coach_name,
-                ms.user_ID as medical_id,
-                um.user_name as medical_name,
-                l.league_ID,
-                l.name as league_name,
-                l.current_day, l.current_month, l.current_year
+    def get_player_by_user_id(user_id: str):
+        """Get player details by user ID."""
+        return execute_query("""
+            SELECT p.*, u.user_name, u.email,
+                   t.name as team_name, t.league_ID,
+                   l.name as league_name,
+                   pc.contract_ID, pc.end_day, pc.end_month, pc.end_year, pc.wage
             FROM player p
             JOIN user u ON p.user_ID = u.user_ID
-            LEFT JOIN player_contract pc ON p.user_ID = pc.player_ID AND pc.is_active = TRUE
-            LEFT JOIN team t ON pc.team_ID = t.team_ID
-            LEFT JOIN coach c ON t.team_ID = c.team_ID
-            LEFT JOIN user uc ON c.user_ID = uc.user_ID
-            LEFT JOIN medical_staff ms ON t.team_ID = ms.team_ID
-            LEFT JOIN user um ON ms.user_ID = um.user_ID
+            LEFT JOIN team t ON p.team_ID = t.team_ID
             LEFT JOIN league l ON t.league_ID = l.league_ID
+            LEFT JOIN player_contract pc ON p.player_ID = pc.player_ID AND pc.is_active = TRUE
             WHERE p.user_ID = %s
-        """
-        rows = execute_query(sql, [player_id])
-        return rows[0] if rows else None
-
+        """, [user_id], fetch_one=True)
+    
+    # =====================================================
+    # PROFILE & STATUS
+    # =====================================================
+    
     @staticmethod
-    def get_alerts(player_id: str):
-        """Get active alerts (injuries, suspensions) for player."""
-        alerts = []
-
-        # Check injuries
-        injuries = execute_query("""
-            SELECT severity, body_part, expected_recovery_date
-            FROM player_injury
-            WHERE player_ID = %s AND is_recovered = FALSE
-        """, [player_id])
-
-        for inj in injuries:
-            alerts.append({
-                'type': 'injury',
-                'severity': inj['severity'],
-                'body_part': inj['body_part'],
-                'expected_recovery': str(inj['expected_recovery_date']) if inj['expected_recovery_date'] else None
-            })
-
-        # Check suspensions
-        suspensions = execute_query("""
-            SELECT yellow_cards, red_cards, suspension_matches_remaining, season
-            FROM player_card_status
-            WHERE player_ID = %s AND suspension_matches_remaining > 0
-        """, [player_id])
-
-        for sus in suspensions:
-            alerts.append({
-                'type': 'suspension',
-                'matches_remaining': sus['suspension_matches_remaining'],
-                'yellow_cards': sus['yellow_cards'],
-                'red_cards': sus['red_cards'],
-                'season': sus['season']
-            })
-
-        return alerts
-
+    def get_profile(user_id: str):
+        """Get full player profile including injury and card status."""
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        # Get suspension info if suspended
+        suspension_info = None
+        if player['is_suspended']:
+            suspension_info = {
+                'suspended_until_match': "Next match"  # Will be cleared after next match
+            }
+        
+        # Get injury info if injured
+        injury_info = None
+        if player['is_injured']:
+            injury_info = {
+                'injury_description': player.get('injury_description'),
+                'recovery_day': player.get('injury_recovery_day'),
+                'recovery_month': player.get('injury_recovery_month'),
+                'recovery_year': player.get('injury_recovery_year')
+            }
+        
+        return {
+            'player': player,
+            'suspension_info': suspension_info,
+            'injury_info': injury_info
+        }, None
+    
     @staticmethod
-    def get_stats(player_id: str, season: Optional[str] = None):
-        """Get player season statistics."""
-        params = [player_id]
-        filter_sql = ""
-        if season:
-            filter_sql = "AND pss.season = %s"
-            params.append(season)
-
-        sql = f"""
-            SELECT
-                pss.season,
-                pss.matches_played,
-                pss.goals,
-                pss.assists,
-                pss.yellow_cards,
-                pss.red_cards,
-                pss.minutes_played,
-                pss.average_rating,
-                l.name as league_name
-            FROM player_season_stats pss
-            JOIN league l ON pss.league_ID = l.league_ID
-            WHERE pss.player_ID = %s {filter_sql}
-            ORDER BY pss.season DESC
-        """
-        return execute_query(sql, params)
-
-    @staticmethod
-    def get_match_stats(player_id: str):
-        """Get stats from individual matches."""
+    def get_my_statistics(user_id: str, season_id: str = None):
+        """Get player's match statistics."""
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        # Get stats from match events
         sql = """
             SELECT 
-                m.match_ID,
-                CONCAT(m.match_year, '-', LPAD(m.match_month, 2, '0'), '-', LPAD(m.match_day, 2, '0')) as match_date,
-                ht.name as home_team, at.name as away_team,
-                m.home_score, m.away_score,
-                mr.minute_in, mr.minute_out,
-                (SELECT COUNT(*) FROM match_event me WHERE me.match_ID = m.match_ID 
-                    AND me.player_ID = %s AND me.event_type = 'goal') as goals,
-                (SELECT COUNT(*) FROM match_event me WHERE me.match_ID = m.match_ID 
-                    AND me.player_ID = %s AND me.event_type = 'assist') as assists
-            FROM match_roster mr
-            JOIN `match` m ON mr.match_ID = m.match_ID
-            JOIN team ht ON m.home_team_ID = ht.team_ID
-            JOIN team at ON m.away_team_ID = at.team_ID
-            WHERE mr.player_ID = %s
-            ORDER BY m.match_year DESC, m.match_month DESC, m.match_day DESC
-        """
-        return execute_query(sql, [player_id, player_id, player_id])
-
-    @staticmethod
-    def get_injuries(player_id: str):
-        """Get injury history."""
-        sql = """
-            SELECT 
-                pi.injury_ID,
-                pi.severity,
-                pi.body_part,
-                pi.injury_date,
-                pi.expected_recovery_date,
-                pi.actual_recovery_date,
-                pi.is_recovered,
-                m.match_ID,
-                CONCAT(m.match_year, '-', LPAD(m.match_month, 2, '0'), '-', LPAD(m.match_day, 2, '0')) as match_date
-            FROM player_injury pi
-            LEFT JOIN match_event me ON pi.match_event_ID = me.event_ID
-            LEFT JOIN `match` m ON me.match_ID = m.match_ID
-            WHERE pi.player_ID = %s
-            ORDER BY pi.injury_date DESC
-        """
-        return execute_query(sql, [player_id])
-
-    @staticmethod
-    def get_cards(player_id: str):
-        """Get card history."""
-        sql = """
-            SELECT 
-                me.event_ID,
-                me.event_type,
-                me.event_minute,
-                cd.is_second_yellow,
-                cd.reason,
-                m.match_ID,
-                CONCAT(m.match_year, '-', LPAD(m.match_month, 2, '0'), '-', LPAD(m.match_day, 2, '0')) as match_date,
-                ht.name as home_team, at.name as away_team
+                COUNT(DISTINCT me.match_ID) as matches_played,
+                SUM(CASE WHEN me.event_type = 'goal' THEN 1 ELSE 0 END) as goals,
+                SUM(CASE WHEN me.event_type = 'assist' THEN 1 ELSE 0 END) as assists,
+                SUM(CASE WHEN me.event_type = 'yellow_card' THEN 1 ELSE 0 END) as yellow_cards,
+                SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END) as red_cards,
+                AVG(me.performance_rating) as avg_rating
             FROM match_event me
-            JOIN card_detail cd ON me.event_ID = cd.event_ID
             JOIN `match` m ON me.match_ID = m.match_ID
-            JOIN team ht ON m.home_team_ID = ht.team_ID
-            JOIN team at ON m.away_team_ID = at.team_ID
             WHERE me.player_ID = %s
-            ORDER BY m.match_year DESC, m.match_month DESC, m.match_day DESC
         """
-        return execute_query(sql, [player_id])
-
+        params = [player['player_ID']]
+        
+        if season_id:
+            sql += " AND m.season_ID = %s"
+            params.append(season_id)
+        
+        stats = execute_query(sql, params, fetch_one=True)
+        
+        return {
+            'player_ID': player['player_ID'],
+            'player_name': player['user_name'],
+            'statistics': stats
+        }, None
+    
     @staticmethod
-    def get_fixtures(player_id: str):
-        """Get team fixtures if player has a team."""
-        profile = PlayerModel.get_profile(player_id)
-        if not profile or not profile.get('team_ID'):
-            return []
-
-        team_id = profile['team_ID']
-        league_id = profile['league_ID']
-
-        sql = """
-            SELECT 
-                m.match_ID, m.match_week, m.match_day, m.match_month, m.match_year,
-                m.home_score, m.away_score, m.status,
-                m.home_team_ID, ht.name as home_team_name,
-                m.away_team_ID, at.name as away_team_name,
-                CASE WHEN m.home_team_ID = %s OR m.away_team_ID = %s THEN TRUE ELSE FALSE END as is_my_match
+    def get_match_history(user_id: str, limit: int = 20):
+        """Get player's recent match history with events."""
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        matches = execute_query("""
+            SELECT DISTINCT m.*, 
+                   ht.name as home_team_name, at.name as away_team_name
             FROM `match` m
             JOIN team ht ON m.home_team_ID = ht.team_ID
             JOIN team at ON m.away_team_ID = at.team_ID
-            WHERE m.league_ID = %s
-            ORDER BY m.match_year, m.match_month, m.match_day
-        """
-        return execute_query(sql, [team_id, team_id, league_id])
-
+            JOIN match_lineup ml ON m.match_ID = ml.match_ID AND ml.player_ID = %s
+            WHERE m.status = 'completed'
+            ORDER BY m.match_year DESC, m.match_month DESC, m.match_day DESC
+            LIMIT %s
+        """, [player['player_ID'], limit])
+        
+        result = []
+        for match in matches:
+            events = execute_query("""
+                SELECT * FROM match_event
+                WHERE match_ID = %s AND player_ID = %s
+            """, [match['match_ID'], player['player_ID']])
+            
+            result.append({
+                **match,
+                'player_events': events
+            })
+        
+        return result, None
+    
+    # =====================================================
+    # TRANSFER RESPONSES
+    # =====================================================
+    
     @staticmethod
-    def get_standings(player_id: str):
-        """Get standings if player has a team."""
-        profile = PlayerModel.get_profile(player_id)
-        if not profile or not profile.get('league_ID'):
-            return []
-
-        sql = """
-            SELECT * FROM league_standings 
-            WHERE league_ID = %s 
-            ORDER BY points DESC, goal_difference DESC, goals_for DESC
-        """
-        return execute_query(sql, [profile['league_ID']])
-
+    def get_pending_offers(user_id: str):
+        """Get pending transfer offers for the player (free agent)."""
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        if player['team_ID']:
+            return None, "You are not a free agent. Transfer offers are handled by your coach."
+        
+        offers = execute_query("""
+            SELECT o.*, t.name as offering_team_name, t.budget as team_budget,
+                   l.name as league_name
+            FROM transfer_offer o
+            JOIN team t ON o.offering_team_ID = t.team_ID
+            JOIN league l ON t.league_ID = l.league_ID
+            WHERE o.player_ID = %s AND o.status = 'pending'
+            ORDER BY o.offered_price DESC
+        """, [player['player_ID']])
+        
+        return offers, None
+    
     @staticmethod
-    def get_training_invitations(player_id: str):
+    def respond_to_offer(user_id: str, offer_id: str, accept: bool):
+        """Accept or reject a transfer offer (for free agents)."""
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        if player['team_ID']:
+            return None, "You are not a free agent"
+        
+        offer = execute_query("""
+            SELECT * FROM transfer_offer
+            WHERE offer_ID = %s AND player_ID = %s AND status = 'pending'
+        """, [offer_id, player['player_ID']], fetch_one=True)
+        
+        if not offer:
+            return None, "Offer not found or not pending"
+        
+        if accept:
+            # Import here to avoid circular import
+            from .coach_model import CoachModel
+            return CoachModel._complete_transfer(offer)
+        else:
+            with connection.cursor() as cursor:
+                cursor.execute("""
+                    UPDATE transfer_offer SET status = 'rejected' WHERE offer_ID = %s
+                """, [offer_id])
+            
+            return {'success': True, 'message': 'Offer rejected'}, None
+    
+    # =====================================================
+    # TRAINING RESPONSES
+    # =====================================================
+    
+    @staticmethod
+    def get_training_invitations(user_id: str):
         """Get pending training invitations."""
-        sql = """
-            SELECT 
-                tp.participation_ID,
-                tp.training_ID,
-                tp.response,
-                ts.training_type,
-                ts.training_day, ts.training_month, ts.training_year,
-                ts.duration_minutes,
-                ts.description,
-                t.name as team_name,
-                uc.user_name as coach_name
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        sys_date = PlayerModel.get_system_date()
+        current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
+        
+        invitations = execute_query("""
+            SELECT tp.*, t.training_day, t.training_month, t.training_year,
+                   t.training_time, t.training_type, t.description, t.duration_minutes,
+                   u.user_name as coach_name
             FROM training_participation tp
-            JOIN training_session ts ON tp.training_ID = ts.training_ID
-            JOIN team t ON ts.team_ID = t.team_ID
-            JOIN coach c ON ts.coach_ID = c.user_ID
-            JOIN user uc ON c.user_ID = uc.user_ID
-            WHERE tp.player_ID = %s AND tp.response = 'pending'
-            ORDER BY ts.training_year, ts.training_month, ts.training_day
-        """
-        return execute_query(sql, [player_id])
-
+            JOIN training t ON tp.training_ID = t.training_ID
+            JOIN coach c ON t.coach_ID = c.coach_ID
+            JOIN user u ON c.user_ID = u.user_ID
+            WHERE tp.player_ID = %s AND tp.status = 'invited'
+        """, [player['player_ID']])
+        
+        # Filter out past training sessions
+        future_invitations = []
+        for inv in invitations:
+            training_date = date(inv['training_year'], inv['training_month'], inv['training_day'])
+            if training_date > current_date:
+                future_invitations.append(inv)
+        
+        return future_invitations, None
+    
     @staticmethod
-    def respond_to_training(player_id: str, participation_id: str, response: str):
-        """Respond to training invitation."""
-        if response not in ['attending', 'not_attending']:
-            raise ValueError("Response must be 'attending' or 'not_attending'")
-
-        # Verify participation belongs to this player
+    def respond_to_training(user_id: str, participation_id: str, accept: bool):
+        """Accept or decline a training invitation."""
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
         participation = execute_query("""
-            SELECT * FROM training_participation 
-            WHERE participation_ID = %s AND player_ID = %s
-        """, [participation_id, player_id])
-
+            SELECT tp.*, t.training_day, t.training_month, t.training_year
+            FROM training_participation tp
+            JOIN training t ON tp.training_ID = t.training_ID
+            WHERE tp.participation_ID = %s AND tp.player_ID = %s AND tp.status = 'invited'
+        """, [participation_id, player['player_ID']], fetch_one=True)
+        
         if not participation:
-            raise ValueError("Training invitation not found")
-
+            return None, "Invitation not found or already responded"
+        
+        # Check training is still in future
+        sys_date = PlayerModel.get_system_date()
+        training_date = date(participation['training_year'], participation['training_month'], participation['training_day'])
+        current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
+        
+        if training_date <= current_date:
+            return None, "Training date has passed"
+        
+        status = 'accepted' if accept else 'declined'
+        
         with connection.cursor() as cursor:
             cursor.execute("""
-                UPDATE training_participation 
-                SET response = %s 
-                WHERE participation_ID = %s
-            """, [response, participation_id])
-
-        return {'message': f'Response recorded: {response}'}
-
+                UPDATE training_participation SET status = %s WHERE participation_ID = %s
+            """, [status, participation_id])
+        
+        return {'success': True, 'status': status}, None
+    
+    # =====================================================
+    # FIXTURES & STANDINGS (VIEW ONLY)
+    # =====================================================
+    
+    @staticmethod
+    def get_team_fixtures(user_id: str):
+        """Get fixtures for player's team."""
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        if not player['team_ID']:
+            return None, "You are not in a team"
+        
+        return execute_query("""
+            SELECT m.*, 
+                   ht.name as home_team_name, at.name as away_team_name,
+                   CASE WHEN m.home_team_ID = %s THEN 'home' ELSE 'away' END as team_side
+            FROM `match` m
+            JOIN team ht ON m.home_team_ID = ht.team_ID
+            JOIN team at ON m.away_team_ID = at.team_ID
+            WHERE m.home_team_ID = %s OR m.away_team_ID = %s
+            ORDER BY m.match_year, m.match_month, m.match_day
+        """, [player['team_ID'], player['team_ID'], player['team_ID']]), None
+    
+    @staticmethod
+    def get_league_standings(user_id: str):
+        """Get league standings for player's league."""
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        if not player['league_ID']:
+            return None, "You are not in a team"
+        
+        from .admin_model import AdminModel
+        return AdminModel.get_standings(player['league_ID']), None
+    
+    # =====================================================
+    # MARKET (VIEW ONLY)
+    # =====================================================
+    
+    @staticmethod
+    def view_market_status(user_id: str):
+        """View player's own market status (if listed)."""
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        listing = execute_query("""
+            SELECT * FROM market_listing
+            WHERE player_ID = %s AND is_active = TRUE
+        """, [player['player_ID']], fetch_one=True)
+        
+        offers = []
+        if listing:
+            offers = execute_query("""
+                SELECT o.*, t.name as offering_team_name
+                FROM transfer_offer o
+                JOIN team t ON o.offering_team_ID = t.team_ID
+                WHERE o.listing_ID = %s AND o.status = 'pending'
+            """, [listing['listing_ID']])
+        
+        return {
+            'listing': listing,
+            'offers': offers
+        }, None

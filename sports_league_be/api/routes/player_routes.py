@@ -1,25 +1,31 @@
+"""
+Player Routes
+/api/player/...
+"""
 from django.urls import path
 from api.controllers import player_controller
-from api.middleware.auth_middleware import is_player
 
 urlpatterns = [
-    # Dashboard
-    path('dashboard/', is_player(player_controller.dashboard), name='player_dashboard'),
+    # Dashboard & profile
+    path('dashboard', player_controller.dashboard, name='player_dashboard'),
+    path('profile', player_controller.get_profile, name='player_profile'),
     
-    # Profile & Stats
-    path('profile/', is_player(player_controller.profile), name='player_profile'),
-    path('stats/', is_player(player_controller.stats), name='player_stats'),
-    path('match-stats/', is_player(player_controller.match_stats), name='player_match_stats'),
+    # Statistics
+    path('stats', player_controller.get_statistics, name='player_stats'),
+    path('history', player_controller.get_match_history, name='match_history'),
     
-    # Injuries & Cards
-    path('injuries/', is_player(player_controller.injuries), name='player_injuries'),
-    path('cards/', is_player(player_controller.cards), name='player_cards'),
-    
-    # Fixtures & Standings
-    path('fixtures/', is_player(player_controller.fixtures), name='player_fixtures'),
-    path('standings/', is_player(player_controller.standings), name='player_standings'),
+    # Transfer offers (free agent)
+    path('offers', player_controller.get_offers, name='get_offers'),
+    path('offers/<str:offer_id>/respond', player_controller.respond_to_offer, name='respond_to_offer'),
     
     # Training
-    path('training-invitations/', is_player(player_controller.training_invitations), name='player_training_invitations'),
-    path('training/<str:participation_id>/respond/', is_player(player_controller.respond_training), name='player_respond_training'),
+    path('training', player_controller.get_training_invitations, name='get_training_invitations'),
+    path('training/<str:participation_id>/respond', player_controller.respond_to_training, name='respond_to_training'),
+    
+    # Fixtures & standings
+    path('fixtures', player_controller.get_fixtures, name='player_fixtures'),
+    path('standings', player_controller.get_standings, name='player_standings'),
+    
+    # Market status
+    path('market-status', player_controller.get_market_status, name='market_status'),
 ]

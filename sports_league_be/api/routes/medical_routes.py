@@ -1,21 +1,30 @@
+"""
+Medical Routes
+/api/medical/...
+"""
 from django.urls import path
 from api.controllers import medical_controller
-from api.middleware.auth_middleware import is_medical_staff
 
 urlpatterns = [
     # Dashboard
-    path('dashboard/', is_medical_staff(medical_controller.dashboard), name='medical_dashboard'),
+    path('dashboard', medical_controller.dashboard, name='medical_dashboard'),
     
-    # Injuries
-    path('injuries/', is_medical_staff(medical_controller.injuries), name='medical_injuries'),
-    path('injuries/history/', is_medical_staff(medical_controller.injury_history), name='medical_injury_history'),
-    path('injuries/<str:injury_id>/treat/', is_medical_staff(medical_controller.treat_injury), name='medical_treat_injury'),
+    # Player health management
+    path('players', medical_controller.get_players, name='get_players'),
+    path('injured', medical_controller.get_injured_players, name='get_injured_players'),
+    path('players/<str:player_id>/injury', medical_controller.update_injury, name='update_injury'),
+    path('players/<str:player_id>/clear-injury', medical_controller.clear_injury, name='clear_injury'),
+    path('players/<str:player_id>/match-injury', medical_controller.set_match_injury, name='set_match_injury'),
     
-    # Approvals
-    path('approvals/', is_medical_staff(medical_controller.approvals), name='medical_approvals'),
-    path('approvals/<str:approval_id>/respond/', is_medical_staff(medical_controller.respond_approval), name='medical_respond_approval'),
+    # Approval requests
+    path('approvals', medical_controller.get_pending_approvals, name='get_pending_approvals'),
+    path('approvals/<str:request_id>/respond', medical_controller.respond_to_approval, name='respond_to_approval'),
+    path('approvals/history', medical_controller.get_approval_history, name='approval_history'),
     
-    # Fixtures & Standings
-    path('fixtures/', is_medical_staff(medical_controller.fixtures), name='medical_fixtures'),
-    path('standings/', is_medical_staff(medical_controller.standings), name='medical_standings'),
+    # Match injuries
+    path('match-injuries', medical_controller.get_match_injuries, name='get_match_injuries'),
+    
+    # Fixtures & standings
+    path('fixtures', medical_controller.get_fixtures, name='medical_fixtures'),
+    path('standings', medical_controller.get_standings, name='medical_standings'),
 ]

@@ -1,637 +1,449 @@
--- Sports League Management Database Schema
--- Designed for: Player, Coach, Medical Staff, Admin, Referee user types
+-- =====================================================
+-- SPORTS LEAGUE MANAGEMENT SYSTEM - DATABASE SCHEMA
+-- Version: 2.0 (Complete Rewrite)
+-- =====================================================
 
--- ============================================
--- INDEPENDENT TABLES (No Foreign Keys)
--- ============================================
+-- =====================================================
+-- GLOBAL APP STATE (System Date)
+-- =====================================================
+CREATE TABLE IF NOT EXISTS app_state (
+    id INT PRIMARY KEY DEFAULT 1,
+    current_day INT NOT NULL DEFAULT 1,
+    current_month INT NOT NULL DEFAULT 1,
+    current_year INT NOT NULL DEFAULT 2025,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT single_row CHECK (id = 1)
+);
 
--- 1) Base user table
+-- =====================================================
+-- USER TABLE (Base for all roles)
+-- =====================================================
 CREATE TABLE IF NOT EXISTS user (
-    user_ID VARCHAR(8) PRIMARY KEY,
-    user_name VARCHAR(50) UNIQUE NOT NULL,
-    password VARCHAR(100) NOT NULL,
-    email VARCHAR(100) UNIQUE NOT NULL,
-    role ENUM('player', 'coach', 'medical_staff', 'admin', 'referee') NOT NULL,
-    is_deleted BOOLEAN DEFAULT FALSE NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    user_ID VARCHAR(20) PRIMARY KEY,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    user_name VARCHAR(100) NOT NULL,
+    role ENUM('admin', 'player', 'coach', 'referee', 'medical_staff') NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
--- 2) League - independent base table
+-- =====================================================
+-- LEAGUE TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS league (
-    league_ID VARCHAR(8) PRIMARY KEY,
-    name VARCHAR(100) UNIQUE NOT NULL,
-    country VARCHAR(50) NOT NULL,
-    season VARCHAR(10) NOT NULL,
-    current_week INT DEFAULT 0 NOT NULL,
-    current_day INT NOT NULL,
-    current_month INT NOT NULL,
-    current_year INT NOT NULL,
-    -- NOTE: season start/end and transfer flags moved to `season` table
-    is_started BOOLEAN DEFAULT FALSE NOT NULL,
-    is_finished BOOLEAN DEFAULT FALSE NOT NULL,
-    CHECK (current_week >= 0),
-    CHECK (start_day > 0 AND start_day <= 31),
-    CHECK (start_month > 0 AND start_month <= 12),
-    CHECK (start_year > 2000)
+    league_ID VARCHAR(20) PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    country VARCHAR(100),
+    -- Budget increase per season (set by admin at creation)
+    season_budget_increase DECIMAL(15,2) NOT NULL DEFAULT 1000000.00,
+    -- Created date (snapshot of app_state when league was created)
+    created_day INT NOT NULL,
+    created_month INT NOT NULL,
+    created_year INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
--- 2a) Season table - seasons belong to leagues and hold start/end dates and transfer flags
+-- =====================================================
+-- SEASON TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS season (
-    season_ID VARCHAR(12) PRIMARY KEY,
-    league_ID VARCHAR(8) NOT NULL,
-    season VARCHAR(10) NOT NULL,
-    start_day INT NOT NULL,
-    start_month INT NOT NULL,
-    start_year INT NOT NULL,
+    season_ID VARCHAR(20) PRIMARY KEY,
+    league_ID VARCHAR(20) NOT NULL,
+    season_number INT NOT NULL DEFAULT 1,
+    -- Season status
+    is_started BOOLEAN DEFAULT FALSE,
+    is_finished BOOLEAN DEFAULT FALSE,
+    -- Start date (set when season is started)
+    start_day INT,
+    start_month INT,
+    start_year INT,
+    -- End date (set when season finishes)
     end_day INT,
     end_month INT,
     end_year INT,
-    is_transfer_window_open BOOLEAN DEFAULT FALSE NOT NULL,
-    is_started BOOLEAN DEFAULT FALSE NOT NULL,
-    is_finished BOOLEAN DEFAULT FALSE NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (league_ID) REFERENCES league (league_ID) ON DELETE CASCADE,
-    CHECK (start_day > 0 AND start_day <= 31),
-    CHECK (start_month > 0 AND start_month <= 12),
-    CHECK (start_year > 2000)
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (league_ID) REFERENCES league(league_ID) ON DELETE CASCADE,
+    UNIQUE KEY unique_league_season (league_ID, season_number)
 );
 
--- 2b) App state - global current date for the system (single row expected)
-CREATE TABLE IF NOT EXISTS app_state (
-    id INT PRIMARY KEY DEFAULT 1,
-    current_day INT NOT NULL,
-    current_month INT NOT NULL,
-    current_year INT NOT NULL
-);
-
--- 3) Stadium - independent
-CREATE TABLE IF NOT EXISTS stadium (
-    stadium_ID VARCHAR(8) PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
-    city VARCHAR(100) NOT NULL,
-    capacity INT NOT NULL,
-    CHECK (capacity > 0)
-);
-
--- ============================================
--- USER ROLE SPECIFIC TABLES
--- ============================================
-
--- 4) Admin - Only ONE admin can exist (enforced by application layer)
-CREATE TABLE IF NOT EXISTS admin (
-    user_ID VARCHAR(8) PRIMARY KEY,
-    phone_number VARCHAR(15),
-    FOREIGN KEY (user_ID) REFERENCES user (user_ID) ON DELETE CASCADE
-);
-
--- 5) Referee - References league (must select league on signup)
-CREATE TABLE IF NOT EXISTS referee (
-    user_ID VARCHAR(8) PRIMARY KEY,
-    licence_no VARCHAR(50) UNIQUE NOT NULL,
-    managed_matches INT DEFAULT 0 NOT NULL,
-    years_of_experience INT DEFAULT 0 NOT NULL,
-    league_ID VARCHAR(8) NOT NULL,
-    FOREIGN KEY (user_ID) REFERENCES user (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (league_ID) REFERENCES league (league_ID) ON DELETE RESTRICT,
-    CHECK (managed_matches >= 0),
-    CHECK (years_of_experience >= 0)
-);
-
--- 6) Team - References league and stadium
+-- =====================================================
+-- TEAM TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS team (
-    team_ID VARCHAR(8) PRIMARY KEY,
-    name VARCHAR(100) UNIQUE NOT NULL,
-    budget DECIMAL(15, 2) DEFAULT 1000000.00 NOT NULL,
-    league_ID VARCHAR(8) NOT NULL,
-    stadium_ID VARCHAR(8) UNIQUE,
-    FOREIGN KEY (league_ID) REFERENCES league (league_ID) ON DELETE RESTRICT,
-    FOREIGN KEY (stadium_ID) REFERENCES stadium (stadium_ID) ON DELETE SET NULL,
-    CHECK (budget >= 0.00)
+    team_ID VARCHAR(20) PRIMARY KEY,
+    league_ID VARCHAR(20) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    budget DECIMAL(15,2) NOT NULL DEFAULT 10000000.00,
+    -- Stadium info
+    stadium_name VARCHAR(100),
+    stadium_city VARCHAR(100),
+    stadium_capacity INT DEFAULT 50000,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (league_ID) REFERENCES league(league_ID) ON DELETE CASCADE
 );
 
--- 7) Coach - Must select team on signup (one coach per team)
+-- =====================================================
+-- REFEREE TABLE
+-- =====================================================
+CREATE TABLE IF NOT EXISTS referee (
+    referee_ID VARCHAR(20) PRIMARY KEY,
+    user_ID VARCHAR(20) NOT NULL UNIQUE,
+    league_ID VARCHAR(20) NOT NULL,
+    licence_no VARCHAR(50),
+    years_of_experience INT DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_ID) REFERENCES user(user_ID) ON DELETE CASCADE,
+    FOREIGN KEY (league_ID) REFERENCES league(league_ID) ON DELETE CASCADE
+);
+
+-- =====================================================
+-- COACH TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS coach (
-    user_ID VARCHAR(8) PRIMARY KEY,
-    preferred_formation VARCHAR(20),
-    win_rate DECIMAL(5, 2) DEFAULT 0.00 NOT NULL,
-    team_ID VARCHAR(8) UNIQUE NOT NULL,
-    FOREIGN KEY (user_ID) REFERENCES user (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE RESTRICT,
-    CHECK (win_rate >= 0.00 AND win_rate <= 100.00)
+    coach_ID VARCHAR(20) PRIMARY KEY,
+    user_ID VARCHAR(20) NOT NULL UNIQUE,
+    team_ID VARCHAR(20) NOT NULL UNIQUE, -- Each team has exactly one coach
+    years_of_experience INT DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_ID) REFERENCES user(user_ID) ON DELETE CASCADE,
+    FOREIGN KEY (team_ID) REFERENCES team(team_ID) ON DELETE CASCADE
 );
 
--- 8) Medical Staff - Must select team on signup (one per team)
+-- =====================================================
+-- MEDICAL STAFF TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS medical_staff (
-    user_ID VARCHAR(8) PRIMARY KEY,
-    years_of_experience INT DEFAULT 0 NOT NULL,
+    medical_staff_ID VARCHAR(20) PRIMARY KEY,
+    user_ID VARCHAR(20) NOT NULL UNIQUE,
+    team_ID VARCHAR(20) NOT NULL UNIQUE, -- Each team has exactly one medical staff
     specialization VARCHAR(100),
-    team_ID VARCHAR(8) UNIQUE NOT NULL,
-    FOREIGN KEY (user_ID) REFERENCES user (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE RESTRICT,
-    CHECK (years_of_experience >= 0)
+    years_of_experience INT DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_ID) REFERENCES user(user_ID) ON DELETE CASCADE,
+    FOREIGN KEY (team_ID) REFERENCES team(team_ID) ON DELETE CASCADE
 );
 
--- 9) Player - Does NOT select team on signup (bought via market)
+-- =====================================================
+-- PLAYER TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS player (
-    user_ID VARCHAR(8) PRIMARY KEY,
-    position VARCHAR(30) NOT NULL,
-    height INT,
-    weight INT,
-    age INT NOT NULL,
-    nationality VARCHAR(50) NOT NULL,
-    market_value DECIMAL(15, 2) DEFAULT 100000.00 NOT NULL,
-    overall_rating DECIMAL(5, 2) DEFAULT 50.00 NOT NULL,
-    FOREIGN KEY (user_ID) REFERENCES user (user_ID) ON DELETE CASCADE,
-    CHECK (height IS NULL OR height > 0),
-    CHECK (weight IS NULL OR weight > 0),
-    CHECK (age >= 16),
-    CHECK (market_value >= 0.00),
-    CHECK (overall_rating >= 0.00 AND overall_rating <= 100.00)
+    player_ID VARCHAR(20) PRIMARY KEY,
+    user_ID VARCHAR(20) NOT NULL UNIQUE,
+    team_ID VARCHAR(20), -- NULL means free agent (no team)
+    position VARCHAR(50),
+    jersey_number INT,
+    nationality VARCHAR(100),
+    age INT,
+    -- Market value (price when free agent sells themselves)
+    market_value DECIMAL(15,2) NOT NULL DEFAULT 1000000.00,
+    -- Injury status
+    is_injured BOOLEAN DEFAULT FALSE,
+    injury_description VARCHAR(255),
+    injury_recovery_day INT,
+    injury_recovery_month INT,
+    injury_recovery_year INT,
+    -- Red card suspension (if true, player cannot play next match)
+    is_suspended BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_ID) REFERENCES user(user_ID) ON DELETE CASCADE,
+    FOREIGN KEY (team_ID) REFERENCES team(team_ID) ON DELETE SET NULL
 );
 
--- ============================================
--- TEAM-PLAYER RELATIONSHIP (Contract based)
--- ============================================
-
--- 10) Player Contract - Links player to team with contract dates
+-- =====================================================
+-- PLAYER CONTRACT TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS player_contract (
-    contract_ID VARCHAR(8) PRIMARY KEY,
-    player_ID VARCHAR(8) UNIQUE NOT NULL,
-    team_ID VARCHAR(8) NOT NULL,
-    jersey_number INT NOT NULL,
-    wage DECIMAL(12, 2) NOT NULL,
-    contract_start_date DATE NOT NULL,
-    contract_end_date DATE NOT NULL,
-    is_active BOOLEAN DEFAULT TRUE NOT NULL,
-    FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE RESTRICT,
-    UNIQUE (team_ID, jersey_number),
-    CHECK (jersey_number >= 1 AND jersey_number <= 99),
-    CHECK (wage >= 0.00),
-    CHECK (contract_end_date > contract_start_date)
+    contract_ID VARCHAR(20) PRIMARY KEY,
+    player_ID VARCHAR(20) NOT NULL,
+    team_ID VARCHAR(20) NOT NULL,
+    -- Contract dates
+    start_day INT NOT NULL,
+    start_month INT NOT NULL,
+    start_year INT NOT NULL,
+    end_day INT NOT NULL,
+    end_month INT NOT NULL,
+    end_year INT NOT NULL,
+    -- Wage per season
+    wage DECIMAL(15,2) DEFAULT 0,
+    is_active BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (player_ID) REFERENCES player(player_ID) ON DELETE CASCADE,
+    FOREIGN KEY (team_ID) REFERENCES team(team_ID) ON DELETE CASCADE
 );
 
--- ============================================
--- TRANSFER MARKET SYSTEM
--- ============================================
-
--- 11) Market Listing - Players available for purchase
+-- =====================================================
+-- MARKET LISTING TABLE (Players listed for sale)
+-- =====================================================
 CREATE TABLE IF NOT EXISTS market_listing (
-    listing_ID VARCHAR(8) PRIMARY KEY,
-    player_ID VARCHAR(8) UNIQUE NOT NULL,
-    seller_team_ID VARCHAR(8),
-    asking_price DECIMAL(15, 2) NOT NULL,
-    listed_date DATE NOT NULL,
-    is_active BOOLEAN DEFAULT TRUE NOT NULL,
-    FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (seller_team_ID) REFERENCES team (team_ID) ON DELETE SET NULL,
-    CHECK (asking_price >= 0.00)
+    listing_ID VARCHAR(20) PRIMARY KEY,
+    player_ID VARCHAR(20) NOT NULL,
+    -- Listing type: 'team_sale' (coach selling) or 'free_agent' (player listing themselves)
+    listing_type ENUM('team_sale', 'free_agent') NOT NULL,
+    -- Who listed: coach (team_ID) or player themselves (NULL for free agent)
+    listed_by_team_ID VARCHAR(20),
+    asking_price DECIMAL(15,2) NOT NULL,
+    is_active BOOLEAN DEFAULT TRUE,
+    listed_day INT NOT NULL,
+    listed_month INT NOT NULL,
+    listed_year INT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (player_ID) REFERENCES player(player_ID) ON DELETE CASCADE,
+    FOREIGN KEY (listed_by_team_ID) REFERENCES team(team_ID) ON DELETE SET NULL
 );
 
--- 12) Transfer Offer - Offers made by coaches to buy players
+-- =====================================================
+-- TRANSFER OFFER TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS transfer_offer (
-    offer_ID VARCHAR(8) PRIMARY KEY,
-    listing_ID VARCHAR(8) NOT NULL,
-    buyer_coach_ID VARCHAR(8) NOT NULL,
-    offered_price DECIMAL(15, 2) NOT NULL,
-    offered_wage DECIMAL(12, 2) NOT NULL,
-    offered_contract_end_date DATE NOT NULL,
-    status ENUM('pending', 'accepted', 'rejected', 'cancelled') DEFAULT 'pending' NOT NULL,
-    offer_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (listing_ID) REFERENCES market_listing (listing_ID) ON DELETE CASCADE,
-    FOREIGN KEY (buyer_coach_ID) REFERENCES coach (user_ID) ON DELETE CASCADE,
-    CHECK (offered_price >= 0.00),
-    CHECK (offered_wage >= 0.00)
+    offer_ID VARCHAR(20) PRIMARY KEY,
+    listing_ID VARCHAR(20), -- NULL if direct offer to free agent
+    player_ID VARCHAR(20) NOT NULL,
+    -- Offering team/coach
+    offering_team_ID VARCHAR(20) NOT NULL,
+    offered_price DECIMAL(15,2) NOT NULL,
+    offered_wage DECIMAL(15,2) DEFAULT 0,
+    -- Contract end date offered
+    contract_end_day INT NOT NULL,
+    contract_end_month INT NOT NULL,
+    contract_end_year INT NOT NULL,
+    -- Status: pending, accepted, rejected, cancelled
+    status ENUM('pending', 'accepted', 'rejected', 'cancelled') DEFAULT 'pending',
+    -- For team sales, auto-accept if buyer accepts
+    -- For free agents, player decides
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (listing_ID) REFERENCES market_listing(listing_ID) ON DELETE SET NULL,
+    FOREIGN KEY (player_ID) REFERENCES player(player_ID) ON DELETE CASCADE,
+    FOREIGN KEY (offering_team_ID) REFERENCES team(team_ID) ON DELETE CASCADE
 );
 
--- ============================================
--- MATCH SYSTEM
--- ============================================
-
--- 13) Match - Game between two teams
+-- =====================================================
+-- MATCH TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS `match` (
-    match_ID VARCHAR(8) PRIMARY KEY,
-    league_ID VARCHAR(8) NOT NULL,
-    home_team_ID VARCHAR(8) NOT NULL,
-    away_team_ID VARCHAR(8) NOT NULL,
-    referee_ID VARCHAR(8),
-    stadium_ID VARCHAR(8),
+    match_ID VARCHAR(20) PRIMARY KEY,
+    season_ID VARCHAR(20) NOT NULL,
+    league_ID VARCHAR(20) NOT NULL,
+    home_team_ID VARCHAR(20) NOT NULL,
+    away_team_ID VARCHAR(20) NOT NULL,
+    referee_ID VARCHAR(20), -- Assigned by admin
+    -- Match schedule
     match_day INT NOT NULL,
     match_month INT NOT NULL,
     match_year INT NOT NULL,
-    match_week INT NOT NULL,
-    home_score INT DEFAULT 0 NOT NULL,
-    away_score INT DEFAULT 0 NOT NULL,
-    status ENUM('scheduled', 'lineup_pending', 'ready', 'in_progress', 'completed') DEFAULT 'scheduled' NOT NULL,
-    home_lineup_submitted BOOLEAN DEFAULT FALSE NOT NULL,
-    away_lineup_submitted BOOLEAN DEFAULT FALSE NOT NULL,
-    FOREIGN KEY (league_ID) REFERENCES league (league_ID) ON DELETE RESTRICT,
-    FOREIGN KEY (home_team_ID) REFERENCES team (team_ID) ON DELETE RESTRICT,
-    FOREIGN KEY (away_team_ID) REFERENCES team (team_ID) ON DELETE RESTRICT,
-    FOREIGN KEY (referee_ID) REFERENCES referee (user_ID) ON DELETE SET NULL,
-    FOREIGN KEY (stadium_ID) REFERENCES stadium (stadium_ID) ON DELETE SET NULL,
-    CHECK (home_team_ID <> away_team_ID),
-    CHECK (home_score >= 0),
-    CHECK (away_score >= 0),
-    CHECK (match_day > 0 AND match_day <= 31),
-    CHECK (match_month > 0 AND match_month <= 12),
-    CHECK (match_year > 2000),
-    CHECK (match_week >= 1)
-);
-
--- 14) Match Roster - Players selected for a match (6 players per team)
-CREATE TABLE IF NOT EXISTS match_roster (
-    roster_ID VARCHAR(8) PRIMARY KEY,
-    match_ID VARCHAR(8) NOT NULL,
-    player_ID VARCHAR(8) NOT NULL,
-    team_ID VARCHAR(8) NOT NULL,
-    is_starting BOOLEAN DEFAULT TRUE NOT NULL,
-    is_substitute BOOLEAN DEFAULT FALSE NOT NULL,
-    minute_in INT,
-    minute_out INT,
-    FOREIGN KEY (match_ID) REFERENCES `match` (match_ID) ON DELETE CASCADE,
-    FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE CASCADE,
-    UNIQUE (match_ID, player_ID),
-    CHECK (minute_in IS NULL OR (minute_in >= 0 AND minute_in <= 90)),
-    CHECK (minute_out IS NULL OR (minute_out >= 0 AND minute_out <= 90))
-);
-
--- ============================================
--- MATCH EVENTS (All events with minute tracking)
--- ============================================
-
--- 15) Match Event - Base table for all match events
-CREATE TABLE IF NOT EXISTS match_event (
-    event_ID VARCHAR(8) PRIMARY KEY,
-    match_ID VARCHAR(8) NOT NULL,
-    player_ID VARCHAR(8) NOT NULL,
-    event_type ENUM('goal', 'assist', 'yellow_card', 'red_card', 'injury', 'substitution_in', 'substitution_out', 'save', 'foul') NOT NULL,
-    event_minute INT NOT NULL,
-    description TEXT,
-    created_by_referee_ID VARCHAR(8) NOT NULL,
+    match_week INT NOT NULL, -- Week number in season
+    -- Scores
+    home_score INT DEFAULT 0,
+    away_score INT DEFAULT 0,
+    -- Status: scheduled, lineup_submitted, in_progress, completed
+    status ENUM('scheduled', 'lineup_pending', 'lineup_submitted', 'in_progress', 'completed') DEFAULT 'scheduled',
+    -- Lineup submission flags
+    home_lineup_submitted BOOLEAN DEFAULT FALSE,
+    away_lineup_submitted BOOLEAN DEFAULT FALSE,
+    -- Match reported by referee
+    is_reported BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (match_ID) REFERENCES `match` (match_ID) ON DELETE CASCADE,
-    FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (created_by_referee_ID) REFERENCES referee (user_ID) ON DELETE RESTRICT,
-    CHECK (event_minute >= 0 AND event_minute <= 120)
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (season_ID) REFERENCES season(season_ID) ON DELETE CASCADE,
+    FOREIGN KEY (league_ID) REFERENCES league(league_ID) ON DELETE CASCADE,
+    FOREIGN KEY (home_team_ID) REFERENCES team(team_ID) ON DELETE CASCADE,
+    FOREIGN KEY (away_team_ID) REFERENCES team(team_ID) ON DELETE CASCADE,
+    FOREIGN KEY (referee_ID) REFERENCES referee(referee_ID) ON DELETE SET NULL
 );
 
--- 16) Goal Detail - Additional info for goal events
-CREATE TABLE IF NOT EXISTS goal_detail (
-    event_ID VARCHAR(8) PRIMARY KEY,
-    assist_player_ID VARCHAR(8),
-    is_own_goal BOOLEAN DEFAULT FALSE NOT NULL,
-    is_penalty BOOLEAN DEFAULT FALSE NOT NULL,
-    FOREIGN KEY (event_ID) REFERENCES match_event (event_ID) ON DELETE CASCADE,
-    FOREIGN KEY (assist_player_ID) REFERENCES player (user_ID) ON DELETE SET NULL
+-- =====================================================
+-- MATCH LINEUP TABLE (5 players per team per match)
+-- =====================================================
+CREATE TABLE IF NOT EXISTS match_lineup (
+    lineup_ID VARCHAR(20) PRIMARY KEY,
+    match_ID VARCHAR(20) NOT NULL,
+    team_ID VARCHAR(20) NOT NULL,
+    player_ID VARCHAR(20) NOT NULL,
+    -- Is this player a starter or substitute
+    is_starter BOOLEAN DEFAULT TRUE,
+    -- Position in lineup
+    position_order INT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (match_ID) REFERENCES `match`(match_ID) ON DELETE CASCADE,
+    FOREIGN KEY (team_ID) REFERENCES team(team_ID) ON DELETE CASCADE,
+    FOREIGN KEY (player_ID) REFERENCES player(player_ID) ON DELETE CASCADE,
+    UNIQUE KEY unique_match_player (match_ID, player_ID)
 );
 
--- 17) Card Detail - For yellow/red cards
-CREATE TABLE IF NOT EXISTS card_detail (
-    event_ID VARCHAR(8) PRIMARY KEY,
-    is_second_yellow BOOLEAN DEFAULT FALSE NOT NULL,
-    reason VARCHAR(255),
-    FOREIGN KEY (event_ID) REFERENCES match_event (event_ID) ON DELETE CASCADE
+-- =====================================================
+-- MATCH EVENT TABLE (Goals, Cards, Substitutions, etc.)
+-- =====================================================
+CREATE TABLE IF NOT EXISTS match_event (
+    event_ID VARCHAR(20) PRIMARY KEY,
+    match_ID VARCHAR(20) NOT NULL,
+    -- Event type
+    event_type ENUM('goal', 'assist', 'yellow_card', 'red_card', 'substitution_in', 'substitution_out', 'injury', 'corner', 'throw_in') NOT NULL,
+    -- Player involved
+    player_ID VARCHAR(20) NOT NULL,
+    team_ID VARCHAR(20) NOT NULL,
+    -- For substitution: related player (who came in/out)
+    related_player_ID VARCHAR(20),
+    -- Minute of event (1-90)
+    event_minute INT NOT NULL CHECK (event_minute >= 1 AND event_minute <= 90),
+    -- Additional notes
+    description VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (match_ID) REFERENCES `match`(match_ID) ON DELETE CASCADE,
+    FOREIGN KEY (player_ID) REFERENCES player(player_ID) ON DELETE CASCADE,
+    FOREIGN KEY (team_ID) REFERENCES team(team_ID) ON DELETE CASCADE,
+    FOREIGN KEY (related_player_ID) REFERENCES player(player_ID) ON DELETE SET NULL
 );
 
--- 18) Injury Detail - For injuries during match
-CREATE TABLE IF NOT EXISTS injury_detail (
-    event_ID VARCHAR(8) PRIMARY KEY,
-    severity ENUM('minor', 'moderate', 'severe') NOT NULL,
-    recovery_days INT NOT NULL,
-    body_part VARCHAR(100),
-    FOREIGN KEY (event_ID) REFERENCES match_event (event_ID) ON DELETE CASCADE,
-    CHECK (recovery_days > 0)
+-- =====================================================
+-- MEDICAL APPROVAL REQUEST TABLE
+-- (Coach requests medical staff approval for injured player)
+-- =====================================================
+CREATE TABLE IF NOT EXISTS medical_approval_request (
+    request_ID VARCHAR(20) PRIMARY KEY,
+    player_ID VARCHAR(20) NOT NULL,
+    match_ID VARCHAR(20) NOT NULL,
+    -- Requested by coach
+    coach_ID VARCHAR(20) NOT NULL,
+    -- Status: pending, approved, rejected, expired (if match day passed)
+    status ENUM('pending', 'approved', 'rejected', 'expired') DEFAULT 'pending',
+    -- Medical staff response
+    responded_by VARCHAR(20), -- medical_staff_ID
+    response_notes VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (player_ID) REFERENCES player(player_ID) ON DELETE CASCADE,
+    FOREIGN KEY (match_ID) REFERENCES `match`(match_ID) ON DELETE CASCADE,
+    FOREIGN KEY (coach_ID) REFERENCES coach(coach_ID) ON DELETE CASCADE,
+    FOREIGN KEY (responded_by) REFERENCES medical_staff(medical_staff_ID) ON DELETE SET NULL
 );
 
--- ============================================
--- INJURY AND MEDICAL SYSTEM
--- ============================================
-
--- 19) Player Injury - Active injuries
-CREATE TABLE IF NOT EXISTS player_injury (
-    injury_ID VARCHAR(8) PRIMARY KEY,
-    player_ID VARCHAR(8) NOT NULL,
-    match_event_ID VARCHAR(8),
-    severity ENUM('minor', 'moderate', 'severe') NOT NULL,
-    injury_date DATE NOT NULL,
-    expected_recovery_date DATE NOT NULL,
-    actual_recovery_date DATE,
-    body_part VARCHAR(100),
-    is_recovered BOOLEAN DEFAULT FALSE NOT NULL,
-    FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (match_event_ID) REFERENCES match_event (event_ID) ON DELETE SET NULL,
-    CHECK (expected_recovery_date >= injury_date)
-);
-
--- 20) Medical Treatment - Medical staff can speed up recovery
-CREATE TABLE IF NOT EXISTS medical_treatment (
-    treatment_ID VARCHAR(8) PRIMARY KEY,
-    injury_ID VARCHAR(8) NOT NULL,
-    medical_staff_ID VARCHAR(8) NOT NULL,
-    treatment_date DATE NOT NULL,
-    days_reduced INT NOT NULL,
-    notes TEXT,
-    FOREIGN KEY (injury_ID) REFERENCES player_injury (injury_ID) ON DELETE CASCADE,
-    FOREIGN KEY (medical_staff_ID) REFERENCES medical_staff (user_ID) ON DELETE RESTRICT,
-    CHECK (days_reduced > 0)
-);
-
--- 21) Medical Approval - For injured players to play
-CREATE TABLE IF NOT EXISTS medical_approval (
-    approval_ID VARCHAR(8) PRIMARY KEY,
-    player_ID VARCHAR(8) NOT NULL,
-    match_ID VARCHAR(8) NOT NULL,
-    coach_ID VARCHAR(8) NOT NULL,
-    medical_staff_ID VARCHAR(8),
-    requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    status ENUM('pending', 'approved', 'rejected') DEFAULT 'pending' NOT NULL,
-    notes TEXT,
-    FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (match_ID) REFERENCES `match` (match_ID) ON DELETE CASCADE,
-    FOREIGN KEY (coach_ID) REFERENCES coach (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (medical_staff_ID) REFERENCES medical_staff (user_ID) ON DELETE SET NULL,
-    UNIQUE (player_ID, match_ID)
-);
-
--- ============================================
--- CARD SUSPENSION TRACKING
--- ============================================
-
--- 22) Player Card Status - Track accumulated cards per season
-CREATE TABLE IF NOT EXISTS player_card_status (
-    status_ID VARCHAR(8) PRIMARY KEY,
-    player_ID VARCHAR(8) NOT NULL,
-    league_ID VARCHAR(8) NOT NULL,
-    season VARCHAR(10) NOT NULL,
-    yellow_cards INT DEFAULT 0 NOT NULL,
-    red_cards INT DEFAULT 0 NOT NULL,
-    suspension_matches_remaining INT DEFAULT 0 NOT NULL,
-    FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (league_ID) REFERENCES league (league_ID) ON DELETE CASCADE,
-    UNIQUE (player_ID, league_ID, season),
-    CHECK (yellow_cards >= 0),
-    CHECK (red_cards >= 0),
-    CHECK (suspension_matches_remaining >= 0)
-);
-
--- ============================================
--- TRAINING SYSTEM
--- ============================================
-
--- 23) Training Session - Scheduled by coach
-CREATE TABLE IF NOT EXISTS training_session (
-    training_ID VARCHAR(8) PRIMARY KEY,
-    team_ID VARCHAR(8) NOT NULL,
-    coach_ID VARCHAR(8) NOT NULL,
-    training_type VARCHAR(50) NOT NULL,
+-- =====================================================
+-- TRAINING TABLE
+-- =====================================================
+CREATE TABLE IF NOT EXISTS training (
+    training_ID VARCHAR(20) PRIMARY KEY,
+    team_ID VARCHAR(20) NOT NULL,
+    coach_ID VARCHAR(20) NOT NULL,
+    -- Training date
     training_day INT NOT NULL,
     training_month INT NOT NULL,
     training_year INT NOT NULL,
-    duration_minutes INT DEFAULT 90 NOT NULL,
-    description TEXT,
-    FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE CASCADE,
-    FOREIGN KEY (coach_ID) REFERENCES coach (user_ID) ON DELETE CASCADE,
-    CHECK (training_day > 0 AND training_day <= 31),
-    CHECK (training_month > 0 AND training_month <= 12),
-    CHECK (training_year > 2000),
-    CHECK (duration_minutes > 0)
+    training_time VARCHAR(10) DEFAULT '10:00',
+    -- Training details
+    training_type VARCHAR(100),
+    description VARCHAR(255),
+    duration_minutes INT DEFAULT 90,
+    -- Status: scheduled, completed, cancelled
+    status ENUM('scheduled', 'completed', 'cancelled') DEFAULT 'scheduled',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (team_ID) REFERENCES team(team_ID) ON DELETE CASCADE,
+    FOREIGN KEY (coach_ID) REFERENCES coach(coach_ID) ON DELETE CASCADE
 );
 
--- 24) Training Participation - Player response to training
+-- =====================================================
+-- TRAINING PARTICIPATION TABLE
+-- =====================================================
 CREATE TABLE IF NOT EXISTS training_participation (
-    participation_ID VARCHAR(8) PRIMARY KEY,
-    training_ID VARCHAR(8) NOT NULL,
-    player_ID VARCHAR(8) NOT NULL,
-    response ENUM('pending', 'attending', 'not_attending') DEFAULT 'pending' NOT NULL,
-    attended BOOLEAN DEFAULT FALSE NOT NULL,
-    FOREIGN KEY (training_ID) REFERENCES training_session (training_ID) ON DELETE CASCADE,
-    FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    UNIQUE (training_ID, player_ID)
+    participation_ID VARCHAR(20) PRIMARY KEY,
+    training_ID VARCHAR(20) NOT NULL,
+    player_ID VARCHAR(20) NOT NULL,
+    -- Invitation status: invited, accepted, declined, no_response
+    status ENUM('invited', 'accepted', 'declined', 'no_response') DEFAULT 'invited',
+    -- Did player actually attend (set after training day passes)
+    attended BOOLEAN,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (training_ID) REFERENCES training(training_ID) ON DELETE CASCADE,
+    FOREIGN KEY (player_ID) REFERENCES player(player_ID) ON DELETE CASCADE,
+    UNIQUE KEY unique_training_player (training_ID, player_ID)
 );
 
--- ============================================
--- PLAYER STATISTICS (Season based)
--- ============================================
+-- =====================================================
+-- VIEWS FOR CONVENIENCE
+-- =====================================================
 
--- 25) Player Season Stats - Aggregated stats per season
-CREATE TABLE IF NOT EXISTS player_season_stats (
-    stats_ID VARCHAR(8) PRIMARY KEY,
-    player_ID VARCHAR(8) NOT NULL,
-    league_ID VARCHAR(8) NOT NULL,
-    season VARCHAR(10) NOT NULL,
-    matches_played INT DEFAULT 0 NOT NULL,
-    goals INT DEFAULT 0 NOT NULL,
-    assists INT DEFAULT 0 NOT NULL,
-    yellow_cards INT DEFAULT 0 NOT NULL,
-    red_cards INT DEFAULT 0 NOT NULL,
-    minutes_played INT DEFAULT 0 NOT NULL,
-    average_rating DECIMAL(4, 2) DEFAULT 0.00 NOT NULL,
-    FOREIGN KEY (player_ID) REFERENCES player (user_ID) ON DELETE CASCADE,
-    FOREIGN KEY (league_ID) REFERENCES league (league_ID) ON DELETE CASCADE,
-    UNIQUE (player_ID, league_ID, season),
-    CHECK (matches_played >= 0),
-    CHECK (goals >= 0),
-    CHECK (assists >= 0),
-    CHECK (yellow_cards >= 0),
-    CHECK (red_cards >= 0),
-    CHECK (minutes_played >= 0),
-    CHECK (average_rating >= 0.00 AND average_rating <= 10.00)
-);
+-- Match view (to avoid backtick escaping issues)
+CREATE OR REPLACE VIEW match_view AS SELECT * FROM `match`;
 
--- ============================================
--- SEASON BUDGET MANAGEMENT
--- ============================================
-
--- 26) Season Budget - Budget added at end of each season
-CREATE TABLE IF NOT EXISTS season_budget (
-    budget_ID VARCHAR(8) PRIMARY KEY,
-    team_ID VARCHAR(8) NOT NULL,
-    season VARCHAR(10) NOT NULL,
-    base_budget DECIMAL(15, 2) NOT NULL,
-    position_bonus DECIMAL(15, 2) DEFAULT 0.00 NOT NULL,
-    total_added DECIMAL(15, 2) NOT NULL,
-    added_date DATE NOT NULL,
-    FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE CASCADE,
-    UNIQUE (team_ID, season)
-);
-
--- ============================================
--- VIEWS
--- ============================================
-
--- League Standings View
-CREATE OR REPLACE VIEW league_standings AS
-SELECT
-    t.team_ID,
-    t.name AS team_name,
-    t.league_ID,
-    l.season,
-    COUNT(CASE WHEN m.status = 'completed' THEN 1 END) AS matches_played,
-    SUM(CASE 
-        WHEN m.home_team_ID = t.team_ID AND m.home_score > m.away_score THEN 1
-        WHEN m.away_team_ID = t.team_ID AND m.away_score > m.home_score THEN 1
-        ELSE 0 
-    END) AS wins,
-    SUM(CASE 
-        WHEN m.status = 'completed' AND m.home_score = m.away_score THEN 1
-        ELSE 0 
-    END) AS draws,
-    SUM(CASE 
-        WHEN m.home_team_ID = t.team_ID AND m.home_score < m.away_score THEN 1
-        WHEN m.away_team_ID = t.team_ID AND m.away_score < m.home_score THEN 1
-        ELSE 0 
-    END) AS losses,
-    SUM(CASE 
-        WHEN m.home_team_ID = t.team_ID THEN m.home_score
-        WHEN m.away_team_ID = t.team_ID THEN m.away_score
-        ELSE 0 
-    END) AS goals_for,
-    SUM(CASE 
-        WHEN m.home_team_ID = t.team_ID THEN m.away_score
-        WHEN m.away_team_ID = t.team_ID THEN m.home_score
-        ELSE 0 
-    END) AS goals_against,
-    (SUM(CASE 
-        WHEN m.home_team_ID = t.team_ID THEN m.home_score - m.away_score
-        WHEN m.away_team_ID = t.team_ID THEN m.away_score - m.home_score
-        ELSE 0 
-    END)) AS goal_difference,
-    (SUM(CASE 
-        WHEN m.home_team_ID = t.team_ID AND m.home_score > m.away_score THEN 3
-        WHEN m.away_team_ID = t.team_ID AND m.away_score > m.home_score THEN 3
-        WHEN m.status = 'completed' AND m.home_score = m.away_score THEN 1
-        ELSE 0 
-    END)) AS points
-FROM team t
-JOIN league l ON t.league_ID = l.league_ID
-LEFT JOIN `match` m ON (m.home_team_ID = t.team_ID OR m.away_team_ID = t.team_ID)
-    AND m.league_ID = l.league_ID
-GROUP BY t.team_ID, t.name, t.league_ID, l.season
-ORDER BY points DESC, goal_difference DESC, goals_for DESC;
-
--- Top Scorers View
-CREATE OR REPLACE VIEW top_scorers AS
-SELECT
-    p.user_ID AS player_ID,
-    u.user_name,
-    pc.team_ID,
-    t.name AS team_name,
-    pss.league_ID,
-    pss.season,
-    pss.goals,
-    pss.assists,
-    pss.matches_played
-FROM player_season_stats pss
-JOIN player p ON pss.player_ID = p.user_ID
-JOIN user u ON p.user_ID = u.user_ID
-LEFT JOIN player_contract pc ON p.user_ID = pc.player_ID AND pc.is_active = TRUE
-LEFT JOIN team t ON pc.team_ID = t.team_ID
-ORDER BY pss.goals DESC, pss.assists DESC;
-
--- Injured Players View
-CREATE OR REPLACE VIEW injured_players AS
-SELECT
-    p.user_ID AS player_ID,
-    u.user_name,
-    pc.team_ID,
-    t.name AS team_name,
-    pi.severity,
-    pi.injury_date,
-    pi.expected_recovery_date,
-    pi.body_part,
-    DATEDIFF(pi.expected_recovery_date, CURDATE()) AS days_until_recovery
-FROM player_injury pi
-JOIN player p ON pi.player_ID = p.user_ID
-JOIN user u ON p.user_ID = u.user_ID
-LEFT JOIN player_contract pc ON p.user_ID = pc.player_ID AND pc.is_active = TRUE
-LEFT JOIN team t ON pc.team_ID = t.team_ID
-WHERE pi.is_recovered = FALSE
-ORDER BY pi.expected_recovery_date;
-
--- Suspended Players View
-CREATE OR REPLACE VIEW suspended_players AS
-SELECT
-    p.user_ID AS player_ID,
-    u.user_name,
-    pc.team_ID,
-    t.name AS team_name,
-    pcs.league_ID,
-    pcs.season,
-    pcs.yellow_cards,
-    pcs.red_cards,
-    pcs.suspension_matches_remaining
-FROM player_card_status pcs
-JOIN player p ON pcs.player_ID = p.user_ID
-JOIN user u ON p.user_ID = u.user_ID
-LEFT JOIN player_contract pc ON p.user_ID = pc.player_ID AND pc.is_active = TRUE
-LEFT JOIN team t ON pc.team_ID = t.team_ID
-WHERE pcs.suspension_matches_remaining > 0
-ORDER BY pcs.suspension_matches_remaining DESC;
-
--- Free Agents View (Players without active contract)
-CREATE OR REPLACE VIEW free_agents AS
-SELECT
-    p.user_ID AS player_ID,
-    u.user_name,
-    p.position,
-    p.age,
-    p.nationality,
-    p.market_value,
-    p.overall_rating
+-- Player statistics view
+CREATE OR REPLACE VIEW player_season_stats AS
+SELECT 
+    p.player_ID,
+    p.user_ID,
+    u.user_name as player_name,
+    p.team_ID,
+    t.name as team_name,
+    s.season_ID,
+    s.league_ID,
+    COUNT(DISTINCT ml.match_ID) as matches_played,
+    COALESCE(SUM(CASE WHEN me.event_type = 'goal' THEN 1 ELSE 0 END), 0) as goals,
+    COALESCE(SUM(CASE WHEN me.event_type = 'assist' THEN 1 ELSE 0 END), 0) as assists,
+    COALESCE(SUM(CASE WHEN me.event_type = 'yellow_card' THEN 1 ELSE 0 END), 0) as yellow_cards,
+    COALESCE(SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END), 0) as red_cards,
+    COALESCE(SUM(CASE WHEN me.event_type = 'corner' THEN 1 ELSE 0 END), 0) as corners,
+    COALESCE(SUM(CASE WHEN me.event_type = 'throw_in' THEN 1 ELSE 0 END), 0) as throw_ins
 FROM player p
 JOIN user u ON p.user_ID = u.user_ID
-WHERE p.user_ID NOT IN (
-    SELECT player_ID FROM player_contract WHERE is_active = TRUE
-)
-AND u.is_deleted = FALSE;
+LEFT JOIN team t ON p.team_ID = t.team_ID
+LEFT JOIN match_lineup ml ON p.player_ID = ml.player_ID
+LEFT JOIN `match` m ON ml.match_ID = m.match_ID AND m.status = 'completed'
+LEFT JOIN season s ON m.season_ID = s.season_ID
+LEFT JOIN match_event me ON p.player_ID = me.player_ID AND me.match_ID = m.match_ID
+GROUP BY p.player_ID, p.user_ID, u.user_name, p.team_ID, t.name, s.season_ID, s.league_ID;
 
--- Market Listings View
-CREATE OR REPLACE VIEW active_market_listings AS
-SELECT
-    ml.listing_ID,
-    ml.player_ID,
-    u.user_name AS player_name,
-    p.position,
-    p.age,
-    p.nationality,
-    p.overall_rating,
-    ml.asking_price,
-    ml.seller_team_ID,
-    t.name AS seller_team_name,
-    ml.listed_date
-FROM market_listing ml
-JOIN player p ON ml.player_ID = p.user_ID
-JOIN user u ON p.user_ID = u.user_ID
-LEFT JOIN team t ON ml.seller_team_ID = t.team_ID
-WHERE ml.is_active = TRUE
-ORDER BY ml.listed_date DESC;
+-- League standings view
+CREATE OR REPLACE VIEW league_standings AS
+SELECT 
+    t.team_ID,
+    t.name as team_name,
+    t.league_ID,
+    s.season_ID,
+    COUNT(CASE WHEN (m.home_team_ID = t.team_ID AND m.home_score > m.away_score) OR 
+                    (m.away_team_ID = t.team_ID AND m.away_score > m.home_score) THEN 1 END) as wins,
+    COUNT(CASE WHEN m.home_score = m.away_score THEN 1 END) as draws,
+    COUNT(CASE WHEN (m.home_team_ID = t.team_ID AND m.home_score < m.away_score) OR 
+                    (m.away_team_ID = t.team_ID AND m.away_score < m.home_score) THEN 1 END) as losses,
+    COALESCE(SUM(CASE WHEN m.home_team_ID = t.team_ID THEN m.home_score ELSE m.away_score END), 0) as goals_for,
+    COALESCE(SUM(CASE WHEN m.home_team_ID = t.team_ID THEN m.away_score ELSE m.home_score END), 0) as goals_against,
+    COUNT(CASE WHEN (m.home_team_ID = t.team_ID AND m.home_score > m.away_score) OR 
+                    (m.away_team_ID = t.team_ID AND m.away_score > m.home_score) THEN 1 END) * 3 +
+    COUNT(CASE WHEN m.home_score = m.away_score THEN 1 END) as points
+FROM team t
+LEFT JOIN `match` m ON (m.home_team_ID = t.team_ID OR m.away_team_ID = t.team_ID) AND m.status = 'completed'
+LEFT JOIN season s ON m.season_ID = s.season_ID
+GROUP BY t.team_ID, t.name, t.league_ID, s.season_ID;
 
--- Team Squad View
-CREATE OR REPLACE VIEW team_squad AS
-SELECT
-    pc.team_ID,
-    t.name AS team_name,
-    pc.player_ID,
-    u.user_name AS player_name,
-    p.position,
-    pc.jersey_number,
-    pc.wage,
-    pc.contract_end_date,
-    p.overall_rating,
-    CASE 
-        WHEN pi.injury_ID IS NOT NULL AND pi.is_recovered = FALSE THEN 'injured'
-        WHEN pcs.suspension_matches_remaining > 0 THEN 'suspended'
-        ELSE 'available'
-    END AS player_status
-FROM player_contract pc
-JOIN player p ON pc.player_ID = p.user_ID
-JOIN user u ON p.user_ID = u.user_ID
-JOIN team t ON pc.team_ID = t.team_ID
-LEFT JOIN player_injury pi ON p.user_ID = pi.player_ID AND pi.is_recovered = FALSE
-LEFT JOIN player_card_status pcs ON p.user_ID = pcs.player_ID 
-    AND pcs.league_ID = t.league_ID 
-    AND pcs.suspension_matches_remaining > 0
-WHERE pc.is_active = TRUE
-ORDER BY t.name, pc.jersey_number;
+-- =====================================================
+-- INDEXES FOR PERFORMANCE
+-- =====================================================
+CREATE INDEX idx_player_team ON player(team_ID);
+CREATE INDEX idx_player_injured ON player(is_injured);
+CREATE INDEX idx_player_suspended ON player(is_suspended);
+CREATE INDEX idx_match_date ON `match`(match_day, match_month, match_year);
+CREATE INDEX idx_match_season ON `match`(season_ID);
+CREATE INDEX idx_match_status ON `match`(status);
+CREATE INDEX idx_match_event_match ON match_event(match_ID);
+CREATE INDEX idx_match_event_player ON match_event(player_ID);
+CREATE INDEX idx_market_listing_active ON market_listing(is_active);
+CREATE INDEX idx_transfer_offer_status ON transfer_offer(status);
+CREATE INDEX idx_training_date ON training(training_day, training_month, training_year);
+CREATE INDEX idx_contract_active ON player_contract(is_active);
+
+-- =====================================================
+-- INITIAL APP STATE
+-- =====================================================
+INSERT INTO app_state (id, current_day, current_month, current_year) 
+SELECT 1, 10, 1, 2025
+WHERE NOT EXISTS (SELECT 1 FROM app_state WHERE id = 1);
