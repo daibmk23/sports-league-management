@@ -8,6 +8,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from api.models import RefereeModel
 from api.middleware.auth_middleware import require_role
+from api.models.db_utils import execute_query
 
 
 # =====================================================
@@ -55,13 +56,25 @@ def dashboard(request):
 def get_assigned_matches(request):
     """
     Get all assigned matches.
-    GET /api/referee/matches?include_past=true
+    GET /api/referee/matches?include_past=true&season=1
     """
     try:
         user = request.user
         include_past = request.GET.get('include_past', 'true').lower() == 'true'
+        season_number = request.GET.get('season')
         
-        matches, error = RefereeModel.get_assigned_matches(user['user_ID'], include_past)
+        # Convert season to int if provided
+        if season_number:
+            try:
+                season_number = int(season_number)
+            except ValueError:
+                season_number = None
+        
+        matches, error = RefereeModel.get_assigned_matches(
+            user['user_ID'], 
+            include_past=include_past,
+            season_number=season_number
+        )
         
         if error:
             return JsonResponse({'error': error}, status=400)
@@ -182,6 +195,52 @@ def delete_event(request, event_id):
 @csrf_exempt
 @require_http_methods(["POST"])
 @require_role(['referee'])
+def start_match(request, match_id):
+    """
+    Start a match (change status from scheduled to in_progress).
+    POST /api/referee/matches/<match_id>/start
+    """
+    try:
+        user = request.user
+        referee = RefereeModel.get_referee_by_user_id(user['user_ID'])
+        
+        if not referee:
+            return JsonResponse({'error': 'Referee not found'}, status=404)
+        
+        # Check if match is assigned to this referee
+        match = execute_query("""
+            SELECT * FROM `match` 
+            WHERE match_ID = %s AND referee_ID = %s
+        """, [match_id, referee['referee_ID']], fetch_one=True)
+        
+        if not match:
+            return JsonResponse({'error': 'Match not found or not assigned to you'}, status=404)
+        
+        if match['status'] != 'scheduled':
+            return JsonResponse({'error': f"Match cannot be started. Current status: {match['status']}"}, status=400)
+        
+        # Update match status to in_progress
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                UPDATE `match` 
+                SET status = 'in_progress'
+                WHERE match_ID = %s
+            """, [match_id])
+        
+        return JsonResponse({
+            'success': True,
+            'message': 'Match started successfully',
+            'match_id': match_id,
+            'status': 'in_progress'
+        })
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['referee'])
 def finalize_match(request, match_id):
     """
     Finalize a match.
@@ -220,6 +279,89 @@ def get_stats(request):
             return JsonResponse({'error': error}, status=400)
         
         return JsonResponse(stats)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# STANDINGS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['referee'])
+def get_standings(request):
+    """
+    Get league standings for referee's league.
+    GET /api/referee/standings
+    """
+    try:
+        user = request.user
+        standings, error = RefereeModel.get_league_standings(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=404)
+        
+        return JsonResponse({'standings': standings or []})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# SEASONS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['referee'])
+def get_seasons(request):
+    """
+    Get all seasons for referee's league.
+    GET /api/referee/seasons
+    """
+    try:
+        user = request.user
+        referee = RefereeModel.get_referee_by_user_id(user['user_ID'])
+        
+        if not referee or not referee.get('league_ID'):
+            return JsonResponse({'error': 'Referee profile or league not found'}, status=404)
+        
+        # Get all seasons for referee's league
+        seasons = execute_query("""
+            SELECT season_ID, season_number, is_started, is_finished,
+                   start_day, start_month, start_year,
+                   end_day, end_month, end_year
+            FROM season
+            WHERE league_ID = %s
+            ORDER BY season_number DESC
+        """, [referee['league_ID']])
+        
+        # Get current season
+        current_season = execute_query("""
+            SELECT season_ID, season_number
+            FROM season
+            WHERE league_ID = %s AND is_started = TRUE AND is_finished = FALSE
+            ORDER BY season_number DESC
+            LIMIT 1
+        """, [referee['league_ID']], fetch_one=True)
+        
+        return JsonResponse({
+            'seasons': seasons or [],
+            'current_season': current_season
+        })
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+        from api.models.admin_model import AdminModel
+        standings = AdminModel.get_standings(referee['league_ID'])
+        
+        # Add goal_difference field
+        for team in standings:
+            team['goal_difference'] = team['goals_for'] - team['goals_against']
+        
+        return JsonResponse({'standings': standings or []})
         
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)

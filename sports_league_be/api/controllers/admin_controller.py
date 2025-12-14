@@ -293,6 +293,26 @@ def cancel_season(request, league_id):
         return JsonResponse({'error': str(e)}, status=500)
 
 
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def start_new_season(request, league_id):
+    """
+    Start a new season after previous season is finished.
+    POST /api/admin/leagues/<league_id>/start-new-season
+    Requires: Admin role
+    Requirements:
+    - Previous season must be finished (automatically done by advance_day)
+    """
+    try:
+        result, error = AdminModel.start_new_season_after_finished(league_id)
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        return JsonResponse({'message': 'New season started successfully', 'season': result})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
 # =====================================================
 # FIXTURES & REFEREE ASSIGNMENT
 # =====================================================

@@ -23,6 +23,7 @@ urlpatterns = [
     # Lineup
     path('matches/<str:match_id>/available', coach_controller.get_available_for_lineup, name='get_available_for_lineup'),
     path('matches/<str:match_id>/lineup', coach_controller.submit_lineup, name='submit_lineup'),
+    path('matches/<str:match_id>/lineup/view', coach_controller.get_lineup, name='get_lineup'),
     path('medical-approval', coach_controller.request_medical_approval, name='request_medical_approval'),
     
     # Training - new comprehensive routes

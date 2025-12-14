@@ -36,6 +36,7 @@ interface Player {
   injury_recovery_day?: number;
   injury_recovery_month?: number;
   injury_recovery_year?: number;
+  suspended_until_match?: string;  // Date of match they're suspended for
 }
 
 interface Match {
@@ -113,7 +114,9 @@ export default function CoachDashboard() {
   const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
   const [availablePlayers, setAvailablePlayers] = useState<Player[]>([]);
   const [selectedLineup, setSelectedLineup] = useState<string[]>([]);
-
+  const [viewLineupMatch, setViewLineupMatch] = useState<Match | null>(null);
+  const [viewLineupData, setViewLineupData] = useState<any[]>([]);
+  
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -359,6 +362,22 @@ export default function CoachDashboard() {
     }
   };
 
+  const handleViewLineup = async (match: Match) => {
+    setError('');
+    try {
+      const res = await fetch(`http://localhost:8000/api/coach/matches/${match.match_ID}/lineup/view`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('sport_league_token')}` }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to fetch lineup');
+      
+      setViewLineupMatch(match);
+      setViewLineupData(data.lineup || []);
+    } catch (err: any) {
+      setError(err.message);
+    }
+  };
+
   const handleSubmitLineup = async () => {
     if (!selectedMatch) return;
     if (selectedLineup.length !== 5) {
@@ -437,7 +456,8 @@ export default function CoachDashboard() {
       return { available: false, reason: `Injured (${player.injury_description || 'Unknown injury'}) - Recovery: ${recoveryDate}` };
     }
     if (player.is_suspended) {
-      return { available: false, reason: 'Suspended' };
+      const matchDate = player.suspended_until_match || 'next match';
+      return { available: false, reason: `Suspended (Red Card) - Cannot play in match on ${matchDate}` };
     }
     return { available: true, reason: '' };
   };
@@ -543,23 +563,30 @@ export default function CoachDashboard() {
                       {availablePlayers.map((player) => {
                         const availability = getPlayerAvailability(player);
                         const isSelected = selectedLineup.includes(player.player_ID);
+                        const isSuspended = player.is_suspended;
                         return (
-                          <div
-                            key={player.player_ID}
-                            className={`p-3 border rounded-lg cursor-pointer transition-all ${isSelected ? 'border-blue-500 bg-blue-50' :
-                              !availability.available ? 'border-gray-200 bg-gray-100 opacity-50' :
-                                'border-gray-200 hover:border-blue-300'
-                              }`}
+                          <div 
+                            key={player.player_ID} 
+                            className={`p-3 border rounded-lg transition-all ${
+                              isSelected ? 'border-blue-500 bg-blue-50 cursor-pointer' : 
+                              !availability.available ? 'border-red-200 bg-red-50 opacity-60 cursor-not-allowed' : 
+                              'border-gray-200 hover:border-blue-300 cursor-pointer'
+                            }`}
                             onClick={() => availability.available && togglePlayerInLineup(player.player_ID)}
+                            title={!availability.available ? (isSuspended ? 'This player is suspended due to red card' : 'This player is injured') : ''}
                           >
                             <div className="flex items-center justify-between">
                               <div>
-                                <p className="font-medium text-sm">{player.user_name}</p>
+                                <p className={`font-medium text-sm ${!availability.available ? 'line-through text-gray-500' : ''}`}>
+                                  {player.user_name}
+                                </p>
                                 <p className="text-xs text-gray-500">{player.position}</p>
                               </div>
                               {isSelected && <CheckCircle className="h-5 w-5 text-blue-500" />}
                               {!availability.available && (
-                                <Badge variant="destructive" className="text-xs">{player.is_injured ? 'Injured' : 'Suspended'}</Badge>
+                                <Badge variant="destructive" className="text-xs">
+                                  {isSuspended ? '🟥 Red Card' : '🏥 Injured'}
+                                </Badge>
                               )}
                             </div>
                           </div>
@@ -669,33 +696,32 @@ export default function CoachDashboard() {
         )}
 
         {activeTab === 'squad' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                <span className="flex items-center">
-                  <Users className="h-5 w-5 mr-2" />
-                  My Squad ({squad.length} players)
-                </span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Position</TableHead>
-                    <TableHead>Age</TableHead>
-                    <TableHead>Nationality</TableHead>
-                    <TableHead>Market Value</TableHead>
-                    <TableHead>Wage</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {squad.map((player) => {
-                    const availability = getPlayerAvailability(player);
-                    return (
+          <div className="space-y-4">
+            {/* Available Players */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between">
+                  <span className="flex items-center text-green-600">
+                    <Users className="h-5 w-5 mr-2" />
+                    Available Players ({squad.filter(p => getPlayerAvailability(p).available).length})
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Position</TableHead>
+                      <TableHead>Age</TableHead>
+                      <TableHead>Nationality</TableHead>
+                      <TableHead>Market Value</TableHead>
+                      <TableHead>Wage</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {squad.filter(p => getPlayerAvailability(p).available).map((player) => (
                       <TableRow key={player.player_ID}>
                         <TableCell className="font-medium">{player.user_name}</TableCell>
                         <TableCell>{player.position}</TableCell>
@@ -703,18 +729,6 @@ export default function CoachDashboard() {
                         <TableCell>{player.nationality}</TableCell>
                         <TableCell>${player.market_value?.toLocaleString() || 0}</TableCell>
                         <TableCell>${player.wage?.toLocaleString() || 0}/yr</TableCell>
-                        <TableCell>
-                          {!availability.available ? (
-                            <Badge variant="destructive" title={availability.reason}>
-                              {player.is_injured ? 'Injured' : 'Suspended'}
-                            </Badge>
-                          ) : (
-                            <Badge variant="default">Available</Badge>
-                          )}
-                          {player.is_listed && (
-                            <Badge variant="outline" className="ml-1">On Market</Badge>
-                          )}
-                        </TableCell>
                         <TableCell>
                           <div className="flex gap-1">
                             {!player.is_listed ? (
@@ -742,12 +756,57 @@ export default function CoachDashboard() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+
+            {/* Unavailable Players */}
+            {squad.filter(p => !getPlayerAvailability(p).available).length > 0 && (
+              <Card className="border-red-200">
+                <CardHeader>
+                  <CardTitle className="flex items-center justify-between">
+                    <span className="flex items-center text-red-600">
+                      <AlertCircle className="h-5 w-5 mr-2" />
+                      Unavailable Players ({squad.filter(p => !getPlayerAvailability(p).available).length})
+                    </span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Name</TableHead>
+                        <TableHead>Position</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Reason</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {squad.filter(p => !getPlayerAvailability(p).available).map((player) => {
+                        const availability = getPlayerAvailability(player);
+                        return (
+                          <TableRow key={player.player_ID} className="bg-red-50">
+                            <TableCell className="font-medium">{player.user_name}</TableCell>
+                            <TableCell>{player.position}</TableCell>
+                            <TableCell>
+                              <Badge variant="destructive">
+                                {player.is_injured ? 'Injured' : player.is_suspended ? 'Suspended' : 'Unavailable'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-sm text-red-600">
+                              {availability.reason}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            )}
+          </div>
         )}
 
         {activeTab === 'matches' && (
@@ -846,10 +905,15 @@ export default function CoachDashboard() {
                             (!match.home_lineup_submitted && match.is_home) ||
                             (!match.away_lineup_submitted && !match.is_home)
                           ) && (
-                              <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
-                                Submit Lineup
-                              </Button>
-                            )}
+                            <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
+                              Submit Lineup
+                            </Button>
+                          )}
+                          {((match.home_lineup_submitted && match.is_home) || (match.away_lineup_submitted && !match.is_home)) && (
+                            <Button size="sm" variant="outline" onClick={() => handleViewLineup(match)}>
+                              View Lineup
+                            </Button>
+                          )}
                           {match.status === 'completed' && (
                             <span className="text-sm text-gray-500">
                               {match.home_score ?? 0} - {match.away_score ?? 0}
@@ -1225,67 +1289,38 @@ export default function CoachDashboard() {
           </div>
         )}
 
-        {/* Invite Specific Players Panel */}
-        {showInviteModal && (
-          <div className="fixed inset-0 bg-white bg-opacity-90 flex items-center justify-center z-50">
-            <Card className="w-full max-w-2xl max-h-[80vh] overflow-hidden shadow-2xl border-2 border-blue-200">
+        {/* View Lineup Modal */}
+        {viewLineupMatch && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <Card className="w-full max-w-lg">
               <CardHeader>
-                <CardTitle className="flex items-center justify-between">
-                  <span className="flex items-center">
-                    <Users className="h-5 w-5 mr-2" />
-                    Select Players to Invite
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setShowInviteModal(false);
-                      setInviteTrainingId(null);
-                      setSpecificInvitePlayers([]);
-                    }}
-                  >
-                    <X className="h-4 w-4" />
-                  </Button>
-                </CardTitle>
+                <CardTitle>Lineup: {viewLineupMatch.home_team_name} vs {viewLineupMatch.away_team_name}</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="mb-4 p-3 bg-blue-50 rounded flex justify-between items-center">
-                  <p className="text-sm font-medium">Selected: {specificInvitePlayers.length} player(s)</p>
-                  <Button
-                    onClick={handleInviteSpecificPlayers}
-                    disabled={specificInvitePlayers.length === 0}
-                    size="sm"
-                  >
-                    <Send className="h-4 w-4 mr-2" />
-                    Send Invitations
+                {viewLineupData.length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="text-sm text-gray-600 mb-3">Starting 5:</p>
+                    {viewLineupData.map((player, idx) => (
+                      <div key={player.lineup_ID} className="p-3 border rounded-lg flex justify-between items-center">
+                        <div>
+                          <p className="font-medium">{player.user_name}</p>
+                          <p className="text-sm text-gray-500">{player.position}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          {player.is_injured && <Badge variant="destructive">Injured</Badge>}
+                          {player.is_suspended && <Badge variant="destructive">Suspended</Badge>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-gray-500 text-center py-4">No lineup submitted yet</p>
+                )}
+                <div className="mt-4 flex justify-end">
+                  <Button variant="outline" onClick={() => { setViewLineupMatch(null); setViewLineupData([]); }}>
+                    Close
                   </Button>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-[50vh] overflow-y-auto">
-                  {squad
-                    .filter(p => !p.is_injured && !p.is_suspended)
-                    .map((player) => {
-                      const isSelected = specificInvitePlayers.includes(player.player_ID);
-                      return (
-                        <div
-                          key={player.player_ID}
-                          className={`p-3 border rounded-lg cursor-pointer transition-all ${isSelected ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-blue-300'
-                            }`}
-                          onClick={() => toggleSpecificInvitePlayer(player.player_ID)}
-                        >
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="font-medium text-sm">{player.user_name}</p>
-                              <p className="text-xs text-gray-500">{player.position}</p>
-                            </div>
-                            {isSelected && <CheckCircle className="h-5 w-5 text-blue-500" />}
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-                {squad.filter(p => !p.is_injured && !p.is_suspended).length === 0 && (
-                  <p className="text-gray-500 text-center py-4">No available players to invite</p>
-                )}
               </CardContent>
             </Card>
           </div>

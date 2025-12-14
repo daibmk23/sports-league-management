@@ -35,6 +35,9 @@ def dashboard(request):
         # Get squad for player count
         squad = CoachModel.get_squad(coach['team_ID'])
         
+        # Get coach statistics including win rate
+        stats, _ = CoachModel.get_coach_stats(user['user_ID'])
+        
         return JsonResponse({
             'coach': {
                 'coach_ID': coach['coach_ID'],
@@ -48,6 +51,7 @@ def dashboard(request):
             },
             'team_budget': float(coach['budget']) if coach['budget'] else 0,
             'squad_count': len(squad) if squad else 0,
+            'statistics': stats or {},
             'upcoming_fixtures': fixtures[:5] if fixtures else []
         })
         
@@ -288,6 +292,27 @@ def submit_lineup(request, match_id):
         
     except json.JSONDecodeError:
         return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_lineup(request, match_id):
+    """
+    Get lineup for a match.
+    GET /api/coach/matches/<match_id>/lineup
+    """
+    try:
+        user = request.user
+        result, error = CoachModel.get_match_lineup(user['user_ID'], match_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 

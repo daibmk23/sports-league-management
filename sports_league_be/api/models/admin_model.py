@@ -7,7 +7,7 @@ import random
 from datetime import date, timedelta
 from .db_utils import execute_query
 from .base_model import BaseModel
-from django.db import connection
+from django.db import connection, transaction
 
 
 class AdminModel(BaseModel):
@@ -23,16 +23,15 @@ class AdminModel(BaseModel):
         return AdminModel.get_system_date()
     
     @staticmethod
+    @transaction.atomic
     def advance_day(force: bool = False):
         """
         Advance the system date by one day.
         
-        Active requirement before advancing:
-        - All tomorrow's matches must have lineups submitted by coaches for ALL current seasons
-        
-        Future requirements (TODO - commented out):
-        - All today's matches must be reported by referees
-        - All injuries from today's matches must be entered by medical staff
+        Requirements before advancing:
+        1. All today's matches must be finalized (completed)
+        2. All referees must be assigned for ALL matches in the season (checked only on season start day)
+        3. All tomorrow's matches must have lineups submitted by coaches
         
         Args:
             force: If True, skip all checks and just advance the date
@@ -47,7 +46,7 @@ class AdminModel(BaseModel):
         if not force:
             # Check all started seasons
             started_seasons = execute_query("""
-                SELECT s.season_ID, s.league_ID, l.name as league_name
+                SELECT s.season_ID, s.league_ID, s.start_day, s.start_month, s.start_year, l.name as league_name
                 FROM season s
                 JOIN league l ON s.league_ID = l.league_ID
                 WHERE s.is_started = TRUE AND s.is_finished = FALSE
@@ -56,43 +55,41 @@ class AdminModel(BaseModel):
             for season in started_seasons:
                 season_id = season['season_ID']
                 league_name = season['league_name']
+                season_start = date(season['start_year'], season['start_month'], season['start_day'])
                 
-                # TODO: Check 1 - Today's matches must be reported by referee
-                # Currently commented out - referee functionality not implemented yet
-                # unreported_today = execute_query("""
-                #     SELECT match_ID, home_team_ID, away_team_ID
-                #     FROM `match`
-                #     WHERE season_ID = %s 
-                #       AND match_day = %s AND match_month = %s AND match_year = %s
-                #       AND is_reported = FALSE
-                # """, [season_id, current.day, current.month, current.year]) or []
-                # 
-                # if unreported_today:
-                #     match_ids = [m['match_ID'] for m in unreported_today]
-                #     errors.append(f"{league_name}: Matches not reported by referee: {match_ids}")
+                # Check 1: Today's matches must be finalized by referee
+                unfinalized_today = execute_query("""
+                    SELECT m.match_ID, ht.name as home_team_name, at.name as away_team_name
+                    FROM `match` m
+                    JOIN team ht ON m.home_team_ID = ht.team_ID
+                    JOIN team at ON m.away_team_ID = at.team_ID
+                    WHERE m.season_ID = %s 
+                      AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
+                      AND m.status != 'completed'
+                """, [season_id, current.day, current.month, current.year]) or []
                 
-                # TODO: Check 2 - Injuries from today must have medical info entered
-                # Currently commented out - medical staff functionality not fully implemented
-                # unprocessed_injuries = execute_query("""
-                #     SELECT me.event_ID, me.player_ID, p.user_ID, u.user_name
-                #     FROM match_event me
-                #     JOIN `match` m ON me.match_ID = m.match_ID
-                #     JOIN player p ON me.player_ID = p.player_ID
-                #     JOIN user u ON p.user_ID = u.user_ID
-                #     WHERE m.season_ID = %s
-                #       AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
-                #       AND me.event_type = 'injury'
-                #       AND (p.injury_recovery_day IS NULL OR p.is_injured = FALSE)
-                # """, [season_id, current.day, current.month, current.year]) or []
-                # 
-                # if unprocessed_injuries:
-                #     player_names = [i['user_name'] for i in unprocessed_injuries]
-                #     warnings.append(f"{league_name}: Injuries not yet processed: {player_names}")
+                if unfinalized_today:
+                    for match in unfinalized_today:
+                        errors.append(f"{league_name}: Match {match['home_team_name']} vs {match['away_team_name']} not finalized")
+                
+                # Check 2: On season start day, ALL matches must have referees assigned
+                if current == season_start:
+                    matches_without_referee = execute_query("""
+                        SELECT m.match_ID, ht.name as home_team_name, at.name as away_team_name,
+                               m.match_day, m.match_month, m.match_year
+                        FROM `match` m
+                        JOIN team ht ON m.home_team_ID = ht.team_ID
+                        JOIN team at ON m.away_team_ID = at.team_ID
+                        WHERE m.season_ID = %s AND m.referee_ID IS NULL
+                    """, [season_id]) or []
+                    
+                    if matches_without_referee:
+                        for match in matches_without_referee:
+                            errors.append(f"{league_name}: Match {match['home_team_name']} vs {match['away_team_name']} on {match['match_year']}-{match['match_month']:02d}-{match['match_day']:02d} has no referee assigned")
                 
                 # Check 3: ALL tomorrow's matches must have lineups submitted
-                # This ensures coaches have submitted lineups for all matches happening tomorrow
                 tomorrows_matches = execute_query("""
-                    SELECT match_ID, home_team_ID, away_team_ID, 
+                    SELECT match_ID, home_team_ID, away_team_ID,
                            home_lineup_submitted, away_lineup_submitted,
                            ht.name as home_team_name, at.name as away_team_name
                     FROM `match` m
@@ -141,6 +138,9 @@ class AdminModel(BaseModel):
             
             # Check and clear player suspensions (red card = 1 match ban)
             AdminModel._clear_suspensions_after_match(cursor, current)
+            
+            # Check and finish seasons automatically if all matches completed
+            AdminModel._auto_finish_seasons(cursor, current)
         
         return {
             'success': True,
@@ -180,18 +180,65 @@ class AdminModel(BaseModel):
     
     @staticmethod
     def _clear_suspensions_after_match(cursor, match_date):
-        """Clear player suspensions after they miss one match."""
-        # Get players who were suspended and had a match today they couldn't play
-        # For simplicity, we clear suspension after 1 day (1 match)
+        """
+        Clear player suspensions after they miss one match.
+        
+        Logic:
+        - Find all suspended players
+        - For each player, check if their team had a completed match on the given date
+        - If yes, player served their suspension by missing that match
+        - Clear the suspension
+        
+        This function should be called BEFORE advancing the day, checking TODAY's completed matches.
+        """
         cursor.execute("""
             UPDATE player p
-            JOIN team t ON p.team_ID = t.team_ID
-            JOIN `match` m ON (m.home_team_ID = t.team_ID OR m.away_team_ID = t.team_ID)
             SET p.is_suspended = FALSE
             WHERE p.is_suspended = TRUE
-              AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
-              AND m.status = 'completed'
+              AND EXISTS (
+                  SELECT 1 FROM sports_league.match m
+                  WHERE (m.home_team_ID = p.team_ID OR m.away_team_ID = p.team_ID)
+                    AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
+                    AND m.status = 'completed'
+              )
         """, [match_date.day, match_date.month, match_date.year])
+    
+    @staticmethod
+    def _auto_finish_seasons(cursor, current_date):
+        """
+        Automatically finish seasons where all matches are completed.
+        Called during advance_day to check if any season should be marked as finished.
+        """
+        # Find all active seasons (started but not finished)
+        cursor.execute("""
+            SELECT s.season_ID, s.league_ID
+            FROM season s
+            WHERE s.is_started = TRUE AND s.is_finished = FALSE
+        """)
+        active_seasons = cursor.fetchall()
+        
+        for season_row in active_seasons:
+            season_id = season_row[0]
+            
+            # Check if all matches in this season are completed
+            cursor.execute("""
+                SELECT COUNT(*) as incomplete_count
+                FROM `match`
+                WHERE season_ID = %s AND status != 'completed'
+            """, [season_id])
+            result = cursor.fetchone()
+            incomplete_count = result[0] if result else 0
+            
+            # If no incomplete matches, mark season as finished
+            if incomplete_count == 0:
+                cursor.execute("""
+                    UPDATE season
+                    SET is_finished = TRUE,
+                        end_day = %s,
+                        end_month = %s,
+                        end_year = %s
+                    WHERE season_ID = %s
+                """, [current_date.day, current_date.month, current_date.year, season_id])
     
     # =====================================================
     # LEAGUE MANAGEMENT
@@ -624,6 +671,37 @@ class AdminModel(BaseModel):
 
         return {'success': True, 'message': 'Season cancelled and removed'}, None
     
+    @staticmethod
+    def start_new_season_after_finished(league_id: str):
+        """
+        Start a new season after previous season finished.
+        Requirements:
+        - Previous season must be finished (is_finished = TRUE)
+        - No other active season should exist
+        """
+        # Check if there's a finished season
+        finished_season = execute_query("""
+            SELECT * FROM season 
+            WHERE league_ID = %s AND is_finished = TRUE
+            ORDER BY season_number DESC LIMIT 1
+        """, [league_id], fetch_one=True)
+        
+        if not finished_season:
+            return None, "No finished season found. Complete current season first."
+        
+        # Check if there's already an active season
+        active_season = execute_query("""
+            SELECT * FROM season 
+            WHERE league_ID = %s AND is_started = TRUE AND is_finished = FALSE 
+            ORDER BY season_number DESC LIMIT 1
+        """, [league_id], fetch_one=True)
+        
+        if active_season:
+            return None, "A season is already in progress. Finish it first."
+        
+        # Start new season using existing start_season logic
+        return AdminModel.start_season(league_id)
+    
     # =====================================================
     # REFEREE ASSIGNMENT
     # =====================================================
@@ -956,12 +1034,28 @@ class AdminModel(BaseModel):
         """
         Assign or unassign a referee to/from a match.
         Rule: A referee cannot be assigned to two matches on the same day.
+        Rule: Cannot assign/unassign referees after the league season has started.
         Pass referee_id as None or empty string to unassign.
         """
         # Get match details
         match = execute_query("SELECT * FROM `match` WHERE match_ID = %s", [match_id], fetch_one=True)
         if not match:
             return None, "Match not found"
+        
+        # Check if season has started (allow assignment on start day, but not after)
+        season = execute_query("""
+            SELECT season_ID, start_day, start_month, start_year, league_ID
+            FROM season
+            WHERE season_ID = %s
+        """, [match['season_ID']], fetch_one=True)
+        
+        if season and season['start_day']:
+            sys_date = AdminModel.get_system_date()
+            current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
+            season_start = date(season['start_year'], season['start_month'], season['start_day'])
+            
+            if current_date > season_start:
+                return None, "Cannot assign or unassign referees after the season start date"
         
         # Handle unassignment (referee_id is None or empty string)
         if not referee_id:
@@ -1001,7 +1095,17 @@ class AdminModel(BaseModel):
     
     @staticmethod
     def get_fixtures(league_id: str, week: int = None):
-        """Get fixtures for a league, optionally filtered by week."""
+        """Get fixtures for a league, optionally filtered by week. Only returns current season matches."""
+        # Get current active season
+        season = execute_query("""
+            SELECT season_ID FROM season 
+            WHERE league_ID = %s AND is_started = TRUE AND is_finished = FALSE
+            ORDER BY season_number DESC LIMIT 1
+        """, [league_id], fetch_one=True)
+        
+        if not season:
+            return []  # No active season
+        
         sql = """
             SELECT m.*, 
                    ht.name as home_team_name, at.name as away_team_name,
@@ -1011,9 +1115,9 @@ class AdminModel(BaseModel):
             JOIN team at ON m.away_team_ID = at.team_ID
             LEFT JOIN referee r ON m.referee_ID = r.referee_ID
             LEFT JOIN user u ON r.user_ID = u.user_ID
-            WHERE m.league_ID = %s
+            WHERE m.season_ID = %s
         """
-        params = [league_id]
+        params = [season['season_ID']]
         
         if week:
             sql += " AND m.match_week = %s"

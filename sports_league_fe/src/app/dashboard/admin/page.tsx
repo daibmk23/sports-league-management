@@ -100,6 +100,7 @@ export default function AdminDashboard() {
   const [topScorers, setTopScorers] = useState<TopScorer[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [systemDate, setSystemDate] = useState<{ day: number; month: number; year: number } | null>(null);
+  const [isSeasonFinished, setIsSeasonFinished] = useState(false);
   
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -196,6 +197,12 @@ export default function AdminDashboard() {
       const scorersRes = await adminApi.getTopScorers(leagueId);
       setTopScorers(scorersRes.top_scorers || []);
       
+      // Check if season is finished by looking at seasons endpoint
+      const seasonsRes = await adminApi.getSeasons(leagueId);
+      const currentSeason = seasonsRes.seasons?.find((s: any) => s.is_started && !s.is_finished);
+      const finishedSeason = seasonsRes.seasons?.find((s: any) => s.is_finished);
+      setIsSeasonFinished(!currentSeason && finishedSeason);
+      
       // Load player statistics if on that tab
       if (activeTab === 'player-stats') {
         const statsRes = await adminApi.getSeasonPlayerStatistics(leagueId);
@@ -234,6 +241,20 @@ export default function AdminDashboard() {
       setSelectedLeague(null);
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to cancel season');
+    }
+  };
+
+  const handleFinishAndStartNewSeason = async () => {
+    if (!selectedLeague) return;
+    if (!confirm('Start a new season? Previous season is finished.')) return;
+    setError('');
+    setSuccess('');
+    try {
+      const res = await adminApi.startNewSeason(selectedLeague.league_ID);
+      setSuccess('New season started successfully!');
+      loadLeagueData(selectedLeague.league_ID);
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to start new season');
     }
   };
 
@@ -587,13 +608,19 @@ export default function AdminDashboard() {
                     </div>
                     <div className="p-4 bg-gray-50 rounded-lg">
                       <div className="flex flex-col gap-2">
-                        {matches.length === 0 && seasonCheck.can_start && (
+                        {matches.length === 0 && seasonCheck.can_start && !isSeasonFinished && (
                           <Button onClick={handleCreateSeason} className="w-full">
                             <Play className="h-4 w-4 mr-2" />
                             Create New Season
                           </Button>
                         )}
-                        {matches.length > 0 && (
+                        {isSeasonFinished && (
+                          <Button onClick={handleFinishAndStartNewSeason} className="w-full bg-green-600 hover:bg-green-700">
+                            <Play className="h-4 w-4 mr-2" />
+                            Start New Season
+                          </Button>
+                        )}
+                        {matches.length > 0 && !isSeasonFinished && (
                           <Button onClick={handleCancelSeason} variant="destructive" className="w-full">
                             <RotateCcw className="h-4 w-4 mr-2" />
                             Cancel Season
