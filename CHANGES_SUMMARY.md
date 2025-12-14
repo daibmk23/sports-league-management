@@ -163,3 +163,93 @@ Implemented comprehensive season management improvements including league deleti
 
 ### No Schema Changes Required
 All changes work within existing schema structure.
+---
+
+# Session 2: Bug Fixes and Feature Enhancements
+
+## Bug Fixes
+
+### 1. Coach License Number Removal
+**Problem:** Admin panel was sending `licence_no` when creating coaches, but this field doesn't exist in the database schema.
+**Files Changed:**
+- `sports_league_be/api/models/admin_model.py` - Removed `licence_no` parameter from `create_coach()`
+- `sports_league_be/api/controllers/admin_controller.py` - Removed `licence_no` from coach creation endpoint
+- `sports_league_fe/src/app/dashboard/admin/page.tsx` - Removed coach licence form field and state
+- `sports_league_fe/src/lib/api-helpers.ts` - Removed `licence_no` from `createCoach` type
+
+### 2. Registration Page ID Generation
+**Problem:** Registration page was calling non-existent `/auth/next-id/` endpoint.
+**Solution:** Changed to use `/auth/registration-options` endpoint with client-side fallback ID generation.
+**Files Changed:**
+- `sports_league_fe/src/components/ui/registration.form.tsx`
+
+### 3. Player Statistics SQL Error
+**Problem:** Player dashboard threw "Unknown column 'me.performance_rating'" error.
+**Solution:** Removed non-existent `performance_rating` column from statistics query.
+**Files Changed:**
+- `sports_league_be/api/models/player_model.py` - Fixed `get_my_statistics()` query
+
+### 4. Player API Endpoint Paths
+**Problem:** Frontend was calling incorrect API paths for player data.
+**Solution:** Corrected paths to match backend routes:
+- `/player/trainings` → `/player/training`
+- `/player/matches` → `/player/fixtures`
+**Files Changed:**
+- `sports_league_fe/src/lib/api-helpers.ts`
+
+### 5. Transfer Market Offer Fix
+**Problem:** "Failed to make offer" error when coach tries to buy players.
+**Solution:** 
+- Fixed API endpoint path: `/coach/market/offer` → `/coach/offers`
+- Added required `listing_ID` parameter for listed players
+- Added contract end date calculation (was missing `contract_end_day/month/year`)
+**Files Changed:**
+- `sports_league_fe/src/lib/api-helpers.ts` - Fixed `makeOffer()` function
+- `sports_league_fe/src/app/dashboard/coach/page.tsx` - Added `listing_ID` to MarketPlayer interface and makeOffer call
+
+## Feature Enhancements
+
+### 1. Player Training Display
+**Enhancement:** Players can now see all training sessions regardless of status (invited, accepted, declined).
+**Features:**
+- Training sessions now show proper status badges (accepted=green, declined=red, invited=gray)
+- Empty state message when no trainings are available
+**Files Changed:**
+- `sports_league_be/api/models/player_model.py` - Updated `get_training_invitations()` to return all participations
+- `sports_league_fe/src/app/dashboard/player/page.tsx` - Updated training tab display
+
+### 2. Player Matches Lineup Indicator
+**Enhancement:** Players can now see if they're selected for the lineup for each match.
+**Features:**
+- New "Lineup" column in matches table
+- Green "In Lineup" badge or gray "Not Selected" badge
+- Team name highlighting (blue) for the player's team
+- Empty state message when no matches are scheduled
+**Files Changed:**
+- `sports_league_be/api/models/player_model.py` - Added `in_lineup` subquery to fixtures
+- `sports_league_fe/src/app/dashboard/player/page.tsx` - Updated Match interface and matches tab UI
+
+### 3. Coach Training Attendance View
+**Enhancement:** Coaches can now see attendance summary for training sessions.
+**Features:**
+- Summary badges showing: Total Invited, Accepted, Declined, Pending counts
+- "View Details" button to expand and see individual player responses
+- Player list shows name and status with color-coded backgrounds
+**Files Changed:**
+- `sports_league_be/api/models/coach_model.py` - Already had attendance counts in `get_trainings()`
+- `sports_league_fe/src/app/dashboard/coach/page.tsx`:
+  - Added attendance count fields to Training interface
+  - Added `handleLoadTrainingParticipants()` function
+  - Updated training card UI with summary badges and expandable participants list
+
+## Testing Commands
+After changes, restart the backend container:
+```bash
+docker-compose restart backend
+```
+
+Test login (use user_id, not email):
+```bash
+curl -X POST "http://localhost:8000/api/auth/login" -H "Content-Type: application/json" \
+  -d '{"user_id":"USR_COA001","password":"123456"}'
+```

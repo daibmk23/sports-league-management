@@ -31,6 +31,23 @@ urlpatterns = [
     path('teams', admin_controller.get_teams, name='get_teams'),
     path('teams/create', admin_controller.create_team, name='create_team'),
     
+    # Referees (admin create)
+    path('referees', admin_controller.get_all_referees, name='get_all_referees'),
+    path('referees/create', admin_controller.create_referee, name='create_referee'),
+    
+    # Coaches (admin create)
+    path('coaches', admin_controller.get_all_coaches, name='get_all_coaches'),
+    path('coaches/create', admin_controller.create_coach, name='create_coach'),
+    
+    # Medical Staff (admin create)
+    path('medical-staff', admin_controller.get_all_medical_staff, name='get_all_medical_staff'),
+    path('medical-staff/create', admin_controller.create_medical_staff, name='create_medical_staff'),
+    
+    # Players / Free Agents / Market Seeding
+    path('players/create', admin_controller.create_player, name='create_player'),
+    path('players/seed-market', admin_controller.seed_market_players, name='seed_market_players'),
+    path('players/free-agents', admin_controller.get_free_agents, name='get_free_agents'),
+    
     # Match management
     path('matches/<str:match_id>/assign-referee', admin_controller.assign_referee, name='assign_referee'),
     path('matches/<str:match_id>/statistics', admin_controller.get_match_statistics, name='get_match_statistics'),

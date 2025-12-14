@@ -587,6 +587,213 @@ class CoachModel(BaseModel):
         return {'training_ID': training_id}, None
     
     @staticmethod
+    def get_trainings(coach_user_id: str):
+        """Get all training sessions for coach's team."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        trainings = execute_query("""
+            SELECT t.*,
+                   (SELECT COUNT(*) FROM training_participation tp 
+                    WHERE tp.training_ID = t.training_ID) as total_invited,
+                   (SELECT COUNT(*) FROM training_participation tp 
+                    WHERE tp.training_ID = t.training_ID AND tp.status = 'accepted') as accepted_count,
+                   (SELECT COUNT(*) FROM training_participation tp 
+                    WHERE tp.training_ID = t.training_ID AND tp.status = 'declined') as declined_count
+            FROM training t
+            WHERE t.team_ID = %s
+            ORDER BY t.training_year DESC, t.training_month DESC, t.training_day DESC
+        """, [coach['team_ID']])
+        
+        return trainings, None
+    
+    @staticmethod
+    def get_training(coach_user_id: str, training_id: str):
+        """Get a single training session with participants."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        training = execute_query("""
+            SELECT t.* FROM training t
+            WHERE t.training_ID = %s AND t.team_ID = %s
+        """, [training_id, coach['team_ID']], fetch_one=True)
+        
+        if not training:
+            return None, "Training not found"
+        
+        participants = execute_query("""
+            SELECT tp.*, p.player_ID, u.user_name, p.position
+            FROM training_participation tp
+            JOIN player p ON tp.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            WHERE tp.training_ID = %s
+            ORDER BY u.user_name
+        """, [training_id])
+        
+        return {'training': training, 'participants': participants}, None
+    
+    @staticmethod
+    def update_training(coach_user_id: str, training_id: str, 
+                        training_day: int = None, training_month: int = None, training_year: int = None,
+                        training_time: str = None, training_type: str = None,
+                        description: str = None, duration_minutes: int = None):
+        """Update a training session."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        # Check training exists and belongs to team
+        training = execute_query("""
+            SELECT * FROM training WHERE training_ID = %s AND team_ID = %s
+        """, [training_id, coach['team_ID']], fetch_one=True)
+        
+        if not training:
+            return None, "Training not found"
+        
+        if training['status'] != 'scheduled':
+            return None, "Cannot update training that is not scheduled"
+        
+        # Build update query dynamically
+        updates = []
+        params = []
+        
+        if training_day is not None and training_month is not None and training_year is not None:
+            # Validate date is in future
+            sys_date = CoachModel.get_system_date()
+            new_date = date(training_year, training_month, training_day)
+            current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
+            
+            if new_date <= current_date:
+                return None, "Training must be scheduled for a future date"
+            
+            updates.extend(['training_day = %s', 'training_month = %s', 'training_year = %s'])
+            params.extend([training_day, training_month, training_year])
+        
+        if training_time is not None:
+            updates.append('training_time = %s')
+            params.append(training_time)
+        
+        if training_type is not None:
+            updates.append('training_type = %s')
+            params.append(training_type)
+        
+        if description is not None:
+            updates.append('description = %s')
+            params.append(description)
+        
+        if duration_minutes is not None:
+            updates.append('duration_minutes = %s')
+            params.append(duration_minutes)
+        
+        if not updates:
+            return {'success': True, 'message': 'No changes made'}, None
+        
+        params.append(training_id)
+        
+        with connection.cursor() as cursor:
+            cursor.execute(f"""
+                UPDATE training SET {', '.join(updates)} WHERE training_ID = %s
+            """, params)
+        
+        return {'success': True, 'message': 'Training updated'}, None
+    
+    @staticmethod
+    def cancel_training(coach_user_id: str, training_id: str):
+        """Cancel a training session."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        training = execute_query("""
+            SELECT * FROM training WHERE training_ID = %s AND team_ID = %s
+        """, [training_id, coach['team_ID']], fetch_one=True)
+        
+        if not training:
+            return None, "Training not found"
+        
+        if training['status'] != 'scheduled':
+            return None, "Can only cancel scheduled trainings"
+        
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                UPDATE training SET status = 'cancelled' WHERE training_ID = %s
+            """, [training_id])
+        
+        return {'success': True, 'message': 'Training cancelled'}, None
+    
+    @staticmethod
+    def invite_players_to_training(coach_user_id: str, training_id: str, player_ids: list):
+        """Invite additional players to a training session."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        training = execute_query("""
+            SELECT * FROM training WHERE training_ID = %s AND team_ID = %s
+        """, [training_id, coach['team_ID']], fetch_one=True)
+        
+        if not training:
+            return None, "Training not found"
+        
+        if training['status'] != 'scheduled':
+            return None, "Can only invite to scheduled trainings"
+        
+        # Get already invited players
+        already_invited = execute_query("""
+            SELECT player_ID FROM training_participation WHERE training_ID = %s
+        """, [training_id])
+        already_invited_ids = [p['player_ID'] for p in already_invited] if already_invited else []
+        
+        # Filter out already invited
+        new_invites = [pid for pid in player_ids if pid not in already_invited_ids]
+        
+        if not new_invites:
+            return {'success': True, 'message': 'All players already invited', 'invited': 0}, None
+        
+        with connection.cursor() as cursor:
+            for pid in new_invites:
+                # Verify player is in team
+                player = execute_query("""
+                    SELECT player_ID FROM player WHERE player_ID = %s AND team_ID = %s
+                """, [pid, coach['team_ID']], fetch_one=True)
+                
+                if player:
+                    part_id = f"TRP{uuid.uuid4().hex[:8].upper()}"
+                    cursor.execute("""
+                        INSERT INTO training_participation (participation_ID, training_ID, player_ID, status)
+                        VALUES (%s, %s, %s, 'invited')
+                    """, [part_id, training_id, pid])
+        
+        return {'success': True, 'message': f'Invited {len(new_invites)} players', 'invited': len(new_invites)}, None
+    
+    @staticmethod
+    def remove_player_from_training(coach_user_id: str, training_id: str, player_id: str):
+        """Remove a player invitation from a training session."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        training = execute_query("""
+            SELECT * FROM training WHERE training_ID = %s AND team_ID = %s
+        """, [training_id, coach['team_ID']], fetch_one=True)
+        
+        if not training:
+            return None, "Training not found"
+        
+        if training['status'] != 'scheduled':
+            return None, "Can only modify scheduled trainings"
+        
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                DELETE FROM training_participation 
+                WHERE training_ID = %s AND player_ID = %s
+            """, [training_id, player_id])
+        
+        return {'success': True, 'message': 'Player removed from training'}, None
+    
+    @staticmethod
     def get_training_stats(coach_user_id: str):
         """Get training attendance statistics for squad players."""
         coach = CoachModel.get_coach_by_user_id(coach_user_id)

@@ -214,13 +214,12 @@ class AdminModel(BaseModel):
             """, [league_id, name, country, season_budget_increase,
                   sys_date['day'], sys_date['month'], sys_date['year']])
             
-            # Create first season (automatically started)
+            # Create first season (NOT started - admin will start it after adding teams)
             season_id = f"SEA_{league_id}_1"
             cursor.execute("""
-                INSERT INTO season (season_ID, league_ID, season_number, is_started, is_finished,
-                                   start_day, start_month, start_year)
-                VALUES (%s, %s, 1, TRUE, FALSE, %s, %s, %s)
-            """, [season_id, league_id, sys_date['day'], sys_date['month'], sys_date['year']])
+                INSERT INTO season (season_ID, league_ID, season_number, is_started, is_finished)
+                VALUES (%s, %s, 1, FALSE, FALSE)
+            """, [season_id, league_id])
         
         return {
             'league': {
@@ -643,6 +642,317 @@ class AdminModel(BaseModel):
             WHERE r.league_ID = %s
             ORDER BY u.user_name
         """, [league_id])
+    
+    @staticmethod
+    def create_referee(league_id: str, user_name: str, email: str, password: str,
+                      licence_no: str = None, years_of_experience: int = 0):
+        """
+        Create a new referee and assign to a league.
+        Creates both user and referee records.
+        """
+        # Check league exists
+        league = AdminModel.get_league(league_id)
+        if not league:
+            return None, "League not found"
+        
+        # Check email not already used
+        existing = execute_query("SELECT * FROM user WHERE email = %s", [email], fetch_one=True)
+        if existing:
+            return None, "Email already registered"
+        
+        user_id = f"USR_{uuid.uuid4().hex[:8].upper()}"
+        referee_id = f"REF{uuid.uuid4().hex[:8].upper()}"
+        
+        with connection.cursor() as cursor:
+            # Create user
+            cursor.execute("""
+                INSERT INTO user (user_ID, user_name, email, password_hash, role)
+                VALUES (%s, %s, %s, %s, 'referee')
+            """, [user_id, user_name, email, password])
+            
+            # Create referee
+            cursor.execute("""
+                INSERT INTO referee (referee_ID, user_ID, league_ID, licence_no, years_of_experience)
+                VALUES (%s, %s, %s, %s, %s)
+            """, [referee_id, user_id, league_id, licence_no or f"LIC{uuid.uuid4().hex[:6].upper()}", years_of_experience])
+        
+        return {
+            'user_ID': user_id,
+            'referee_ID': referee_id,
+            'user_name': user_name,
+            'email': email,
+            'league_ID': league_id
+        }, None
+    
+    @staticmethod
+    def create_coach(team_id: str, user_name: str, email: str, password: str,
+                    years_of_experience: int = 0):
+        """
+        Create a new coach and assign to a team.
+        Creates both user and coach records.
+        """
+        # Check team exists
+        team = execute_query("SELECT * FROM team WHERE team_ID = %s", [team_id], fetch_one=True)
+        if not team:
+            return None, "Team not found"
+        
+        # Check team doesn't already have a coach
+        existing_coach = execute_query("SELECT * FROM coach WHERE team_ID = %s", [team_id], fetch_one=True)
+        if existing_coach:
+            return None, "Team already has a coach"
+        
+        # Check email not already used
+        existing = execute_query("SELECT * FROM user WHERE email = %s", [email], fetch_one=True)
+        if existing:
+            return None, "Email already registered"
+        
+        user_id = f"USR_{uuid.uuid4().hex[:8].upper()}"
+        coach_id = f"COA{uuid.uuid4().hex[:8].upper()}"
+        
+        with connection.cursor() as cursor:
+            # Create user
+            cursor.execute("""
+                INSERT INTO user (user_ID, user_name, email, password_hash, role)
+                VALUES (%s, %s, %s, %s, 'coach')
+            """, [user_id, user_name, email, password])
+            
+            # Create coach (schema does not include licence_no)
+            cursor.execute("""
+                INSERT INTO coach (coach_ID, user_ID, team_ID, years_of_experience)
+                VALUES (%s, %s, %s, %s)
+            """, [coach_id, user_id, team_id, years_of_experience])
+        
+        return {
+            'user_ID': user_id,
+            'coach_ID': coach_id,
+            'user_name': user_name,
+            'email': email,
+            'team_ID': team_id
+        }, None
+    
+    @staticmethod
+    def create_medical_staff(team_id: str, user_name: str, email: str, password: str,
+                            specialization: str = 'General'):
+        """
+        Create medical staff and assign to a team.
+        Creates both user and medical_staff records.
+        """
+        # Check team exists
+        team = execute_query("SELECT * FROM team WHERE team_ID = %s", [team_id], fetch_one=True)
+        if not team:
+            return None, "Team not found"
+        
+        # Check team doesn't already have medical staff
+        existing_medical = execute_query("SELECT * FROM medical_staff WHERE team_ID = %s", [team_id], fetch_one=True)
+        if existing_medical:
+            return None, "Team already has medical staff"
+        
+        # Check email not already used
+        existing = execute_query("SELECT * FROM user WHERE email = %s", [email], fetch_one=True)
+        if existing:
+            return None, "Email already registered"
+        
+        user_id = f"USR_{uuid.uuid4().hex[:8].upper()}"
+        medical_staff_id = f"MED{uuid.uuid4().hex[:8].upper()}"
+        
+        with connection.cursor() as cursor:
+            # Create user
+            cursor.execute("""
+                INSERT INTO user (user_ID, user_name, email, password_hash, role)
+                VALUES (%s, %s, %s, %s, 'medical_staff')
+            """, [user_id, user_name, email, password])
+            
+            # Create medical staff
+            cursor.execute("""
+                INSERT INTO medical_staff (medical_staff_ID, user_ID, team_ID, specialization)
+                VALUES (%s, %s, %s, %s)
+            """, [medical_staff_id, user_id, team_id, specialization])
+        
+        return {
+            'user_ID': user_id,
+            'medical_staff_ID': medical_staff_id,
+            'user_name': user_name,
+            'email': email,
+            'team_ID': team_id
+        }, None
+    
+    @staticmethod
+    def create_player(user_name: str, email: str, password: str, position: str,
+                     nationality: str = 'Unknown', age: int = 20, 
+                     market_value: float = 1000000, team_id: str = None,
+                     wage: float = 50000, contract_years: int = 2):
+        """
+        Create a new player as free agent or assigned to a team.
+        If team_id is provided, also creates a contract.
+        """
+        # Check email not already used
+        existing = execute_query("SELECT * FROM user WHERE email = %s", [email], fetch_one=True)
+        if existing:
+            return None, "Email already registered"
+        
+        # Validate team if provided
+        if team_id:
+            team = execute_query("SELECT * FROM team WHERE team_ID = %s", [team_id], fetch_one=True)
+            if not team:
+                return None, "Team not found"
+        
+        user_id = f"USR_{uuid.uuid4().hex[:8].upper()}"
+        player_id = f"PLY{uuid.uuid4().hex[:8].upper()}"
+        
+        sys_date = AdminModel.get_system_date()
+        
+        with connection.cursor() as cursor:
+            # Create user
+            cursor.execute("""
+                INSERT INTO user (user_ID, user_name, email, password_hash, role)
+                VALUES (%s, %s, %s, %s, 'player')
+            """, [user_id, user_name, email, password])
+            
+            # Create player
+            cursor.execute("""
+                INSERT INTO player (player_ID, user_ID, team_ID, position, nationality, age, market_value)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """, [player_id, user_id, team_id, position, nationality, age, market_value])
+            
+            # If team is assigned, create contract
+            if team_id:
+                contract_id = f"CON{uuid.uuid4().hex[:8].upper()}"
+                end_year = sys_date['year'] + contract_years
+                cursor.execute("""
+                    INSERT INTO player_contract (contract_ID, player_ID, team_ID, wage, 
+                                                start_day, start_month, start_year,
+                                                end_day, end_month, end_year, is_active)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+                """, [contract_id, player_id, team_id, wage,
+                      sys_date['day'], sys_date['month'], sys_date['year'],
+                      sys_date['day'], sys_date['month'], end_year])
+            else:
+                # Auto-list free agent on market
+                listing_id = f"LST{uuid.uuid4().hex[:8].upper()}"
+                cursor.execute("""
+                    INSERT INTO market_listing (listing_ID, player_ID, listing_type, asking_price, 
+                                               is_active, listed_day, listed_month, listed_year)
+                    VALUES (%s, %s, 'free_agent', %s, TRUE, %s, %s, %s)
+                """, [listing_id, player_id, market_value, sys_date['day'], sys_date['month'], sys_date['year']])
+        
+        return {
+            'user_ID': user_id,
+            'player_ID': player_id,
+            'user_name': user_name,
+            'email': email,
+            'team_ID': team_id,
+            'position': position,
+            'is_free_agent': team_id is None
+        }, None
+    
+    @staticmethod
+    def seed_market_players(count: int = 50, positions: list = None):
+        """
+        Seed the market with free agent players.
+        Creates players with random attributes for teams to purchase.
+        """
+        if positions is None:
+            positions = ['GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST']
+        
+        nationalities = ['Brazil', 'Argentina', 'Germany', 'Spain', 'France', 
+                        'England', 'Italy', 'Netherlands', 'Portugal', 'Belgium']
+        
+        first_names = ['James', 'Luis', 'Marco', 'Alex', 'Bruno', 'Carlos', 'David', 
+                      'Erik', 'Fabio', 'Gabriel', 'Hugo', 'Ivan', 'Jan', 'Kevin', 
+                      'Leo', 'Max', 'Nick', 'Oscar', 'Paul', 'Roberto', 'Samuel', 
+                      'Thomas', 'Victor', 'William', 'Xavier']
+        
+        last_names = ['Silva', 'Santos', 'Martinez', 'Garcia', 'Rodriguez', 'Fernandez',
+                     'Lopez', 'Gonzalez', 'Perez', 'Schmidt', 'Muller', 'Wagner',
+                     'Fischer', 'Weber', 'Meyer', 'Rossi', 'Russo', 'Romano']
+        
+        created_players = []
+        errors = []
+        
+        for i in range(count):
+            name = f"{random.choice(first_names)} {random.choice(last_names)}"
+            email = f"player_{uuid.uuid4().hex[:8]}@market.com"
+            password = "123456"
+            position = random.choice(positions)
+            nationality = random.choice(nationalities)
+            age = random.randint(18, 35)
+            
+            # Market value based on age and position
+            base_value = 500000
+            if position in ['ST', 'CAM', 'LW', 'RW']:
+                base_value = 1500000
+            elif position in ['CM', 'CDM']:
+                base_value = 1000000
+            elif position == 'GK':
+                base_value = 800000
+            
+            # Age modifier
+            if age < 23:
+                base_value *= 1.2  # Young players premium
+            elif age > 30:
+                base_value *= 0.7  # Older players discount
+            
+            market_value = int(base_value * random.uniform(0.8, 1.3))
+            
+            result, error = AdminModel.create_player(
+                user_name=name,
+                email=email,
+                password=password,
+                position=position,
+                nationality=nationality,
+                age=age,
+                market_value=market_value
+            )
+            
+            if error:
+                errors.append(error)
+            else:
+                created_players.append(result)
+        
+        return {
+            'success': True,
+            'created_count': len(created_players),
+            'errors': errors if errors else None,
+            'players': created_players[:10] if created_players else []  # Return first 10 for preview
+        }, None
+    
+    @staticmethod
+    def get_all_coaches():
+        """Get all coaches with their team info."""
+        return execute_query("""
+            SELECT c.*, u.user_name, u.email, t.name as team_name, t.team_ID,
+                   l.name as league_name, l.league_ID
+            FROM coach c
+            JOIN user u ON c.user_ID = u.user_ID
+            JOIN team t ON c.team_ID = t.team_ID
+            JOIN league l ON t.league_ID = l.league_ID
+            ORDER BY u.user_name
+        """)
+    
+    @staticmethod
+    def get_all_medical_staff():
+        """Get all medical staff with their team info."""
+        return execute_query("""
+            SELECT m.*, u.user_name, u.email, t.name as team_name, t.team_ID,
+                   l.name as league_name, l.league_ID
+            FROM medical_staff m
+            JOIN user u ON m.user_ID = u.user_ID
+            JOIN team t ON m.team_ID = t.team_ID
+            JOIN league l ON t.league_ID = l.league_ID
+            ORDER BY u.user_name
+        """)
+    
+    @staticmethod
+    def get_free_agents():
+        """Get all free agent players (no team) who are listed on market."""
+        return execute_query("""
+            SELECT p.*, u.user_name, u.email, ml.asking_price, ml.listing_ID
+            FROM player p
+            JOIN user u ON p.user_ID = u.user_ID
+            LEFT JOIN market_listing ml ON p.player_ID = ml.player_ID AND ml.is_active = TRUE
+            WHERE p.team_ID IS NULL
+            ORDER BY p.market_value DESC
+        """)
     
     @staticmethod
     def assign_referee(match_id: str, referee_id: str):

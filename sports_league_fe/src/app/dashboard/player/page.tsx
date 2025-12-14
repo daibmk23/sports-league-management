@@ -82,6 +82,7 @@ interface Match {
   home_score: number;
   away_score: number;
   is_home: boolean;
+  in_lineup: boolean;
 }
 
 interface Offer {
@@ -114,27 +115,99 @@ export default function PlayerDashboard() {
     setLoading(true);
     setError('');
     try {
+      // Dashboard returns profile info
       const dashRes = await playerApi.getDashboard();
-      setProfile(dashRes.player || null);
+      setProfile(dashRes.profile?.player || null);
 
-      const statsRes = await playerApi.getStats();
-      setStats(statsRes.stats || null);
-      setMatchPerformances(statsRes.match_performances || []);
+      // Stats endpoint returns statistics object
+      try {
+        const statsRes = await playerApi.getStats();
+        setStats({
+          total_matches: statsRes.statistics?.matches_played || 0,
+          goals: statsRes.statistics?.goals || 0,
+          assists: statsRes.statistics?.assists || 0,
+          yellow_cards: statsRes.statistics?.yellow_cards || 0,
+          red_cards: statsRes.statistics?.red_cards || 0,
+          minutes_played: 0, // Not tracked in current schema
+        });
+      } catch (e) {
+        console.warn('Stats not available:', e);
+        setStats(null);
+      }
 
-      const trainingRes = await playerApi.getTrainings();
-      setTrainings(trainingRes.trainings || []);
+      // Training invitations
+      try {
+        const trainingRes = await playerApi.getTrainings();
+        // Map invitations to training format expected by UI
+        const invitations = trainingRes.invitations || [];
+        setTrainings(invitations.map((inv: any) => ({
+          participation_ID: inv.participation_ID,
+          training_ID: inv.training_ID,
+          training_type: inv.training_type || 'General',
+          day: inv.training_day,
+          month: inv.training_month,
+          year: inv.training_year,
+          training_time: inv.training_time || '10:00',
+          duration_minutes: inv.duration_minutes || 90,
+          description: inv.description || '',
+          status: inv.status || 'invited',
+        })));
+      } catch (e) {
+        console.warn('Trainings not available:', e);
+        setTrainings([]);
+      }
 
-      const matchRes = await playerApi.getMatches();
-      setMatches(matchRes.matches || []);
+      // Matches/Fixtures
+      try {
+        const matchRes = await playerApi.getMatches();
+        const fixtures = matchRes.fixtures || [];
+        setMatches(fixtures.map((m: any) => ({
+          match_ID: m.match_ID,
+          home_team_name: m.home_team_name,
+          away_team_name: m.away_team_name,
+          match_day: m.match_day,
+          match_month: m.match_month,
+          match_year: m.match_year,
+          status: m.status,
+          home_score: m.home_score || 0,
+          away_score: m.away_score || 0,
+          is_home: m.team_side === 'home',
+          in_lineup: m.in_lineup || false,
+        })));
+      } catch (e) {
+        console.warn('Matches not available:', e);
+        setMatches([]);
+      }
 
-      const offerRes = await playerApi.getTransferOffers();
-      setOffers(offerRes.offers || []);
+      // Transfer offers
+      try {
+        const offerRes = await playerApi.getTransferOffers();
+        const rawOffers = offerRes.offers || [];
+        setOffers(rawOffers.map((o: any) => ({
+          offer_ID: o.offer_ID,
+          from_team_name: o.offering_team_name,
+          offered_price: o.offered_price,
+          offered_wage: o.offered_wage,
+          contract_years: calculateContractYears(o),
+          status: o.status,
+        })));
+      } catch (e) {
+        console.warn('Offers not available:', e);
+        setOffers([]);
+      }
     } catch (err: any) {
       console.error('Load data error:', err);
       setError(err.response?.data?.error || 'Failed to load data');
     } finally {
       setLoading(false);
     }
+  };
+
+  // Helper to calculate contract length from offer dates
+  const calculateContractYears = (offer: any): number => {
+    if (!offer.contract_end_year) return 3;
+    const currentYear = new Date().getFullYear();
+    return Math.max(1, offer.contract_end_year - currentYear);
   };
 
   const handleRespondToTraining = async (participationId: string, attending: boolean) => {
@@ -469,6 +542,9 @@ export default function PlayerDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent>
+              {trainings.length === 0 ? (
+                <p className="text-gray-500 text-center py-4">No training sessions available</p>
+              ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -476,7 +552,7 @@ export default function PlayerDashboard() {
                     <TableHead>Time</TableHead>
                     <TableHead>Type</TableHead>
                     <TableHead>Duration</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead>Your Response</TableHead>
                     <TableHead>Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -489,7 +565,7 @@ export default function PlayerDashboard() {
                       <TableCell>{training.duration_minutes} min</TableCell>
                       <TableCell>
                         <Badge variant={
-                          training.status === 'confirmed' ? 'default' :
+                          training.status === 'accepted' ? 'default' :
                           training.status === 'declined' ? 'destructive' :
                           'secondary'
                         }>
@@ -512,6 +588,7 @@ export default function PlayerDashboard() {
                   ))}
                 </TableBody>
               </Table>
+              )}
             </CardContent>
           </Card>
         )}
@@ -525,6 +602,9 @@ export default function PlayerDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent>
+              {matches.length === 0 ? (
+                <p className="text-gray-500 text-center py-4">No matches scheduled yet</p>
+              ) : (
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -532,6 +612,7 @@ export default function PlayerDashboard() {
                     <TableHead>Home</TableHead>
                     <TableHead>Score</TableHead>
                     <TableHead>Away</TableHead>
+                    <TableHead>Lineup</TableHead>
                     <TableHead>Status</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -539,14 +620,25 @@ export default function PlayerDashboard() {
                   {matches.map((match) => (
                     <TableRow key={match.match_ID}>
                       <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
-                      <TableCell className="font-medium">{match.home_team_name}</TableCell>
+                      <TableCell className={`font-medium ${match.is_home ? 'text-blue-600' : ''}`}>
+                        {match.home_team_name}
+                      </TableCell>
                       <TableCell className="text-center font-bold">
                         {match.status === 'completed' 
                           ? `${match.home_score} - ${match.away_score}`
                           : '-'
                         }
                       </TableCell>
-                      <TableCell className="font-medium">{match.away_team_name}</TableCell>
+                      <TableCell className={`font-medium ${!match.is_home ? 'text-blue-600' : ''}`}>
+                        {match.away_team_name}
+                      </TableCell>
+                      <TableCell>
+                        {match.in_lineup ? (
+                          <Badge variant="default" className="bg-green-600">In Lineup</Badge>
+                        ) : (
+                          <Badge variant="secondary">Not Selected</Badge>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <Badge variant={match.status === 'completed' ? 'default' : 'secondary'}>
                           {match.status}
@@ -556,6 +648,7 @@ export default function PlayerDashboard() {
                   ))}
                 </TableBody>
               </Table>
+              )}
             </CardContent>
           </Card>
         )}

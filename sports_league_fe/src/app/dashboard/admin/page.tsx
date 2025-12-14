@@ -50,11 +50,14 @@ interface Referee {
 
 interface SeasonCheck {
   can_start: boolean;
-  teams_ready: boolean;
+  errors?: string[];
   team_count: number;
-  min_teams: number;
-  teams_without_coach: string[];
-  teams_without_medical: string[];
+  referee_count?: number;
+  min_referees?: number;
+  teams_ready?: boolean;
+  min_teams?: number;
+  teams_without_coach?: string[];
+  teams_without_medical?: string[];
 }
 
 interface Standing {
@@ -117,6 +120,31 @@ export default function AdminDashboard() {
   const [newTeamStadium, setNewTeamStadium] = useState('');
   const [newTeamStadiumCity, setNewTeamStadiumCity] = useState('');
   const [newTeamStadiumCapacity, setNewTeamStadiumCapacity] = useState('50000');
+
+  // Create referee form
+  const [newRefereeName, setNewRefereeName] = useState('');
+  const [newRefereeEmail, setNewRefereeEmail] = useState('');
+  const [newRefereePassword, setNewRefereePassword] = useState('123456');
+  const [newRefereeLeague, setNewRefereeLeague] = useState('');
+  const [newRefereeLicence, setNewRefereeLicence] = useState('');
+  const [newRefereeExperience, setNewRefereeExperience] = useState('0');
+
+  // Create coach form
+  const [newCoachName, setNewCoachName] = useState('');
+  const [newCoachEmail, setNewCoachEmail] = useState('');
+  const [newCoachPassword, setNewCoachPassword] = useState('123456');
+  const [newCoachTeam, setNewCoachTeam] = useState('');
+  const [newCoachExperience, setNewCoachExperience] = useState('0');
+
+  // Create medical staff form
+  const [newMedicalName, setNewMedicalName] = useState('');
+  const [newMedicalEmail, setNewMedicalEmail] = useState('');
+  const [newMedicalPassword, setNewMedicalPassword] = useState('123456');
+  const [newMedicalTeam, setNewMedicalTeam] = useState('');
+  const [newMedicalSpecialization, setNewMedicalSpecialization] = useState('General');
+
+  // Seed market form
+  const [seedPlayerCount, setSeedPlayerCount] = useState('50');
 
   useEffect(() => {
     loadData();
@@ -337,6 +365,108 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleCreateReferee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      await adminApi.createReferee({
+        league_ID: newRefereeLeague,
+        user_name: newRefereeName,
+        email: newRefereeEmail,
+        password: newRefereePassword,
+        licence_no: newRefereeLicence || undefined,
+        years_of_experience: parseInt(newRefereeExperience),
+      });
+      setSuccess('Referee created successfully!');
+      setNewRefereeName('');
+      setNewRefereeEmail('');
+      setNewRefereePassword('123456');
+      setNewRefereeLeague('');
+      setNewRefereeLicence('');
+      setNewRefereeExperience('0');
+      
+      await loadData();
+      if (selectedLeague) {
+        await loadLeagueData(selectedLeague.league_ID);
+      }
+      setActiveTab('referees');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to create referee');
+    }
+  };
+
+  const handleCreateCoach = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      await adminApi.createCoach({
+        team_ID: newCoachTeam,
+        user_name: newCoachName,
+        email: newCoachEmail,
+        password: newCoachPassword,
+        years_of_experience: parseInt(newCoachExperience),
+      });
+      setSuccess('Coach created successfully!');
+      setNewCoachName('');
+      setNewCoachEmail('');
+      setNewCoachPassword('123456');
+      setNewCoachTeam('');
+      setNewCoachExperience('0');
+      
+      await loadData();
+      if (selectedLeague) {
+        await loadLeagueData(selectedLeague.league_ID);
+      }
+      setActiveTab('teams');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to create coach');
+    }
+  };
+
+  const handleCreateMedicalStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      await adminApi.createMedicalStaff({
+        team_ID: newMedicalTeam,
+        user_name: newMedicalName,
+        email: newMedicalEmail,
+        password: newMedicalPassword,
+        specialization: newMedicalSpecialization,
+      });
+      setSuccess('Medical staff created successfully!');
+      setNewMedicalName('');
+      setNewMedicalEmail('');
+      setNewMedicalPassword('123456');
+      setNewMedicalTeam('');
+      setNewMedicalSpecialization('General');
+      
+      await loadData();
+      if (selectedLeague) {
+        await loadLeagueData(selectedLeague.league_ID);
+      }
+      setActiveTab('teams');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to create medical staff');
+    }
+  };
+
+  const handleSeedMarket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+    try {
+      const result = await adminApi.seedMarketPlayers(parseInt(seedPlayerCount));
+      setSuccess(`Successfully seeded ${result.created_count} players to the market!`);
+      setSeedPlayerCount('50');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to seed market');
+    }
+  };
+
   const handleOpenMatchStats = async (matchId: string) => {
     try {
       const result = await adminApi.getMatchStatistics(matchId);
@@ -481,16 +611,24 @@ export default function AdminDashboard() {
                     <div className="p-4 bg-yellow-50 rounded-lg">
                       <p className="font-medium text-yellow-800">Cannot start season:</p>
                       <ul className="list-disc list-inside text-sm text-yellow-700 mt-2">
-                        {!seasonCheck.teams_ready && (
+                        {seasonCheck.errors?.map((error, idx) => (
+                          <li key={idx}>{error}</li>
+                        ))}
+                        {/* Legacy display for backwards compatibility */}
+                        {!seasonCheck.errors && seasonCheck.teams_ready === false && (
                           <li>Need at least {seasonCheck.min_teams} teams (have {seasonCheck.team_count})</li>
                         )}
-                        {seasonCheck.teams_without_coach?.length > 0 && (
+                        {seasonCheck.teams_without_coach && seasonCheck.teams_without_coach.length > 0 && (
                           <li>Teams without coach: {seasonCheck.teams_without_coach.join(', ')}</li>
                         )}
-                        {seasonCheck.teams_without_medical?.length > 0 && (
+                        {seasonCheck.teams_without_medical && seasonCheck.teams_without_medical.length > 0 && (
                           <li>Teams without medical staff: {seasonCheck.teams_without_medical.join(', ')}</li>
                         )}
                       </ul>
+                      <div className="mt-4 p-3 bg-blue-50 rounded text-blue-700 text-sm">
+                        <p className="font-medium">Quick Fix:</p>
+                        <p>Go to the <span className="font-semibold">Create</span> tab to add missing referees, coaches, medical staff, or seed players to the market.</p>
+                      </div>
                     </div>
                   )}
                 </CardContent>
@@ -700,126 +838,414 @@ export default function AdminDashboard() {
             )}
 
             {activeTab === 'create' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center">
-                      <Plus className="h-5 w-5 mr-2" />
-                      Create League
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <form onSubmit={handleCreateLeague} className="space-y-4">
-                      <div>
-                        <Label htmlFor="leagueName">League Name</Label>
-                        <Input
-                          id="leagueName"
-                          value={newLeagueName}
-                          onChange={(e) => setNewLeagueName(e.target.value)}
-                          placeholder="e.g., Premier League"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="leagueCountry">Country</Label>
-                        <Input
-                          id="leagueCountry"
-                          value={newLeagueCountry}
-                          onChange={(e) => setNewLeagueCountry(e.target.value)}
-                          placeholder="e.g., England"
-                          required
-                        />
-                      </div>
-                      <Button type="submit" className="w-full">
-                        <Plus className="h-4 w-4 mr-2" />
+              <div className="space-y-6">
+                {/* Row 1: League and Team */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center">
+                        <Plus className="h-5 w-5 mr-2" />
                         Create League
-                      </Button>
-                    </form>
-                  </CardContent>
-                </Card>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleCreateLeague} className="space-y-4">
+                        <div>
+                          <Label htmlFor="leagueName">League Name</Label>
+                          <Input
+                            id="leagueName"
+                            value={newLeagueName}
+                            onChange={(e) => setNewLeagueName(e.target.value)}
+                            placeholder="e.g., Premier League"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="leagueCountry">Country</Label>
+                          <Input
+                            id="leagueCountry"
+                            value={newLeagueCountry}
+                            onChange={(e) => setNewLeagueCountry(e.target.value)}
+                            placeholder="e.g., England"
+                            required
+                          />
+                        </div>
+                        <Button type="submit" className="w-full">
+                          <Plus className="h-4 w-4 mr-2" />
+                          Create League
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
 
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center">
-                      <Plus className="h-5 w-5 mr-2" />
-                      Create Team
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <form onSubmit={handleCreateTeam} className="space-y-4">
-                      <div>
-                        <Label htmlFor="teamName">Team Name</Label>
-                        <Input
-                          id="teamName"
-                          value={newTeamName}
-                          onChange={(e) => setNewTeamName(e.target.value)}
-                          placeholder="e.g., Manchester United"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="teamLeague">League</Label>
-                        <select
-                          id="teamLeague"
-                          value={newTeamLeague}
-                          onChange={(e) => setNewTeamLeague(e.target.value)}
-                          className="w-full border rounded px-3 py-2"
-                          required
-                        >
-                          <option value="">Select League</option>
-                          {leagues.map((league) => (
-                            <option key={league.league_ID} value={league.league_ID}>
-                              {league.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <Label htmlFor="teamBudget">Budget ($)</Label>
-                        <Input
-                          id="teamBudget"
-                          type="number"
-                          value={newTeamBudget}
-                          onChange={(e) => setNewTeamBudget(e.target.value)}
-                          placeholder="10000000"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="teamStadium">Stadium Name</Label>
-                        <Input
-                          id="teamStadium"
-                          value={newTeamStadium}
-                          onChange={(e) => setNewTeamStadium(e.target.value)}
-                          placeholder="e.g., Old Trafford"
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="teamStadiumCity">Stadium City</Label>
-                        <Input
-                          id="teamStadiumCity"
-                          value={newTeamStadiumCity}
-                          onChange={(e) => setNewTeamStadiumCity(e.target.value)}
-                          placeholder="e.g., Manchester"
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="teamStadiumCapacity">Stadium Capacity</Label>
-                        <Input
-                          id="teamStadiumCapacity"
-                          type="number"
-                          value={newTeamStadiumCapacity}
-                          onChange={(e) => setNewTeamStadiumCapacity(e.target.value)}
-                          placeholder="50000"
-                        />
-                      </div>
-                      <Button type="submit" className="w-full">
-                        <Plus className="h-4 w-4 mr-2" />
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center">
+                        <Plus className="h-5 w-5 mr-2" />
                         Create Team
-                      </Button>
-                    </form>
-                  </CardContent>
-                </Card>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleCreateTeam} className="space-y-4">
+                        <div>
+                          <Label htmlFor="teamName">Team Name</Label>
+                          <Input
+                            id="teamName"
+                            value={newTeamName}
+                            onChange={(e) => setNewTeamName(e.target.value)}
+                            placeholder="e.g., Manchester United"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="teamLeague">League</Label>
+                          <select
+                            id="teamLeague"
+                            value={newTeamLeague}
+                            onChange={(e) => setNewTeamLeague(e.target.value)}
+                            className="w-full border rounded px-3 py-2"
+                            required
+                          >
+                            <option value="">Select League</option>
+                            {leagues.map((league) => (
+                              <option key={league.league_ID} value={league.league_ID}>
+                                {league.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <Label htmlFor="teamBudget">Budget ($)</Label>
+                          <Input
+                            id="teamBudget"
+                            type="number"
+                            value={newTeamBudget}
+                            onChange={(e) => setNewTeamBudget(e.target.value)}
+                            placeholder="10000000"
+                            required
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <Label htmlFor="teamStadium">Stadium Name</Label>
+                            <Input
+                              id="teamStadium"
+                              value={newTeamStadium}
+                              onChange={(e) => setNewTeamStadium(e.target.value)}
+                              placeholder="e.g., Old Trafford"
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="teamStadiumCity">Stadium City</Label>
+                            <Input
+                              id="teamStadiumCity"
+                              value={newTeamStadiumCity}
+                              onChange={(e) => setNewTeamStadiumCity(e.target.value)}
+                              placeholder="e.g., Manchester"
+                            />
+                          </div>
+                        </div>
+                        <Button type="submit" className="w-full">
+                          <Plus className="h-4 w-4 mr-2" />
+                          Create Team
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                {/* Row 2: Referee and Coach */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center">
+                        <UserCheck className="h-5 w-5 mr-2" />
+                        Create Referee
+                      </CardTitle>
+                      <CardDescription>Add a referee to a league</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleCreateReferee} className="space-y-4">
+                        <div>
+                          <Label htmlFor="refereeName">Name</Label>
+                          <Input
+                            id="refereeName"
+                            value={newRefereeName}
+                            onChange={(e) => setNewRefereeName(e.target.value)}
+                            placeholder="e.g., John Smith"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="refereeEmail">Email</Label>
+                          <Input
+                            id="refereeEmail"
+                            type="email"
+                            value={newRefereeEmail}
+                            onChange={(e) => setNewRefereeEmail(e.target.value)}
+                            placeholder="referee@example.com"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="refereePassword">Password</Label>
+                          <Input
+                            id="refereePassword"
+                            type="text"
+                            value={newRefereePassword}
+                            onChange={(e) => setNewRefereePassword(e.target.value)}
+                            placeholder="123456"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="refereeLeague">League</Label>
+                          <select
+                            id="refereeLeague"
+                            value={newRefereeLeague}
+                            onChange={(e) => setNewRefereeLeague(e.target.value)}
+                            className="w-full border rounded px-3 py-2"
+                            required
+                          >
+                            <option value="">Select League</option>
+                            {leagues.map((league) => (
+                              <option key={league.league_ID} value={league.league_ID}>
+                                {league.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <Label htmlFor="refereeLicence">Licence No (optional)</Label>
+                            <Input
+                              id="refereeLicence"
+                              value={newRefereeLicence}
+                              onChange={(e) => setNewRefereeLicence(e.target.value)}
+                              placeholder="LIC123456"
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="refereeExperience">Experience (years)</Label>
+                            <Input
+                              id="refereeExperience"
+                              type="number"
+                              value={newRefereeExperience}
+                              onChange={(e) => setNewRefereeExperience(e.target.value)}
+                              placeholder="0"
+                            />
+                          </div>
+                        </div>
+                        <Button type="submit" className="w-full">
+                          <Plus className="h-4 w-4 mr-2" />
+                          Create Referee
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center">
+                        <Users className="h-5 w-5 mr-2" />
+                        Create Coach
+                      </CardTitle>
+                      <CardDescription>Add a coach to a team</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleCreateCoach} className="space-y-4">
+                        <div>
+                          <Label htmlFor="coachName">Name</Label>
+                          <Input
+                            id="coachName"
+                            value={newCoachName}
+                            onChange={(e) => setNewCoachName(e.target.value)}
+                            placeholder="e.g., Alex Ferguson"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="coachEmail">Email</Label>
+                          <Input
+                            id="coachEmail"
+                            type="email"
+                            value={newCoachEmail}
+                            onChange={(e) => setNewCoachEmail(e.target.value)}
+                            placeholder="coach@example.com"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="coachPassword">Password</Label>
+                          <Input
+                            id="coachPassword"
+                            type="text"
+                            value={newCoachPassword}
+                            onChange={(e) => setNewCoachPassword(e.target.value)}
+                            placeholder="123456"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="coachTeam">Team</Label>
+                          <select
+                            id="coachTeam"
+                            value={newCoachTeam}
+                            onChange={(e) => setNewCoachTeam(e.target.value)}
+                            className="w-full border rounded px-3 py-2"
+                            required
+                          >
+                            <option value="">Select Team (without coach)</option>
+                            {teams.filter(t => !t.coach_name).map((team) => (
+                              <option key={team.team_ID} value={team.team_ID}>
+                                {team.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <Label htmlFor="coachExperience">Experience (years)</Label>
+                          <Input
+                            id="coachExperience"
+                            type="number"
+                            value={newCoachExperience}
+                            onChange={(e) => setNewCoachExperience(e.target.value)}
+                            placeholder="0"
+                          />
+                        </div>
+                        <Button type="submit" className="w-full">
+                          <Plus className="h-4 w-4 mr-2" />
+                          Create Coach
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+                </div>
+
+                {/* Row 3: Medical Staff and Seed Market */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center">
+                        <Plus className="h-5 w-5 mr-2" />
+                        Create Medical Staff
+                      </CardTitle>
+                      <CardDescription>Add medical staff to a team</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleCreateMedicalStaff} className="space-y-4">
+                        <div>
+                          <Label htmlFor="medicalName">Name</Label>
+                          <Input
+                            id="medicalName"
+                            value={newMedicalName}
+                            onChange={(e) => setNewMedicalName(e.target.value)}
+                            placeholder="e.g., Dr. James Wilson"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="medicalEmail">Email</Label>
+                          <Input
+                            id="medicalEmail"
+                            type="email"
+                            value={newMedicalEmail}
+                            onChange={(e) => setNewMedicalEmail(e.target.value)}
+                            placeholder="medical@example.com"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="medicalPassword">Password</Label>
+                          <Input
+                            id="medicalPassword"
+                            type="text"
+                            value={newMedicalPassword}
+                            onChange={(e) => setNewMedicalPassword(e.target.value)}
+                            placeholder="123456"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="medicalTeam">Team</Label>
+                          <select
+                            id="medicalTeam"
+                            value={newMedicalTeam}
+                            onChange={(e) => setNewMedicalTeam(e.target.value)}
+                            className="w-full border rounded px-3 py-2"
+                            required
+                          >
+                            <option value="">Select Team (without medical)</option>
+                            {teams.filter(t => !t.medical_staff_name).map((team) => (
+                              <option key={team.team_ID} value={team.team_ID}>
+                                {team.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <Label htmlFor="medicalSpecialization">Specialization</Label>
+                          <select
+                            id="medicalSpecialization"
+                            value={newMedicalSpecialization}
+                            onChange={(e) => setNewMedicalSpecialization(e.target.value)}
+                            className="w-full border rounded px-3 py-2"
+                          >
+                            <option value="General">General</option>
+                            <option value="Physiotherapist">Physiotherapist</option>
+                            <option value="Sports Medicine">Sports Medicine</option>
+                            <option value="Orthopedic">Orthopedic</option>
+                          </select>
+                        </div>
+                        <Button type="submit" className="w-full">
+                          <Plus className="h-4 w-4 mr-2" />
+                          Create Medical Staff
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="flex items-center">
+                        <Users className="h-5 w-5 mr-2" />
+                        Seed Player Market
+                      </CardTitle>
+                      <CardDescription>Add free agent players to the market for teams to purchase</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <form onSubmit={handleSeedMarket} className="space-y-4">
+                        <div>
+                          <Label htmlFor="seedCount">Number of Players to Create</Label>
+                          <Input
+                            id="seedCount"
+                            type="number"
+                            min="1"
+                            max="500"
+                            value={seedPlayerCount}
+                            onChange={(e) => setSeedPlayerCount(e.target.value)}
+                            placeholder="50"
+                            required
+                          />
+                        </div>
+                        <div className="p-4 bg-blue-50 rounded-lg text-sm text-blue-700">
+                          <p className="font-medium">What this does:</p>
+                          <ul className="list-disc list-inside mt-2 space-y-1">
+                            <li>Creates free agent players with random names</li>
+                            <li>Assigns random positions (GK, CB, LB, RB, CDM, CM, CAM, LW, RW, ST)</li>
+                            <li>Sets market values based on position and age</li>
+                            <li>Players become available in the transfer market</li>
+                            <li>Coaches can then buy these players for their teams</li>
+                          </ul>
+                        </div>
+                        <Button type="submit" className="w-full">
+                          <Plus className="h-4 w-4 mr-2" />
+                          Seed {seedPlayerCount} Players
+                        </Button>
+                      </form>
+                    </CardContent>
+                  </Card>
+                </div>
               </div>
             )}
           </>

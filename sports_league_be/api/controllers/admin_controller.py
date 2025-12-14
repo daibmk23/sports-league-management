@@ -471,3 +471,292 @@ def get_standings_by_season(request, league_id):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
+
+# =====================================================
+# REFEREE MANAGEMENT (ADMIN CREATE)
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_all_referees(request):
+    """
+    Get all referees from all leagues.
+    GET /api/admin/referees
+    """
+    try:
+        referees = execute_query("""
+            SELECT r.*, u.user_name, u.email, l.name as league_name
+            FROM referee r
+            JOIN user u ON r.user_ID = u.user_ID
+            JOIN league l ON r.league_ID = l.league_ID
+            ORDER BY l.name, u.user_name
+        """)
+        return JsonResponse({'referees': referees})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def create_referee(request):
+    """
+    Create a new referee for a league.
+    POST /api/admin/referees/create
+    Body: { "league_ID": string, "user_name": string, "email": string, "password": string,
+            "licence_no"?: string, "years_of_experience"?: number }
+    Requires: Admin role
+    """
+    try:
+        data = json.loads(request.body)
+        
+        league_id = data.get('league_ID')
+        user_name = data.get('user_name')
+        email = data.get('email')
+        password = data.get('password')
+        licence_no = data.get('licence_no')
+        years_of_experience = data.get('years_of_experience', 0)
+        
+        if not all([league_id, user_name, email, password]):
+            return JsonResponse({'error': 'league_ID, user_name, email, and password are required'}, status=400)
+        
+        result, error = AdminModel.create_referee(
+            league_id=league_id,
+            user_name=user_name,
+            email=email,
+            password=password,
+            licence_no=licence_no,
+            years_of_experience=years_of_experience
+        )
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result, status=201)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# COACH MANAGEMENT (ADMIN CREATE)
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_all_coaches(request):
+    """
+    Get all coaches from all teams.
+    GET /api/admin/coaches
+    """
+    try:
+        coaches = AdminModel.get_all_coaches()
+        return JsonResponse({'coaches': coaches})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def create_coach(request):
+    """
+    Create a new coach for a team.
+    POST /api/admin/coaches/create
+        Body: { "team_ID": string, "user_name": string, "email": string, "password": string,
+            "years_of_experience"?: number }
+    Requires: Admin role
+    """
+    try:
+        data = json.loads(request.body)
+        
+        team_id = data.get('team_ID')
+        user_name = data.get('user_name')
+        email = data.get('email')
+        password = data.get('password')
+        years_of_experience = data.get('years_of_experience', 0)
+        
+        if not all([team_id, user_name, email, password]):
+            return JsonResponse({'error': 'team_ID, user_name, email, and password are required'}, status=400)
+        
+        result, error = AdminModel.create_coach(
+            team_id=team_id,
+            user_name=user_name,
+            email=email,
+            password=password,
+            years_of_experience=years_of_experience
+        )
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result, status=201)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# MEDICAL STAFF MANAGEMENT (ADMIN CREATE)
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_all_medical_staff(request):
+    """
+    Get all medical staff from all teams.
+    GET /api/admin/medical-staff
+    """
+    try:
+        medical_staff = AdminModel.get_all_medical_staff()
+        return JsonResponse({'medical_staff': medical_staff})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def create_medical_staff(request):
+    """
+    Create new medical staff for a team.
+    POST /api/admin/medical-staff/create
+    Body: { "team_ID": string, "user_name": string, "email": string, "password": string,
+            "specialization"?: string }
+    Requires: Admin role
+    """
+    try:
+        data = json.loads(request.body)
+        
+        team_id = data.get('team_ID')
+        user_name = data.get('user_name')
+        email = data.get('email')
+        password = data.get('password')
+        specialization = data.get('specialization', 'General')
+        
+        if not all([team_id, user_name, email, password]):
+            return JsonResponse({'error': 'team_ID, user_name, email, and password are required'}, status=400)
+        
+        result, error = AdminModel.create_medical_staff(
+            team_id=team_id,
+            user_name=user_name,
+            email=email,
+            password=password,
+            specialization=specialization
+        )
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result, status=201)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# PLAYER MANAGEMENT / MARKET SEEDING (ADMIN)
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def create_player(request):
+    """
+    Create a new player (as free agent or assigned to team).
+    POST /api/admin/players/create
+    Body: { "user_name": string, "email": string, "password": string, "position": string,
+            "nationality"?: string, "age"?: number, "market_value"?: number,
+            "team_ID"?: string, "wage"?: number, "contract_years"?: number }
+    Requires: Admin role
+    """
+    try:
+        data = json.loads(request.body)
+        
+        user_name = data.get('user_name')
+        email = data.get('email')
+        password = data.get('password')
+        position = data.get('position')
+        nationality = data.get('nationality', 'Unknown')
+        age = data.get('age', 20)
+        market_value = data.get('market_value', 1000000)
+        team_id = data.get('team_ID')
+        wage = data.get('wage', 50000)
+        contract_years = data.get('contract_years', 2)
+        
+        if not all([user_name, email, password, position]):
+            return JsonResponse({'error': 'user_name, email, password, and position are required'}, status=400)
+        
+        result, error = AdminModel.create_player(
+            user_name=user_name,
+            email=email,
+            password=password,
+            position=position,
+            nationality=nationality,
+            age=age,
+            market_value=market_value,
+            team_id=team_id,
+            wage=wage,
+            contract_years=contract_years
+        )
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result, status=201)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['admin'])
+def seed_market_players(request):
+    """
+    Seed the market with free agent players.
+    POST /api/admin/players/seed-market
+    Body: { "count"?: number (default 50), "positions"?: string[] }
+    Requires: Admin role
+    """
+    try:
+        data = {}
+        if request.body:
+            data = json.loads(request.body)
+        
+        count = data.get('count', 50)
+        positions = data.get('positions')
+        
+        result, error = AdminModel.seed_market_players(count=count, positions=positions)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result, status=201)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_free_agents(request):
+    """
+    Get all free agent players.
+    GET /api/admin/players/free-agents
+    """
+    try:
+        free_agents = AdminModel.get_free_agents()
+        return JsonResponse({'free_agents': free_agents})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)

@@ -328,12 +328,54 @@ def request_medical_approval(request):
 # =====================================================
 
 @csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_trainings(request):
+    """
+    Get all training sessions for the team.
+    GET /api/coach/trainings
+    """
+    try:
+        user = request.user
+        trainings, error = CoachModel.get_trainings(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'trainings': trainings})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_training(request, training_id):
+    """
+    Get a specific training session with participants.
+    GET /api/coach/trainings/<training_id>
+    """
+    try:
+        user = request.user
+        result, error = CoachModel.get_training(user['user_ID'], training_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
 @require_http_methods(["POST"])
 @require_role(['coach'])
 def create_training(request):
     """
     Create a training session.
-    POST /api/coach/training
+    POST /api/coach/trainings
     Body: {
         "training_day": int,
         "training_month": int,
@@ -373,12 +415,130 @@ def create_training(request):
 
 
 @csrf_exempt
+@require_http_methods(["PUT", "PATCH"])
+@require_role(['coach'])
+def update_training(request, training_id):
+    """
+    Update a training session.
+    PUT /api/coach/trainings/<training_id>
+    Body: {
+        "training_day": int,
+        "training_month": int,
+        "training_year": int,
+        "training_time": string,
+        "training_type": string,
+        "description": string,
+        "duration_minutes": int
+    }
+    """
+    try:
+        data = json.loads(request.body)
+        user = request.user
+        
+        result, error = CoachModel.update_training(
+            user['user_ID'],
+            training_id,
+            training_day=data.get('training_day'),
+            training_month=data.get('training_month'),
+            training_year=data.get('training_year'),
+            training_time=data.get('training_time'),
+            training_type=data.get('training_type'),
+            description=data.get('description'),
+            duration_minutes=data.get('duration_minutes')
+        )
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["DELETE", "POST"])
+@require_role(['coach'])
+def cancel_training(request, training_id):
+    """
+    Cancel a training session.
+    DELETE /api/coach/trainings/<training_id>
+    POST /api/coach/trainings/<training_id>/cancel
+    """
+    try:
+        user = request.user
+        result, error = CoachModel.cancel_training(user['user_ID'], training_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['coach'])
+def invite_players_to_training(request, training_id):
+    """
+    Invite players to a training session.
+    POST /api/coach/trainings/<training_id>/invite
+    Body: { "player_ids": [string, ...] }
+    """
+    try:
+        data = json.loads(request.body)
+        player_ids = data.get('player_ids', [])
+        
+        if not player_ids:
+            return JsonResponse({'error': 'player_ids required'}, status=400)
+        
+        user = request.user
+        result, error = CoachModel.invite_players_to_training(user['user_ID'], training_id, player_ids)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["DELETE", "POST"])
+@require_role(['coach'])
+def remove_player_from_training(request, training_id, player_id):
+    """
+    Remove a player from a training session.
+    DELETE /api/coach/trainings/<training_id>/players/<player_id>
+    POST /api/coach/trainings/<training_id>/players/<player_id>/remove
+    """
+    try:
+        user = request.user
+        result, error = CoachModel.remove_player_from_training(user['user_ID'], training_id, player_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
 @require_http_methods(["GET"])
 @require_role(['coach'])
 def get_training_stats(request):
     """
     Get training attendance stats.
-    GET /api/coach/training/stats
+    GET /api/coach/trainings/stats
     """
     try:
         user = request.user

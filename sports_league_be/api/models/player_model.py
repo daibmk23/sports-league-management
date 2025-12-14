@@ -75,8 +75,7 @@ class PlayerModel(BaseModel):
                 SUM(CASE WHEN me.event_type = 'goal' THEN 1 ELSE 0 END) as goals,
                 SUM(CASE WHEN me.event_type = 'assist' THEN 1 ELSE 0 END) as assists,
                 SUM(CASE WHEN me.event_type = 'yellow_card' THEN 1 ELSE 0 END) as yellow_cards,
-                SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END) as red_cards,
-                AVG(me.performance_rating) as avg_rating
+                SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END) as red_cards
             FROM match_event me
             JOIN `match` m ON me.match_ID = m.match_ID
             WHERE me.player_ID = %s
@@ -190,33 +189,26 @@ class PlayerModel(BaseModel):
     
     @staticmethod
     def get_training_invitations(user_id: str):
-        """Get pending training invitations."""
+        """Get all training participations (invited, accepted, declined)."""
         player = PlayerModel.get_player_by_user_id(user_id)
         if not player:
             return None, "Player not found"
         
-        sys_date = PlayerModel.get_system_date()
-        current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
-        
+        # Get all training participations for this player
         invitations = execute_query("""
             SELECT tp.*, t.training_day, t.training_month, t.training_year,
                    t.training_time, t.training_type, t.description, t.duration_minutes,
+                   t.status as training_status,
                    u.user_name as coach_name
             FROM training_participation tp
             JOIN training t ON tp.training_ID = t.training_ID
             JOIN coach c ON t.coach_ID = c.coach_ID
             JOIN user u ON c.user_ID = u.user_ID
-            WHERE tp.player_ID = %s AND tp.status = 'invited'
+            WHERE tp.player_ID = %s AND t.status != 'cancelled'
+            ORDER BY t.training_year DESC, t.training_month DESC, t.training_day DESC
         """, [player['player_ID']])
         
-        # Filter out past training sessions
-        future_invitations = []
-        for inv in invitations:
-            training_date = date(inv['training_year'], inv['training_month'], inv['training_day'])
-            if training_date > current_date:
-                future_invitations.append(inv)
-        
-        return future_invitations, None
+        return invitations, None
     
     @staticmethod
     def respond_to_training(user_id: str, participation_id: str, accept: bool):
@@ -258,7 +250,7 @@ class PlayerModel(BaseModel):
     
     @staticmethod
     def get_team_fixtures(user_id: str):
-        """Get fixtures for player's team."""
+        """Get fixtures for player's team with lineup status."""
         player = PlayerModel.get_player_by_user_id(user_id)
         if not player:
             return None, "Player not found"
@@ -266,16 +258,21 @@ class PlayerModel(BaseModel):
         if not player['team_ID']:
             return None, "You are not in a team"
         
-        return execute_query("""
+        # Get all fixtures
+        fixtures = execute_query("""
             SELECT m.*, 
                    ht.name as home_team_name, at.name as away_team_name,
-                   CASE WHEN m.home_team_ID = %s THEN 'home' ELSE 'away' END as team_side
+                   CASE WHEN m.home_team_ID = %s THEN 'home' ELSE 'away' END as team_side,
+                   (SELECT COUNT(*) FROM match_lineup ml 
+                    WHERE ml.match_ID = m.match_ID AND ml.player_ID = %s) > 0 as in_lineup
             FROM `match` m
             JOIN team ht ON m.home_team_ID = ht.team_ID
             JOIN team at ON m.away_team_ID = at.team_ID
             WHERE m.home_team_ID = %s OR m.away_team_ID = %s
             ORDER BY m.match_year, m.match_month, m.match_day
-        """, [player['team_ID'], player['team_ID'], player['team_ID']]), None
+        """, [player['team_ID'], player['player_ID'], player['team_ID'], player['team_ID']])
+        
+        return fixtures, None
     
     @staticmethod
     def get_league_standings(user_id: str):

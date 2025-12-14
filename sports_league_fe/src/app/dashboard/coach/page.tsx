@@ -60,6 +60,7 @@ interface Match {
 
 interface MarketPlayer {
   player_ID: string;
+  listing_ID?: string;
   player_name: string;
   position: string;
   age: number;
@@ -79,6 +80,30 @@ interface Standing {
   position: number;
 }
 
+interface Training {
+  training_ID: string;
+  training_day: number;
+  training_month: number;
+  training_year: number;
+  training_time: string;
+  training_type: string;
+  description: string;
+  duration_minutes: number;
+  status: string;
+  total_invited?: number;
+  accepted_count?: number;
+  declined_count?: number;
+  participants?: TrainingParticipant[];
+}
+
+interface TrainingParticipant {
+  participation_ID: string;
+  player_ID: string;
+  user_name: string;
+  position: string;
+  status: string;
+}
+
 export default function CoachDashboard() {
   const [squad, setSquad] = useState<Player[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
@@ -91,7 +116,18 @@ export default function CoachDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState<'overview' | 'squad' | 'matches' | 'market' | 'standings'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'squad' | 'matches' | 'market' | 'standings' | 'training'>('overview');
+
+  // Training state
+  const [trainings, setTrainings] = useState<Training[]>([]);
+  const [showCreateTraining, setShowCreateTraining] = useState(false);
+  const [newTrainingDate, setNewTrainingDate] = useState('');
+  const [newTrainingTime, setNewTrainingTime] = useState('10:00');
+  const [newTrainingType, setNewTrainingType] = useState('General');
+  const [newTrainingDescription, setNewTrainingDescription] = useState('');
+  const [newTrainingDuration, setNewTrainingDuration] = useState('90');
+  const [selectedTrainingPlayers, setSelectedTrainingPlayers] = useState<string[]>([]);
+  const [expandedTraining, setExpandedTraining] = useState<string | null>(null);
 
   const [user, setUser] = useState<any>(null);
   const [teamBudget, setTeamBudget] = useState<number>(0);
@@ -150,11 +186,122 @@ export default function CoachDashboard() {
 
       const standingsRes = await coachApi.getStandings();
       setStandings(standingsRes.standings || []);
+
+      // Load trainings
+      try {
+        const trainingsRes = await coachApi.getTrainings();
+        setTrainings(trainingsRes.trainings || []);
+      } catch (trainErr) {
+        console.error('Failed to load trainings:', trainErr);
+      }
     } catch (err: any) {
       console.error('Load data error:', err);
       setError(err.response?.data?.error || 'Failed to load data');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Training handlers
+  const loadTrainings = async () => {
+    try {
+      const trainingsRes = await coachApi.getTrainings();
+      setTrainings(trainingsRes.trainings || []);
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to load trainings');
+    }
+  };
+
+  const handleCreateTraining = async () => {
+    if (!newTrainingDate) {
+      setError('Please select a date for the training');
+      return;
+    }
+
+    const [year, month, day] = newTrainingDate.split('-').map(Number);
+
+    setError('');
+    setSuccess('');
+    try {
+      await coachApi.createTraining({
+        training_day: day,
+        training_month: month,
+        training_year: year,
+        training_time: newTrainingTime,
+        training_type: newTrainingType,
+        description: newTrainingDescription,
+        duration_minutes: parseInt(newTrainingDuration),
+        player_ids: selectedTrainingPlayers,
+      });
+      setSuccess('Training session created successfully!');
+      setShowCreateTraining(false);
+      setNewTrainingDate('');
+      setNewTrainingTime('10:00');
+      setNewTrainingType('General');
+      setNewTrainingDescription('');
+      setNewTrainingDuration('90');
+      setSelectedTrainingPlayers([]);
+      loadTrainings();
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to create training');
+    }
+  };
+
+  const handleCancelTraining = async (trainingId: string) => {
+    if (!confirm('Are you sure you want to cancel this training session?')) return;
+    setError('');
+    setSuccess('');
+    try {
+      await coachApi.cancelTraining(trainingId);
+      setSuccess('Training cancelled');
+      loadTrainings();
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to cancel training');
+    }
+  };
+
+  const handleLoadTrainingParticipants = async (trainingId: string) => {
+    if (expandedTraining === trainingId) {
+      // Toggle off
+      setExpandedTraining(null);
+      return;
+    }
+    try {
+      const response = await coachApi.getTraining(trainingId);
+      // Update the training in the list with its participants
+      setTrainings(prev => prev.map(t => 
+        t.training_ID === trainingId 
+          ? { ...t, participants: response.participants || [] }
+          : t
+      ));
+      setExpandedTraining(trainingId);
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to load participants');
+    }
+  };
+
+  const handleInviteAllPlayers = async (trainingId: string) => {
+    const availablePlayerIds = squad.filter(p => !p.is_injured && !p.is_suspended).map(p => p.player_ID);
+    if (availablePlayerIds.length === 0) {
+      setError('No available players to invite');
+      return;
+    }
+    setError('');
+    setSuccess('');
+    try {
+      await coachApi.invitePlayersToTraining(trainingId, availablePlayerIds);
+      setSuccess('All available players invited');
+      loadTrainings();
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to invite players');
+    }
+  };
+
+  const toggleTrainingPlayerSelection = (playerId: string) => {
+    if (selectedTrainingPlayers.includes(playerId)) {
+      setSelectedTrainingPlayers(selectedTrainingPlayers.filter(id => id !== playerId));
+    } else {
+      setSelectedTrainingPlayers([...selectedTrainingPlayers, playerId]);
     }
   };
 
@@ -240,7 +387,8 @@ export default function CoachDashboard() {
       buyModalPlayer.player_ID,
       parseFloat(offerPrice),
       parseFloat(offerWage),
-      parseInt(contractYears)
+      parseInt(contractYears),
+      buyModalPlayer.listing_ID  // Pass listing_ID if available
     )
       .then(() => {
         setSuccess(`Offer sent for ${buyModalPlayer.player_name}`);
@@ -333,6 +481,7 @@ export default function CoachDashboard() {
           <Button variant={activeTab === 'matches' ? 'default' : 'outline'} onClick={() => setActiveTab('matches')}>Matches</Button>
           <Button variant={activeTab === 'market' ? 'default' : 'outline'} onClick={() => setActiveTab('market')}>Transfer Market</Button>
           <Button variant={activeTab === 'standings' ? 'default' : 'outline'} onClick={() => setActiveTab('standings')}>Standings</Button>
+          <Button variant={activeTab === 'training' ? 'default' : 'outline'} onClick={() => setActiveTab('training')}>Training</Button>
         </div>
 
         {activeTab === 'overview' && (
@@ -785,6 +934,192 @@ export default function CoachDashboard() {
               </Table>
             </CardContent>
           </Card>
+        )}
+
+        {activeTab === 'training' && (
+          <div className="space-y-6">
+            {/* Create Training Button */}
+            <div className="flex justify-between items-center">
+              <h2 className="text-xl font-bold">Training Sessions</h2>
+              <Button onClick={() => setShowCreateTraining(!showCreateTraining)}>
+                {showCreateTraining ? 'Cancel' : '+ New Training'}
+              </Button>
+            </div>
+
+            {/* Create Training Form */}
+            {showCreateTraining && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>Create New Training Session</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label htmlFor="trainingDate">Date</Label>
+                      <Input
+                        id="trainingDate"
+                        type="date"
+                        value={newTrainingDate}
+                        onChange={(e) => setNewTrainingDate(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="trainingTime">Time</Label>
+                      <Input
+                        id="trainingTime"
+                        type="time"
+                        value={newTrainingTime}
+                        onChange={(e) => setNewTrainingTime(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <Label htmlFor="trainingType">Training Type</Label>
+                    <select
+                      id="trainingType"
+                      className="w-full p-2 border rounded"
+                      value={newTrainingType}
+                      onChange={(e) => setNewTrainingType(e.target.value)}
+                    >
+                      <option value="General">General</option>
+                      <option value="Tactical">Tactical</option>
+                      <option value="Physical">Physical</option>
+                      <option value="Technical">Technical</option>
+                      <option value="Recovery">Recovery</option>
+                    </select>
+                  </div>
+                  <div>
+                    <Label htmlFor="trainingDesc">Description</Label>
+                    <Input
+                      id="trainingDesc"
+                      value={newTrainingDescription}
+                      onChange={(e) => setNewTrainingDescription(e.target.value)}
+                      placeholder="Training session description"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="trainingDuration">Duration (minutes)</Label>
+                    <Input
+                      id="trainingDuration"
+                      type="number"
+                      value={newTrainingDuration}
+                      onChange={(e) => setNewTrainingDuration(e.target.value)}
+                      placeholder="90"
+                    />
+                  </div>
+                  <Button onClick={handleCreateTraining} className="w-full">
+                    Create Training Session
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Training List */}
+            <div className="grid gap-4">
+              {trainings.length === 0 ? (
+                <Card>
+                  <CardContent className="py-8 text-center text-gray-500">
+                    No training sessions scheduled. Create one to get started!
+                  </CardContent>
+                </Card>
+              ) : (
+                trainings.map((training) => (
+                  <Card key={training.training_ID} className={training.is_cancelled ? 'opacity-50' : ''}>
+                    <CardHeader>
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <CardTitle className="flex items-center gap-2">
+                            <Calendar className="h-5 w-5" />
+                            {training.training_type} Training
+                            {training.is_cancelled && (
+                              <span className="bg-red-100 text-red-800 text-xs px-2 py-1 rounded">Cancelled</span>
+                            )}
+                          </CardTitle>
+                          <p className="text-gray-500 mt-1">
+                            {training.training_day}/{training.training_month}/{training.training_year} at {training.training_time}
+                          </p>
+                        </div>
+                        <div className="flex gap-2">
+                          {!training.is_cancelled && (
+                            <>
+                              <Button 
+                                size="sm" 
+                                onClick={() => handleInviteAllPlayers(training.training_ID)}
+                              >
+                                Invite All Players
+                              </Button>
+                              <Button 
+                                size="sm" 
+                                variant="outline"
+                                onClick={() => handleCancelTraining(training.training_ID)}
+                              >
+                                Cancel
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
+                      {training.description && (
+                        <p className="text-gray-600 mb-4">{training.description}</p>
+                      )}
+                      {training.duration_minutes && (
+                        <p className="text-sm text-gray-500 mb-4">Duration: {training.duration_minutes} minutes</p>
+                      )}
+                      
+                      {/* Attendance Summary */}
+                      {(training.total_invited ?? 0) > 0 && (
+                        <div className="mb-4 flex flex-wrap gap-4 text-sm">
+                          <span className="bg-gray-100 px-3 py-1 rounded">
+                            👥 Invited: {training.total_invited}
+                          </span>
+                          <span className="bg-green-100 text-green-800 px-3 py-1 rounded">
+                            ✓ Accepted: {training.accepted_count || 0}
+                          </span>
+                          <span className="bg-red-100 text-red-800 px-3 py-1 rounded">
+                            ✗ Declined: {training.declined_count || 0}
+                          </span>
+                          <span className="bg-yellow-100 text-yellow-800 px-3 py-1 rounded">
+                            ⏳ Pending: {(training.total_invited || 0) - (training.accepted_count || 0) - (training.declined_count || 0)}
+                          </span>
+                          <Button 
+                            size="sm" 
+                            variant="outline"
+                            onClick={() => handleLoadTrainingParticipants(training.training_ID)}
+                          >
+                            {expandedTraining === training.training_ID ? 'Hide Details' : 'View Details'}
+                          </Button>
+                        </div>
+                      )}
+                      
+                      {/* Participants (shown when expanded) */}
+                      {expandedTraining === training.training_ID && training.participants && training.participants.length > 0 && (
+                        <div>
+                          <h4 className="font-semibold mb-2">Invited Players ({training.participants.length})</h4>
+                          <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                            {training.participants.map((p) => (
+                              <div 
+                                key={p.player_ID} 
+                                className={`p-2 rounded text-sm flex justify-between items-center ${
+                                  p.status === 'accepted' ? 'bg-green-100 text-green-800' :
+                                  p.status === 'declined' ? 'bg-red-100 text-red-800' :
+                                  'bg-gray-100 text-gray-600'
+                                }`}
+                              >
+                                <span>{p.user_name}</span>
+                                <span className="capitalize text-xs">{p.status}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </div>
+          </div>
         )}
 
         {/* Sell Player Modal */}

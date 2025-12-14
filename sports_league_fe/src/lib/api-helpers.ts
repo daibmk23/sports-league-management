@@ -122,6 +122,80 @@ export const adminApi = {
     return response.data;
   },
 
+  // ===== REFEREE MANAGEMENT (Admin) =====
+  getAllReferees: async () => {
+    const response = await api.get('/admin/referees');
+    return response.data;
+  },
+  createReferee: async (data: {
+    league_ID: string;
+    user_name: string;
+    email: string;
+    password: string;
+    licence_no?: string;
+    years_of_experience?: number;
+  }) => {
+    const response = await api.post('/admin/referees/create', data);
+    return response.data;
+  },
+
+  // ===== COACH MANAGEMENT (Admin) =====
+  getAllCoaches: async () => {
+    const response = await api.get('/admin/coaches');
+    return response.data;
+  },
+  createCoach: async (data: {
+    team_ID: string;
+    user_name: string;
+    email: string;
+    password: string;
+    years_of_experience?: number;
+  }) => {
+    const response = await api.post('/admin/coaches/create', data);
+    return response.data;
+  },
+
+  // ===== MEDICAL STAFF MANAGEMENT (Admin) =====
+  getAllMedicalStaff: async () => {
+    const response = await api.get('/admin/medical-staff');
+    return response.data;
+  },
+  createMedicalStaff: async (data: {
+    team_ID: string;
+    user_name: string;
+    email: string;
+    password: string;
+    specialization?: string;
+  }) => {
+    const response = await api.post('/admin/medical-staff/create', data);
+    return response.data;
+  },
+
+  // ===== PLAYER / MARKET MANAGEMENT (Admin) =====
+  createPlayer: async (data: {
+    user_name: string;
+    email: string;
+    password: string;
+    position: string;
+    nationality?: string;
+    age?: number;
+    market_value?: number;
+    team_ID?: string;
+    wage?: number;
+    contract_years?: number;
+  }) => {
+    const response = await api.post('/admin/players/create', data);
+    return response.data;
+  },
+  seedMarketPlayers: async (count: number = 50, positions?: string[]) => {
+    const response = await api.post('/admin/players/seed-market', { count, positions });
+    return response.data;
+  },
+  getFreeAgents: async () => {
+    const response = await api.get('/admin/players/free-agents');
+    return response.data;
+  },
+
   // Match Management
   assignReferee: async (matchId: string, refereeId: string | null) => {
     const response = await api.post(`/admin/matches/${matchId}/assign-referee`, {
@@ -193,12 +267,18 @@ export const coachApi = {
     const response = await api.get('/coach/market');
     return response.data;
   },
-  makeOffer: async (playerId: string, offeredPrice: number, offeredWage: number, contractYears: number) => {
-    const response = await api.post('/coach/market/offer', {
+  makeOffer: async (playerId: string, offeredPrice: number, offeredWage: number, contractYears: number, listingId?: string) => {
+    // Calculate contract end date based on years
+    const now = new Date();
+    const endYear = now.getFullYear() + contractYears;
+    const response = await api.post('/coach/offers', {
       player_ID: playerId,
+      listing_ID: listingId || undefined,
       offered_price: offeredPrice,
       offered_wage: offeredWage,
-      contract_years: contractYears,
+      contract_end_day: now.getDate(),
+      contract_end_month: now.getMonth() + 1,
+      contract_end_year: endYear,
     });
     return response.data;
   },
@@ -234,17 +314,47 @@ export const coachApi = {
     const response = await api.get('/coach/trainings');
     return response.data;
   },
+  getTraining: async (trainingId: string) => {
+    const response = await api.get(`/coach/trainings/${trainingId}`);
+    return response.data;
+  },
   createTraining: async (data: {
-    day: number;
-    month: number;
-    year: number;
-    training_time: string;
-    duration_minutes: number;
-    training_type: string;
+    training_day: number;
+    training_month: number;
+    training_year: number;
+    training_time?: string;
+    duration_minutes?: number;
+    training_type?: string;
     description?: string;
     player_ids?: string[];
   }) => {
-    const response = await api.post('/coach/trainings', data);
+    const response = await api.post('/coach/trainings/create', data);
+    return response.data;
+  },
+  updateTraining: async (trainingId: string, data: {
+    training_day?: number;
+    training_month?: number;
+    training_year?: number;
+    training_time?: string;
+    duration_minutes?: number;
+    training_type?: string;
+    description?: string;
+  }) => {
+    const response = await api.put(`/coach/trainings/${trainingId}/update`, data);
+    return response.data;
+  },
+  cancelTraining: async (trainingId: string) => {
+    const response = await api.post(`/coach/trainings/${trainingId}/cancel`);
+    return response.data;
+  },
+  invitePlayersToTraining: async (trainingId: string, playerIds: string[]) => {
+    const response = await api.post(`/coach/trainings/${trainingId}/invite`, {
+      player_ids: playerIds,
+    });
+    return response.data;
+  },
+  removePlayerFromTraining: async (trainingId: string, playerId: string) => {
+    const response = await api.post(`/coach/trainings/${trainingId}/players/${playerId}/remove`);
     return response.data;
   },
 
@@ -291,19 +401,19 @@ export const playerApi = {
 
   // Training
   getTrainings: async () => {
-    const response = await api.get('/player/trainings');
+    const response = await api.get('/player/training');
     return response.data;
   },
   respondToTraining: async (participationId: string, attending: boolean) => {
-    const response = await api.post(`/player/trainings/${participationId}/respond`, {
-      attending: attending,
+    const response = await api.post(`/player/training/${participationId}/respond`, {
+      accept: attending,
     });
     return response.data;
   },
 
   // Matches
   getMatches: async () => {
-    const response = await api.get('/player/matches');
+    const response = await api.get('/player/fixtures');
     return response.data;
   },
 };

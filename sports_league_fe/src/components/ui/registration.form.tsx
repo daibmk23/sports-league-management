@@ -145,38 +145,25 @@ export function RegistrationForm() {
   }, []);
 
   useEffect(() => {
-    if (role === "coach" || role === "medical_staff") {
-      fetchTeams();
-    }
-    if (role === "referee") {
-      fetchLeagues();
-    }
-  }, [role]);
+    // Always fetch available registration options (teams + leagues).
+    fetchRegistrationOptions();
+  }, []);
 
-  async function fetchTeams() {
+  async function fetchRegistrationOptions() {
     try {
       setLoadingTeams(true);
-      const { default: api } = await import("@/lib/api");
-      const res = await api.get("/auth/teams/");
-      setTeams(res.data?.teams || []);
-    } catch (err) {
-      console.error("Failed to fetch teams:", err);
-      setTeams([]);
-    } finally {
-      setLoadingTeams(false);
-    }
-  }
-
-  async function fetchLeagues() {
-    try {
       setLoadingLeagues(true);
       const { default: api } = await import("@/lib/api");
-      const res = await api.get("/auth/leagues/");
+      // Use the single endpoint that returns both teams and leagues
+      const res = await api.get("/auth/registration-options");
+      setTeams(res.data?.teams || []);
       setLeagues(res.data?.leagues || []);
     } catch (err) {
-      console.error("Failed to fetch leagues:", err);
+      console.error("Failed to fetch registration options:", err);
+      setTeams([]);
       setLeagues([]);
     } finally {
+      setLoadingTeams(false);
       setLoadingLeagues(false);
     }
   }
@@ -187,12 +174,22 @@ export function RegistrationForm() {
       setSuccess(null);
       setLoadingId(true);
       const { default: api } = await import("@/lib/api");
-      const res = await api.get("/auth/next-id/");
-      const idFromApi = res.data?.user_id || "";
-      if (!idFromApi) {
-        throw new Error("Empty id");
+      // Try server-generated ID; if endpoint missing, fall back to client-generated ID
+      try {
+        const res = await api.get("/auth/next-id/");
+        const idFromApi = res.data?.user_id || "";
+        if (idFromApi) {
+          setGeneratedId(idFromApi);
+          return;
+        }
+      } catch (err) {
+        // fall through to client generation
+        console.warn("/auth/next-id/ not available, falling back to client ID generation", err);
       }
-      setGeneratedId(idFromApi);
+
+      // Fallback: client-side generated ID (not guaranteed globally unique) — uses timestamp+random
+      const fallback = `USR_${Date.now().toString(36).toUpperCase().slice(-8)}${Math.random().toString(36).slice(2,6).toUpperCase()}`;
+      setGeneratedId(fallback);
     } catch (err) {
       console.error("ID generation error:", err);
       setGeneratedId("");
