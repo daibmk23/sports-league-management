@@ -316,3 +316,69 @@ class PlayerModel(BaseModel):
             'listing': listing,
             'offers': offers
         }, None
+    
+    # =====================================================
+    # TRAINING ATTENDANCE STATISTICS
+    # =====================================================
+    
+    @staticmethod
+    def get_training_attendance_stats(user_id: str):
+        """
+        Get player's overall training attendance statistics (team-independent).
+        
+        Logic:
+        - Accepted: Counted immediately as "will attend" (even if training is in future)
+        - Declined: Counted immediately as "will not attend" (even if training is in future)
+        - No Response: Only counted after training day passes (as "did not attend")
+        
+        Attendance % = accepted / (accepted + declined + no_response that have passed)
+        """
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        # Get system date to compare with training dates
+        sys_date = PlayerModel.get_system_date()
+        
+        stats = execute_query("""
+            SELECT 
+                -- Accepted trainings (counted immediately, assumed attended)
+                SUM(CASE WHEN tp.status = 'accepted' THEN 1 ELSE 0 END) as accepted_count,
+                -- Declined trainings (counted immediately, assumed not attended)
+                SUM(CASE WHEN tp.status = 'declined' THEN 1 ELSE 0 END) as declined_count,
+                -- No response trainings only after training day has passed
+                SUM(CASE WHEN tp.status = 'no_response' THEN 1
+                         WHEN tp.status = 'invited' 
+                              AND (t.training_year < %s 
+                                   OR (t.training_year = %s AND t.training_month < %s)
+                                   OR (t.training_year = %s AND t.training_month = %s AND t.training_day <= %s))
+                         THEN 1
+                         ELSE 0 END) as no_response_count
+            FROM training_participation tp
+            JOIN training t ON tp.training_ID = t.training_ID
+            WHERE tp.player_ID = %s
+        """, [sys_date['year'], sys_date['year'], sys_date['month'], 
+              sys_date['year'], sys_date['month'], sys_date['day'],
+              player['player_ID']], fetch_one=True)
+        
+        accepted = int(stats['accepted_count'] or 0)
+        declined = int(stats['declined_count'] or 0)
+        no_response = int(stats['no_response_count'] or 0)
+        
+        # Total = all responses that matter for attendance calculation
+        total = accepted + declined + no_response
+        
+        # Attended = accepted (they said yes, we assume they attend)
+        attended = accepted
+        
+        attendance_percentage = (attended / total * 100) if total > 0 else 0
+        
+        return {
+            'total_invitations': total,
+            'attended_count': attended,
+            'accepted_count': accepted,
+            'declined_count': declined,
+            'no_response_count': no_response,
+            'attendance_percentage': round(attendance_percentage, 1)
+        }, None
+

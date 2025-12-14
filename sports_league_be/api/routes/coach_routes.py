@@ -31,7 +31,6 @@ urlpatterns = [
     path('trainings/create', coach_controller.create_training, name='create_training'),
     path('trainings/<str:training_id>', coach_controller.get_training, name='get_training'),
     path('trainings/<str:training_id>/update', coach_controller.update_training, name='update_training'),
-    path('trainings/<str:training_id>/cancel', coach_controller.cancel_training, name='cancel_training'),
     path('trainings/<str:training_id>/invite', coach_controller.invite_players_to_training, name='invite_players_to_training'),
     path('trainings/<str:training_id>/players/<str:player_id>/remove', coach_controller.remove_player_from_training, name='remove_player_from_training'),
     

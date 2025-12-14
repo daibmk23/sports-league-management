@@ -458,27 +458,6 @@ def update_training(request, training_id):
         return JsonResponse({'error': str(e)}, status=500)
 
 
-@csrf_exempt
-@require_http_methods(["DELETE", "POST"])
-@require_role(['coach'])
-def cancel_training(request, training_id):
-    """
-    Cancel a training session.
-    DELETE /api/coach/trainings/<training_id>
-    POST /api/coach/trainings/<training_id>/cancel
-    """
-    try:
-        user = request.user
-        result, error = CoachModel.cancel_training(user['user_ID'], training_id)
-        
-        if error:
-            return JsonResponse({'error': error}, status=400)
-        
-        return JsonResponse(result)
-        
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
-
 
 @csrf_exempt
 @require_http_methods(["POST"])

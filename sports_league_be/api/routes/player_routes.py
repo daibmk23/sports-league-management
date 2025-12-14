@@ -21,6 +21,7 @@ urlpatterns = [
     # Training
     path('training', player_controller.get_training_invitations, name='get_training_invitations'),
     path('training/<str:participation_id>/respond', player_controller.respond_to_training, name='respond_to_training'),
+    path('training/stats', player_controller.get_training_attendance_stats, name='training_attendance_stats'),
     
     # Fixtures & standings
     path('fixtures', player_controller.get_fixtures, name='player_fixtures'),

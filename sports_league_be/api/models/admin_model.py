@@ -128,16 +128,13 @@ class AdminModel(BaseModel):
                   AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
             """, [current.day, current.month, current.year])
             
-            # Mark training invitations as no_response if training day passed
-            cursor.execute("""
-                UPDATE training_participation tp
-                JOIN training t ON tp.training_ID = t.training_ID
-                SET tp.status = 'no_response'
-                WHERE tp.status = 'invited'
-                  AND (t.training_year < %s 
-                       OR (t.training_year = %s AND t.training_month < %s)
-                       OR (t.training_year = %s AND t.training_month = %s AND t.training_day <= %s))
-            """, [current.year, current.year, current.month, current.year, current.month, current.day])
+            # NOTE: Training attendance is now handled by database trigger
+            # (trg_check_training_deadlines in triggers.sql)
+            # The trigger automatically marks:
+            # - invited -> no_response + attended=FALSE when deadline passes
+            # - accepted -> attended=TRUE when training day passes
+            # - declined -> attended=FALSE when training day passes
+            # - training status -> 'completed' when training day passes
             
             # Check and expire contracts
             AdminModel._check_expired_contracts(cursor, tomorrow)

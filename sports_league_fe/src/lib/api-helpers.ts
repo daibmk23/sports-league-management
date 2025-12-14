@@ -86,8 +86,8 @@ export const adminApi = {
     return response.data;
   },
   getFixtures: async (leagueId: string, week?: number) => {
-    const url = week 
-      ? `/admin/leagues/${leagueId}/fixtures?week=${week}` 
+    const url = week
+      ? `/admin/leagues/${leagueId}/fixtures?week=${week}`
       : `/admin/leagues/${leagueId}/fixtures`;
     const response = await api.get(url);
     return { matches: response.data.fixtures || [] };
@@ -208,27 +208,27 @@ export const adminApi = {
     return response.data;
   },
   getSeasonPlayerStatistics: async (leagueId: string, seasonId?: string) => {
-    const url = seasonId 
+    const url = seasonId
       ? `/admin/leagues/${leagueId}/player-statistics?season_id=${seasonId}`
       : `/admin/leagues/${leagueId}/player-statistics`;
     const response = await api.get(url);
     return response.data;
   },
-  
+
   // Seasons
   getSeasons: async (leagueId: string) => {
     const response = await api.get(`/admin/leagues/${leagueId}/seasons`);
     return response.data;
   },
   getMatches: async (leagueId: string, seasonId?: string) => {
-    const url = seasonId 
+    const url = seasonId
       ? `/admin/leagues/${leagueId}/matches?season_id=${seasonId}`
       : `/admin/leagues/${leagueId}/matches`;
     const response = await api.get(url);
     return response.data;
   },
   getStandingsBySeason: async (leagueId: string, seasonId?: string) => {
-    const url = seasonId 
+    const url = seasonId
       ? `/admin/leagues/${leagueId}/standings?season_id=${seasonId}`
       : `/admin/leagues/${leagueId}/standings`;
     const response = await api.get(url);
@@ -408,6 +408,10 @@ export const playerApi = {
     const response = await api.post(`/player/training/${participationId}/respond`, {
       accept: attending,
     });
+    return response.data;
+  },
+  getTrainingStats: async () => {
+    const response = await api.get('/player/training/stats');
     return response.data;
   },
 

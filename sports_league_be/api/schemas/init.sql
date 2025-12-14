@@ -379,7 +379,7 @@ CREATE OR REPLACE VIEW match_view AS SELECT * FROM `match`;
 
 -- Player statistics view
 CREATE OR REPLACE VIEW player_season_stats AS
-SELECT 
+SELECT
     p.player_ID,
     p.user_ID,
     u.user_name as player_name,
@@ -395,17 +395,17 @@ SELECT
     COALESCE(SUM(CASE WHEN me.event_type = 'corner' THEN 1 ELSE 0 END), 0) as corners,
     COALESCE(SUM(CASE WHEN me.event_type = 'throw_in' THEN 1 ELSE 0 END), 0) as throw_ins
 FROM player p
-JOIN user u ON p.user_ID = u.user_ID
-LEFT JOIN team t ON p.team_ID = t.team_ID
-LEFT JOIN match_lineup ml ON p.player_ID = ml.player_ID
+    JOIN user u ON p.user_ID = u.user_ID
+    LEFT JOIN team t ON p.team_ID = t.team_ID
+    LEFT JOIN match_lineup ml ON p.player_ID = ml.player_ID
 LEFT JOIN `match` m ON ml.match_ID = m.match_ID AND m.status = 'completed'
-LEFT JOIN season s ON m.season_ID = s.season_ID
+    LEFT JOIN season s ON m.season_ID = s.season_ID
 LEFT JOIN match_event me ON p.player_ID = me.player_ID AND me.match_ID = m.match_ID
 GROUP BY p.player_ID, p.user_ID, u.user_name, p.team_ID, t.name, s.season_ID, s.league_ID;
 
 -- League standings view
 CREATE OR REPLACE VIEW league_standings AS
-SELECT 
+SELECT
     t.team_ID,
     t.name as team_name,
     t.league_ID,
@@ -422,7 +422,7 @@ SELECT
     COUNT(CASE WHEN m.home_score = m.away_score THEN 1 END) as points
 FROM team t
 LEFT JOIN `match` m ON (m.home_team_ID = t.team_ID OR m.away_team_ID = t.team_ID) AND m.status = 'completed'
-LEFT JOIN season s ON m.season_ID = s.season_ID
+    LEFT JOIN season s ON m.season_ID = s.season_ID
 GROUP BY t.team_ID, t.name, t.league_ID, s.season_ID;
 
 -- =====================================================
@@ -435,8 +435,8 @@ INSERT INTO app_state (id, current_day, current_month, current_year)
 SELECT 1, 10, 1, 2025
 WHERE NOT EXISTS (SELECT 1 FROM app_state WHERE id = 1);
 -- =====================================================
--- TRIGGERS FOR AUTOMATIC STATISTICS UPDATE
+-- TRIGGERS
 -- =====================================================
--- Note: Triggers are not currently implemented
--- TODO: Implement triggers for automatic match score updates when needed
--- They will be created through a separate migration when referee functionality is completed
+-- Triggers are defined in triggers.sql (separate file)
+-- This is because DELIMITER command only works via MySQL client,
+-- not through Django's SQL executor

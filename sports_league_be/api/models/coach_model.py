@@ -700,30 +700,6 @@ class CoachModel(BaseModel):
         return {'success': True, 'message': 'Training updated'}, None
     
     @staticmethod
-    def cancel_training(coach_user_id: str, training_id: str):
-        """Cancel a training session."""
-        coach = CoachModel.get_coach_by_user_id(coach_user_id)
-        if not coach:
-            return None, "Coach not found"
-        
-        training = execute_query("""
-            SELECT * FROM training WHERE training_ID = %s AND team_ID = %s
-        """, [training_id, coach['team_ID']], fetch_one=True)
-        
-        if not training:
-            return None, "Training not found"
-        
-        if training['status'] != 'scheduled':
-            return None, "Can only cancel scheduled trainings"
-        
-        with connection.cursor() as cursor:
-            cursor.execute("""
-                UPDATE training SET status = 'cancelled' WHERE training_ID = %s
-            """, [training_id])
-        
-        return {'success': True, 'message': 'Training cancelled'}, None
-    
-    @staticmethod
     def invite_players_to_training(coach_user_id: str, training_id: str, player_ids: list):
         """Invite additional players to a training session."""
         coach = CoachModel.get_coach_by_user_id(coach_user_id)

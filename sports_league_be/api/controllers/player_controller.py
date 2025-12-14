@@ -291,3 +291,28 @@ def get_market_status(request):
         
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# TRAINING ATTENDANCE STATISTICS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_training_attendance_stats(request):
+    """
+    Get player's overall training attendance statistics.
+    GET /api/player/training/stats
+    """
+    try:
+        user = request.user
+        stats, error = PlayerModel.get_training_attendance_stats(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'stats': stats})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
