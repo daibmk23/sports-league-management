@@ -30,8 +30,9 @@ class CoachModel(BaseModel):
     
     @staticmethod
     def get_squad(team_id: str):
-        """Get all players in the team."""
-        return execute_query("""
+        """Get all players in the team with match-based suspension status."""
+        # First get all players
+        players = execute_query("""
             SELECT p.*, u.user_name, u.email,
                    pc.contract_ID, pc.end_day, pc.end_month, pc.end_year, pc.wage,
                    (SELECT COUNT(*) FROM market_listing ml 
@@ -42,6 +43,48 @@ class CoachModel(BaseModel):
             WHERE p.team_ID = %s
             ORDER BY p.position, u.user_name
         """, [team_id])
+        
+        # Get all upcoming matches for this team and check suspended players
+        upcoming_matches = execute_query("""
+            SELECT match_ID, home_team_ID, away_team_ID, 
+                   home_suspended_players, away_suspended_players,
+                   match_day, match_month, match_year
+            FROM `match`
+            WHERE (home_team_ID = %s OR away_team_ID = %s)
+              AND status IN ('scheduled', 'lineup_pending', 'lineup_submitted', 'in_progress')
+            ORDER BY match_year, match_month, match_day
+        """, [team_id, team_id])
+        
+        # Build a set of all suspended player IDs across all upcoming matches
+        suspended_in_matches = {}
+        for match in upcoming_matches:
+            if match['home_team_ID'] == team_id:
+                suspended_str = match.get('home_suspended_players', '') or ''
+            else:
+                suspended_str = match.get('away_suspended_players', '') or ''
+            
+            for pid in [x.strip() for x in suspended_str.split(',') if x.strip()]:
+                if pid not in suspended_in_matches:
+                    suspended_in_matches[pid] = {
+                        'match_day': match['match_day'],
+                        'match_month': match['match_month'],
+                        'match_year': match['match_year']
+                    }
+        
+        # Add suspension info to each player
+        result = []
+        for player in players:
+            player_dict = dict(player)
+            if player['player_ID'] in suspended_in_matches:
+                player_dict['is_suspended'] = True
+                match_info = suspended_in_matches[player['player_ID']]
+                player_dict['suspended_until_match'] = f"{match_info['match_day']}/{match_info['match_month']}/{match_info['match_year']}"
+            else:
+                player_dict['is_suspended'] = False
+                player_dict['suspended_until_match'] = None
+            result.append(player_dict)
+        
+        return result
     
     @staticmethod
     def release_player(coach_user_id: str, player_id: str):
@@ -386,18 +429,13 @@ class CoachModel(BaseModel):
         if match['home_team_ID'] != coach['team_ID'] and match['away_team_ID'] != coach['team_ID']:
             return None, "Your team is not in this match"
         
-        # Get team's previous completed match
-        with connection.cursor() as cursor:
-            cursor.execute("""
-                SELECT match_ID FROM `match`
-                WHERE (home_team_ID = %s OR away_team_ID = %s)
-                  AND status = 'completed'
-                  AND match_date < %s
-                ORDER BY match_date DESC, match_ID DESC
-                LIMIT 1
-            """, [coach['team_ID'], coach['team_ID'], match['match_date']])
-            previous_match_row = cursor.fetchone()
-            previous_match_id = previous_match_row[0] if previous_match_row else None
+        # Get suspended players for this specific match
+        if match['home_team_ID'] == coach['team_ID']:
+            suspended_list_str = match.get('home_suspended_players', '') or ''
+        else:
+            suspended_list_str = match.get('away_suspended_players', '') or ''
+        
+        suspended_player_ids = [x.strip() for x in suspended_list_str.split(',') if x.strip()]
         
         # Get all squad players
         players = execute_query("""
@@ -419,20 +457,9 @@ class CoachModel(BaseModel):
         for player in players:
             reasons = []
             
-            # Check if player got red card in team's previous completed match
-            is_suspended = False
-            if previous_match_id:
-                with connection.cursor() as cursor:
-                    cursor.execute("""
-                        SELECT COUNT(*) FROM match_event
-                        WHERE match_ID = %s
-                          AND player_ID = %s
-                          AND event_type = 'red_card'
-                    """, [previous_match_id, player['player_ID']])
-                    red_card_count = cursor.fetchone()[0]
-                    is_suspended = red_card_count > 0
-            
-            if is_suspended:
+            # Check if player is suspended for THIS specific match
+            # Uses the match's suspended players list (set when red card was given)
+            if player['player_ID'] in suspended_player_ids:
                 reasons.append("Suspended (red card)")
             
             # Check if listed for sale
@@ -480,13 +507,13 @@ class CoachModel(BaseModel):
         if not is_home and not is_away:
             return None, "Your team is not in this match"
         
-        # Check match is in future
+        # Check match is in future or today (can submit lineup on match day)
         sys_date = CoachModel.get_system_date()
         match_date = date(match['match_year'], match['match_month'], match['match_day'])
         current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
         
-        if match_date <= current_date:
-            return None, "Cannot submit lineup for past or current day match"
+        if match_date < current_date:
+            return None, "Cannot submit lineup for past matches"
         
         # Validate all players are available
         available_result, error = CoachModel.get_available_players_for_lineup(coach_user_id, match_id)

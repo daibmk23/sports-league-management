@@ -28,12 +28,10 @@ class AdminModel(BaseModel):
         """
         Advance the system date by one day.
         
-        Active requirement before advancing:
-        - All tomorrow's matches must have lineups submitted by coaches for ALL current seasons
-        
-        Future requirements (TODO - commented out):
-        - All today's matches must be reported by referees
-        - All injuries from today's matches must be entered by medical staff
+        Requirements before advancing:
+        1. All today's matches must be finalized (completed)
+        2. All referees must be assigned for ALL matches in the season (checked only on season start day)
+        3. All tomorrow's matches must have lineups submitted by coaches
         
         Args:
             force: If True, skip all checks and just advance the date
@@ -48,7 +46,7 @@ class AdminModel(BaseModel):
         if not force:
             # Check all started seasons
             started_seasons = execute_query("""
-                SELECT s.season_ID, s.league_ID, l.name as league_name
+                SELECT s.season_ID, s.league_ID, s.start_day, s.start_month, s.start_year, l.name as league_name
                 FROM season s
                 JOIN league l ON s.league_ID = l.league_ID
                 WHERE s.is_started = TRUE AND s.is_finished = FALSE
@@ -57,8 +55,9 @@ class AdminModel(BaseModel):
             for season in started_seasons:
                 season_id = season['season_ID']
                 league_name = season['league_name']
+                season_start = date(season['start_year'], season['start_month'], season['start_day'])
                 
-                # Check 1 - Today's matches must be finalized by referee
+                # Check 1: Today's matches must be finalized by referee
                 unfinalized_today = execute_query("""
                     SELECT m.match_ID, ht.name as home_team_name, at.name as away_team_name
                     FROM `match` m
@@ -71,30 +70,26 @@ class AdminModel(BaseModel):
                 
                 if unfinalized_today:
                     for match in unfinalized_today:
-                        errors.append(f"{league_name}: Match {match['home_team_name']} vs {match['away_team_name']} not finalized by referee")
+                        errors.append(f"{league_name}: Match {match['home_team_name']} vs {match['away_team_name']} not finalized")
                 
-                # TODO: Check 2 - Injuries from today must have medical info entered
-                # Currently commented out - medical staff functionality not fully implemented
-                # unprocessed_injuries = execute_query("""
-                #     SELECT me.event_ID, me.player_ID, p.user_ID, u.user_name
-                #     FROM match_event me
-                #     JOIN `match` m ON me.match_ID = m.match_ID
-                #     JOIN player p ON me.player_ID = p.player_ID
-                #     JOIN user u ON p.user_ID = u.user_ID
-                #     WHERE m.season_ID = %s
-                #       AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
-                #       AND me.event_type = 'injury'
-                #       AND (p.injury_recovery_day IS NULL OR p.is_injured = FALSE)
-                # """, [season_id, current.day, current.month, current.year]) or []
-                # 
-                # if unprocessed_injuries:
-                #     player_names = [i['user_name'] for i in unprocessed_injuries]
-                #     warnings.append(f"{league_name}: Injuries not yet processed: {player_names}")
+                # Check 2: On season start day, ALL matches must have referees assigned
+                if current == season_start:
+                    matches_without_referee = execute_query("""
+                        SELECT m.match_ID, ht.name as home_team_name, at.name as away_team_name,
+                               m.match_day, m.match_month, m.match_year
+                        FROM `match` m
+                        JOIN team ht ON m.home_team_ID = ht.team_ID
+                        JOIN team at ON m.away_team_ID = at.team_ID
+                        WHERE m.season_ID = %s AND m.referee_ID IS NULL
+                    """, [season_id]) or []
+                    
+                    if matches_without_referee:
+                        for match in matches_without_referee:
+                            errors.append(f"{league_name}: Match {match['home_team_name']} vs {match['away_team_name']} on {match['match_year']}-{match['match_month']:02d}-{match['match_day']:02d} has no referee assigned")
                 
                 # Check 3: ALL tomorrow's matches must have lineups submitted
-                # This ensures coaches have submitted lineups for all matches happening tomorrow
                 tomorrows_matches = execute_query("""
-                    SELECT match_ID, home_team_ID, away_team_ID, 
+                    SELECT match_ID, home_team_ID, away_team_ID,
                            home_lineup_submitted, away_lineup_submitted,
                            ht.name as home_team_name, at.name as away_team_name
                     FROM `match` m
@@ -740,19 +735,20 @@ class AdminModel(BaseModel):
         if not match:
             return None, "Match not found"
         
-        # Check if season has started
+        # Check if season has started (allow assignment on start day, but not after)
         season = execute_query("""
-            SELECT season_ID, start_date, league_ID
+            SELECT season_ID, start_day, start_month, start_year, league_ID
             FROM season
             WHERE season_ID = %s
         """, [match['season_ID']], fetch_one=True)
         
-        if season and season['start_date']:
+        if season and season['start_day']:
             sys_date = AdminModel.get_system_date()
             current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
+            season_start = date(season['start_year'], season['start_month'], season['start_day'])
             
-            if current_date >= season['start_date']:
-                return None, "Cannot assign or unassign referees after the league has started"
+            if current_date > season_start:
+                return None, "Cannot assign or unassign referees after the season start date"
         
         # Handle unassignment (referee_id is None or empty string)
         if not referee_id:

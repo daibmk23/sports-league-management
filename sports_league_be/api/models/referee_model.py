@@ -291,6 +291,63 @@ class RefereeModel(BaseModel):
                     UPDATE player SET is_injured = TRUE, injury_description = %s
                     WHERE player_ID = %s
                 """, [description, player_id])
+            
+            # Handle red card - suspend player for next match
+            if event_type == 'red_card' and player_id:
+                cursor.execute("""
+                    UPDATE player SET is_suspended = TRUE
+                    WHERE player_ID = %s
+                """, [player_id])
+                
+                # Find the player's team's NEXT scheduled match in the same season
+                # If this is the last match of the season, next_match will be None
+                # and player will just have is_suspended flag set (no error thrown)
+                cursor.execute("""
+                    SELECT match_ID, home_team_ID, away_team_ID
+                    FROM `match`
+                    WHERE season_ID = %s
+                      AND (home_team_ID = %s OR away_team_ID = %s)
+                      AND status IN ('scheduled', 'lineup_pending', 'lineup_submitted')
+                      AND (
+                          (match_year > %s) OR
+                          (match_year = %s AND match_month > %s) OR
+                          (match_year = %s AND match_month = %s AND match_day > %s)
+                      )
+                    ORDER BY match_year, match_month, match_day
+                    LIMIT 1
+                """, [match['season_ID'], team_id, team_id, 
+                      match['match_year'], match['match_year'], match['match_month'],
+                      match['match_year'], match['match_month'], match['match_day']])
+                
+                next_match = cursor.fetchone()
+                if next_match:
+                    # Add player to next match's suspended list
+                    next_match_id = next_match[0]
+                    next_home_team = next_match[1]
+                    
+                    # Determine which column to update
+                    if team_id == next_home_team:
+                        column = 'home_suspended_players'
+                    else:
+                        column = 'away_suspended_players'
+                    
+                    # Get current suspended list
+                    cursor.execute(f"""
+                        SELECT {column} FROM `match` WHERE match_ID = %s
+                    """, [next_match_id])
+                    current_result = cursor.fetchone()
+                    current_list = current_result[0] if current_result and current_result[0] else ''
+                    
+                    # Add player to suspended list if not already there
+                    suspended_ids = [x for x in current_list.split(',') if x] if current_list else []
+                    if player_id not in suspended_ids:
+                        suspended_ids.append(player_id)
+                    
+                    # Update the match with new suspended list
+                    cursor.execute(f"""
+                        UPDATE `match` SET {column} = %s WHERE match_ID = %s
+                    """, [','.join(suspended_ids), next_match_id])
+                # else: No next match found (last match of season) - player just stays is_suspended=1
         
         return {'event_ID': event_id}, None
     
@@ -408,6 +465,20 @@ class RefereeModel(BaseModel):
                     status = 'completed' 
                 WHERE match_ID = %s
             """, [home_score, away_score, match_id])
+            
+            # Clear suspensions for players who served their 1-match ban
+            # Players whose team just played this match have served their suspension
+            # BUT exclude players who got a red card in THIS match (they need to serve next match)
+            cursor.execute("""
+                UPDATE player 
+                SET is_suspended = FALSE 
+                WHERE (team_ID = %s OR team_ID = %s) 
+                  AND is_suspended = TRUE
+                  AND player_ID NOT IN (
+                      SELECT player_ID FROM match_event 
+                      WHERE match_ID = %s AND event_type = 'red_card' AND player_ID IS NOT NULL
+                  )
+            """, [match['home_team_ID'], match['away_team_ID'], match_id])
         
         return {
             'success': True,
@@ -421,6 +492,23 @@ class RefereeModel(BaseModel):
                 'away': 3 if result == 'away_win' else (1 if result == 'draw' else 0)
             }
         }, None
+    
+    # =====================================================
+    # STANDINGS
+    # =====================================================
+    
+    @staticmethod
+    def get_league_standings(user_id: str):
+        """Get league standings for referee's league."""
+        referee = RefereeModel.get_referee_by_user_id(user_id)
+        if not referee:
+            return None, "Referee not found"
+        
+        if not referee['league_ID']:
+            return None, "Referee not assigned to a league"
+        
+        from .admin_model import AdminModel
+        return AdminModel.get_standings(referee['league_ID']), None
     
     # =====================================================
     # STATISTICS & HISTORY

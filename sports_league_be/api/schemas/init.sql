@@ -251,6 +251,9 @@ CREATE TABLE IF NOT EXISTS `match` (
     -- Lineup submission flags
     home_lineup_submitted BOOLEAN DEFAULT FALSE,
     away_lineup_submitted BOOLEAN DEFAULT FALSE,
+    -- Suspended players for this match (comma-separated player IDs)
+    home_suspended_players TEXT DEFAULT NULL,
+    away_suspended_players TEXT DEFAULT NULL,
     -- Match reported by referee
     is_reported BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

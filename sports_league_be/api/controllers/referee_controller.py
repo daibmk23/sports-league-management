@@ -298,26 +298,10 @@ def get_standings(request):
     """
     try:
         user = request.user
-        referee = RefereeModel.get_referee_by_user_id(user['user_ID'])
+        standings, error = RefereeModel.get_league_standings(user['user_ID'])
         
-        if not referee or not referee.get('league_ID'):
-            return JsonResponse({'error': 'Referee profile or league not found'}, status=404)
-        
-        # Get standings for referee's league
-        standings = execute_query("""
-            SELECT t.name, t.team_ID,
-                   COALESCE(st.wins, 0) as wins,
-                   COALESCE(st.draws, 0) as draws,
-                   COALESCE(st.losses, 0) as losses,
-                   COALESCE(st.goals_for, 0) as goals_for,
-                   COALESCE(st.goals_against, 0) as goals_against,
-                   COALESCE(st.goals_for - st.goals_against, 0) as goal_difference,
-                   COALESCE(st.points, 0) as points
-            FROM team t
-            LEFT JOIN standing st ON t.team_ID = st.team_ID
-            WHERE t.league_ID = %s
-            ORDER BY st.points DESC, goal_difference DESC, st.goals_for DESC
-        """, [referee['league_ID']])
+        if error:
+            return JsonResponse({'error': error}, status=404)
         
         return JsonResponse({'standings': standings or []})
         

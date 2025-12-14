@@ -36,6 +36,7 @@ interface Player {
   injury_recovery_day?: number;
   injury_recovery_month?: number;
   injury_recovery_year?: number;
+  suspended_until_match?: string;  // Date of match they're suspended for
 }
 
 interface Match {
@@ -281,7 +282,8 @@ export default function CoachDashboard() {
       return { available: false, reason: `Injured (${player.injury_description || 'Unknown injury'}) - Recovery: ${recoveryDate}` };
     }
     if (player.is_suspended) {
-      return { available: false, reason: 'Suspended' };
+      const matchDate = player.suspended_until_match || 'next match';
+      return { available: false, reason: `Suspended (Red Card) - Cannot play in match on ${matchDate}` };
     }
     return { available: true, reason: '' };
   };
@@ -519,33 +521,32 @@ export default function CoachDashboard() {
         )}
 
         {activeTab === 'squad' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                <span className="flex items-center">
-                  <Users className="h-5 w-5 mr-2" />
-                  My Squad ({squad.length} players)
-                </span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Position</TableHead>
-                    <TableHead>Age</TableHead>
-                    <TableHead>Nationality</TableHead>
-                    <TableHead>Market Value</TableHead>
-                    <TableHead>Wage</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {squad.map((player) => {
-                    const availability = getPlayerAvailability(player);
-                    return (
+          <div className="space-y-4">
+            {/* Available Players */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between">
+                  <span className="flex items-center text-green-600">
+                    <Users className="h-5 w-5 mr-2" />
+                    Available Players ({squad.filter(p => getPlayerAvailability(p).available).length})
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Position</TableHead>
+                      <TableHead>Age</TableHead>
+                      <TableHead>Nationality</TableHead>
+                      <TableHead>Market Value</TableHead>
+                      <TableHead>Wage</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {squad.filter(p => getPlayerAvailability(p).available).map((player) => (
                       <TableRow key={player.player_ID}>
                         <TableCell className="font-medium">{player.user_name}</TableCell>
                         <TableCell>{player.position}</TableCell>
@@ -553,18 +554,6 @@ export default function CoachDashboard() {
                         <TableCell>{player.nationality}</TableCell>
                         <TableCell>${player.market_value?.toLocaleString() || 0}</TableCell>
                         <TableCell>${player.wage?.toLocaleString() || 0}/yr</TableCell>
-                        <TableCell>
-                          {!availability.available ? (
-                            <Badge variant="destructive" title={availability.reason}>
-                              {player.is_injured ? 'Injured' : 'Suspended'}
-                            </Badge>
-                          ) : (
-                            <Badge variant="default">Available</Badge>
-                          )}
-                          {player.is_listed && (
-                            <Badge variant="outline" className="ml-1">On Market</Badge>
-                          )}
-                        </TableCell>
                         <TableCell>
                           <div className="flex gap-1">
                             {!player.is_listed ? (
@@ -592,12 +581,57 @@ export default function CoachDashboard() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+
+            {/* Unavailable Players */}
+            {squad.filter(p => !getPlayerAvailability(p).available).length > 0 && (
+              <Card className="border-red-200">
+                <CardHeader>
+                  <CardTitle className="flex items-center justify-between">
+                    <span className="flex items-center text-red-600">
+                      <AlertCircle className="h-5 w-5 mr-2" />
+                      Unavailable Players ({squad.filter(p => !getPlayerAvailability(p).available).length})
+                    </span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Name</TableHead>
+                        <TableHead>Position</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Reason</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {squad.filter(p => !getPlayerAvailability(p).available).map((player) => {
+                        const availability = getPlayerAvailability(player);
+                        return (
+                          <TableRow key={player.player_ID} className="bg-red-50">
+                            <TableCell className="font-medium">{player.user_name}</TableCell>
+                            <TableCell>{player.position}</TableCell>
+                            <TableCell>
+                              <Badge variant="destructive">
+                                {player.is_injured ? 'Injured' : player.is_suspended ? 'Suspended' : 'Unavailable'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-sm text-red-600">
+                              {availability.reason}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            )}
+          </div>
         )}
 
         {activeTab === 'matches' && (
