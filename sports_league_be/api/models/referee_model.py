@@ -6,7 +6,7 @@ import uuid
 from datetime import date
 from .db_utils import execute_query
 from .base_model import BaseModel
-from django.db import connection
+from django.db import connection, transaction
 
 
 class RefereeModel(BaseModel):
@@ -16,7 +16,14 @@ class RefereeModel(BaseModel):
     def get_referee_by_user_id(user_id: str):
         """Get referee details by user ID."""
         return execute_query("""
-            SELECT r.*, u.user_name, u.email, l.name as league_name
+            SELECT r.*, u.user_name, u.email, l.name as league_name,
+                   r.licence_no as license_number,
+                   r.years_of_experience as experience_years,
+                   (
+                       SELECT COUNT(*) 
+                       FROM `match` m 
+                       WHERE m.referee_ID = r.referee_ID AND m.status = 'completed'
+                   ) as total_matches
             FROM referee r
             JOIN user u ON r.user_ID = u.user_ID
             JOIN league l ON r.league_ID = l.league_ID
@@ -28,8 +35,8 @@ class RefereeModel(BaseModel):
     # =====================================================
     
     @staticmethod
-    def get_assigned_matches(user_id: str, include_past: bool = True):
-        """Get all matches assigned to this referee."""
+    def get_assigned_matches(user_id: str, include_past: bool = True, season_number: int = None):
+        """Get all matches assigned to this referee, optionally filtered by season."""
         referee = RefereeModel.get_referee_by_user_id(user_id)
         if not referee:
             return None, "Referee not found"
@@ -37,20 +44,34 @@ class RefereeModel(BaseModel):
         sql = """
             SELECT m.*, 
                    ht.name as home_team_name, at.name as away_team_name,
+                   l.name as league_name,
                    s.season_number
             FROM `match` m
             JOIN team ht ON m.home_team_ID = ht.team_ID
             JOIN team at ON m.away_team_ID = at.team_ID
             JOIN season s ON m.season_ID = s.season_ID
+            JOIN league l ON s.league_ID = l.league_ID
             WHERE m.referee_ID = %s
         """
-        
+
+        params = [referee['referee_ID']]
+
+        # Filter by season if provided
+        if season_number is not None:
+            sql += " AND s.season_number = %s"
+            params.append(season_number)
+
+        # If requesting only upcoming/non-past matches, exclude completed matches
+        # and exclude today's matches (they are returned separately by get_todays_matches)
         if not include_past:
+            sys_date = RefereeModel.get_system_date()
             sql += " AND m.status != 'completed'"
-        
-        sql += " ORDER BY m.match_year, m.match_month, m.match_day"
-        
-        return execute_query(sql, [referee['referee_ID']]), None
+            sql += " AND NOT (m.match_day = %s AND m.match_month = %s AND m.match_year = %s)"
+            params.extend([sys_date['day'], sys_date['month'], sys_date['year']])
+
+        sql += " ORDER BY m.match_year DESC, m.match_month DESC, m.match_day DESC"
+
+        return execute_query(sql, params), None
     
     @staticmethod
     def get_todays_matches(user_id: str):
@@ -117,22 +138,57 @@ class RefereeModel(BaseModel):
         
         # Get events if already started reporting
         events = execute_query("""
-            SELECT me.*, u.user_name as player_name
+            SELECT me.event_ID, me.event_type, me.event_minute, me.description,
+                   u.user_name as player_name, t.name as team_name,
+                   me.player_ID, me.team_ID, me.event_minute as minute
             FROM match_event me
             LEFT JOIN player p ON me.player_ID = p.player_ID
             LEFT JOIN user u ON p.user_ID = u.user_ID
+            LEFT JOIN team t ON me.team_ID = t.team_ID
             WHERE me.match_ID = %s
             ORDER BY me.event_minute
         """, [match_id])
+        
+        # Get ALL players from both teams (for substitutions)
+        home_squad = execute_query("""
+            SELECT p.player_ID, u.user_name, p.position, p.jersey_number,
+                   ht.name as team_name, p.is_injured, p.is_suspended,
+                   IF(ml.player_ID IS NOT NULL, 1, 0) as in_lineup
+            FROM player p
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN team ht ON p.team_ID = ht.team_ID
+            LEFT JOIN match_lineup ml ON ml.player_ID = p.player_ID AND ml.match_ID = %s
+            WHERE p.team_ID = %s
+            ORDER BY p.jersey_number
+        """, [match_id, match['home_team_ID']])
+        
+        away_squad = execute_query("""
+            SELECT p.player_ID, u.user_name, p.position, p.jersey_number,
+                   at.name as team_name, p.is_injured, p.is_suspended,
+                   IF(ml.player_ID IS NOT NULL, 1, 0) as in_lineup
+            FROM player p
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN team at ON p.team_ID = at.team_ID
+            LEFT JOIN match_lineup ml ON ml.player_ID = p.player_ID AND ml.match_ID = %s
+            WHERE p.team_ID = %s
+            ORDER BY p.jersey_number
+        """, [match_id, match['away_team_ID']])
+        
+        # Combine all players for event recording
+        all_players = (home_squad or []) + (away_squad or [])
         
         return {
             'match': match,
             'home_lineup': home_lineup,
             'away_lineup': away_lineup,
+            'home_squad': home_squad,
+            'away_squad': away_squad,
+            'players': all_players,
             'events': events
         }, None
     
     @staticmethod
+    @transaction.atomic
     def add_match_event(user_id: str, match_id: str, event_type: str, 
                         event_minute: int, player_id: str = None,
                         secondary_player_id: str = None, description: str = None):
@@ -204,28 +260,30 @@ class RefereeModel(BaseModel):
         
         event_id = f"EVT{uuid.uuid4().hex[:8].upper()}"
         
+        # Get team_ID for the player
+        team_id = None
+        if player_id:
+            player = execute_query("SELECT team_ID FROM player WHERE player_ID = %s", [player_id], fetch_one=True)
+            if player:
+                team_id = player['team_ID']
+        
         with connection.cursor() as cursor:
             # Insert event
             cursor.execute("""
                 INSERT INTO match_event (event_ID, match_ID, event_type, event_minute,
-                                        player_ID, secondary_player_ID, description)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                                        player_ID, team_ID, related_player_ID, description)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """, [event_id, match_id, event_type, event_minute,
-                  player_id, secondary_player_id, description])
+                  player_id, team_id, secondary_player_id, description])
             
             # Handle goal scoring
             if event_type == 'goal':
                 # Determine which team scored
-                player = execute_query("SELECT team_ID FROM player WHERE player_ID = %s", [player_id], fetch_one=True)
-                if player:
+                if team_id:
                     if player['team_ID'] == match['home_team_ID']:
                         cursor.execute("UPDATE `match` SET home_score = home_score + 1 WHERE match_ID = %s", [match_id])
                     else:
                         cursor.execute("UPDATE `match` SET away_score = away_score + 1 WHERE match_ID = %s", [match_id])
-            
-            # Handle red card - mark player as suspended
-            if event_type == 'red_card':
-                cursor.execute("UPDATE player SET is_suspended = TRUE WHERE player_ID = %s", [player_id])
             
             # Handle injury - mark player as injured (medical staff will set details)
             if event_type == 'injury':
@@ -289,10 +347,14 @@ class RefereeModel(BaseModel):
         return {'success': True}, None
     
     @staticmethod
+    @transaction.atomic
     def finalize_match(user_id: str, match_id: str):
         """
-        Finalize a match - mark as played.
+        Finalize a match - calculate scores, update standings, and mark as completed.
         This should be called after all events have been entered.
+        
+        Awards points: Winner gets 3, Loser gets 0, Draw gets 1 each
+        Updates coach win rate statistics
         """
         referee = RefereeModel.get_referee_by_user_id(user_id)
         if not referee:
@@ -315,16 +377,48 @@ class RefereeModel(BaseModel):
             match['match_year'] != sys_date['year']):
             return None, "Can only finalize today's matches"
         
+        # Calculate final score from goal events
+        goal_events = execute_query("""
+            SELECT 
+                me.player_ID,
+                p.team_ID
+            FROM match_event me
+            JOIN player p ON me.player_ID = p.player_ID
+            WHERE me.match_ID = %s AND me.event_type = 'goal'
+        """, [match_id])
+        
+        home_score = sum(1 for g in goal_events if g['team_ID'] == match['home_team_ID'])
+        away_score = sum(1 for g in goal_events if g['team_ID'] == match['away_team_ID'])
+        
+        # Determine winner and award points (handled by league_standings view automatically)
+        # Winner: 3 points, Loser: 0 points, Draw: 1 point each
+        if home_score > away_score:
+            result = "home_win"
+        elif away_score > home_score:
+            result = "away_win"
+        else:
+            result = "draw"
+        
         with connection.cursor() as cursor:
+            # Update match with final score and status
             cursor.execute("""
-                UPDATE `match` SET status = 'completed' WHERE match_ID = %s
-            """, [match_id])
+                UPDATE `match` 
+                SET home_score = %s, 
+                    away_score = %s, 
+                    status = 'completed' 
+                WHERE match_ID = %s
+            """, [home_score, away_score, match_id])
         
         return {
             'success': True,
+            'result': result,
             'final_score': {
-                'home_score': match['home_score'],
-                'away_score': match['away_score']
+                'home_score': home_score,
+                'away_score': away_score
+            },
+            'points_awarded': {
+                'home': 3 if result == 'home_win' else (1 if result == 'draw' else 0),
+                'away': 3 if result == 'away_win' else (1 if result == 'draw' else 0)
             }
         }, None
     

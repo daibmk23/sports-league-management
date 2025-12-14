@@ -85,6 +85,10 @@ export const adminApi = {
     const response = await api.post(`/admin/leagues/${leagueId}/cancel-season`);
     return response.data;
   },
+  startNewSeason: async (leagueId: string) => {
+    const response = await api.post(`/admin/leagues/${leagueId}/start-new-season`);
+    return response.data;
+  },
   getFixtures: async (leagueId: string, week?: number) => {
     const url = week 
       ? `/admin/leagues/${leagueId}/fixtures?week=${week}` 
@@ -319,8 +323,9 @@ export const refereeApi = {
   },
 
   // Matches
-  getAssignedMatches: async () => {
-    const response = await api.get('/referee/matches');
+  getAssignedMatches: async (seasonNumber?: number) => {
+    const params = seasonNumber ? { season: seasonNumber } : {};
+    const response = await api.get('/referee/matches', { params });
     return response.data;
   },
   getTodaysMatches: async () => {
@@ -349,6 +354,10 @@ export const refereeApi = {
   },
 
   // Match Control
+  startMatch: async (matchId: string) => {
+    const response = await api.post(`/referee/matches/${matchId}/start`);
+    return response.data;
+  },
   finalizeMatch: async (matchId: string) => {
     const response = await api.post(`/referee/matches/${matchId}/finalize`);
     return response.data;
@@ -357,6 +366,18 @@ export const refereeApi = {
   // Stats
   getStats: async () => {
     const response = await api.get('/referee/stats');
+    return response.data;
+  },
+  
+  // Seasons
+  getSeasons: async () => {
+    const response = await api.get('/referee/seasons');
+    return response.data;
+  },
+  
+  // Standings
+  getStandings: async () => {
+    const response = await api.get('/referee/standings');
     return response.data;
   },
 };

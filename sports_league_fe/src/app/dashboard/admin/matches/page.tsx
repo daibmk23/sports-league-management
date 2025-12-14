@@ -68,11 +68,31 @@ export default function AdminMatchesPage() {
   const [currentWeek, setCurrentWeek] = useState<number>(1);
   const [loading, setLoading] = useState(true);
   const [assigningMatch, setAssigningMatch] = useState<string | null>(null);
+  const [seasonStarted, setSeasonStarted] = useState(false);
+
+  const checkSeasonStarted = React.useCallback(async () => {
+    try {
+      const appState = await adminApi.getAppState();
+      const seasons = await adminApi.getSeasons(selectedLeague);
+      
+      if (seasons && seasons.length > 0 && appState) {
+        const currentSeason = seasons[0];
+        if (currentSeason.start_date) {
+          const startDate = new Date(currentSeason.start_date);
+          const systemDate = new Date(appState.year, appState.month - 1, appState.day);
+          setSeasonStarted(systemDate >= startDate);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to check season status:', err);
+    }
+  }, [selectedLeague]);
 
   const loadMatches = React.useCallback(async () => {
     if (!selectedLeague) return;
     try {
       setLoading(true);
+      await checkSeasonStarted();
       const data = await adminApi.getFixtures(selectedLeague, currentWeek);
       const raw = data.matches || [];
       // Normalize fixture objects so fields are predictable for the UI
@@ -395,14 +415,21 @@ export default function AdminMatchesPage() {
                                 <span className="text-sm text-green-700">{match.referee_name}</span>
                               </div>
                             ) : null}
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setAssigningMatch(match.match_ID)}
-                            >
-                              <Users className="w-4 h-4 mr-1" />
-                              {match.referee_name ? 'Change' : 'Assign'}
-                            </Button>
+                            {!seasonStarted && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setAssigningMatch(match.match_ID)}
+                              >
+                                <Users className="w-4 h-4 mr-1" />
+                                {match.referee_name ? 'Change' : 'Assign'}
+                              </Button>
+                            )}
+                            {seasonStarted && (
+                              <Badge variant="secondary" className="text-xs">
+                                Season started - Cannot modify
+                              </Badge>
+                            )}
                           </div>
                         )}
                       </div>

@@ -87,6 +87,8 @@ export default function CoachDashboard() {
   const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
   const [availablePlayers, setAvailablePlayers] = useState<Player[]>([]);
   const [selectedLineup, setSelectedLineup] = useState<string[]>([]);
+  const [viewLineupMatch, setViewLineupMatch] = useState<Match | null>(null);
+  const [viewLineupData, setViewLineupData] = useState<any[]>([]);
   
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -183,6 +185,22 @@ export default function CoachDashboard() {
       setSelectedLineup(selectedLineup.filter(id => id !== playerId));
     } else if (selectedLineup.length < 5) {
       setSelectedLineup([...selectedLineup, playerId]);
+    }
+  };
+
+  const handleViewLineup = async (match: Match) => {
+    setError('');
+    try {
+      const res = await fetch(`http://localhost:8000/api/coach/matches/${match.match_ID}/lineup/view`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('sport_league_token')}` }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to fetch lineup');
+      
+      setViewLineupMatch(match);
+      setViewLineupData(data.lineup || []);
+    } catch (err: any) {
+      setError(err.message);
     }
   };
 
@@ -368,24 +386,30 @@ export default function CoachDashboard() {
                       {availablePlayers.map((player) => {
                         const availability = getPlayerAvailability(player);
                         const isSelected = selectedLineup.includes(player.player_ID);
+                        const isSuspended = player.is_suspended;
                         return (
                           <div 
                             key={player.player_ID} 
-                            className={`p-3 border rounded-lg cursor-pointer transition-all ${
-                              isSelected ? 'border-blue-500 bg-blue-50' : 
-                              !availability.available ? 'border-gray-200 bg-gray-100 opacity-50' : 
-                              'border-gray-200 hover:border-blue-300'
+                            className={`p-3 border rounded-lg transition-all ${
+                              isSelected ? 'border-blue-500 bg-blue-50 cursor-pointer' : 
+                              !availability.available ? 'border-red-200 bg-red-50 opacity-60 cursor-not-allowed' : 
+                              'border-gray-200 hover:border-blue-300 cursor-pointer'
                             }`}
                             onClick={() => availability.available && togglePlayerInLineup(player.player_ID)}
+                            title={!availability.available ? (isSuspended ? 'This player is suspended due to red card' : 'This player is injured') : ''}
                           >
                             <div className="flex items-center justify-between">
                               <div>
-                                <p className="font-medium text-sm">{player.user_name}</p>
+                                <p className={`font-medium text-sm ${!availability.available ? 'line-through text-gray-500' : ''}`}>
+                                  {player.user_name}
+                                </p>
                                 <p className="text-xs text-gray-500">{player.position}</p>
                               </div>
                               {isSelected && <CheckCircle className="h-5 w-5 text-blue-500" />}
                               {!availability.available && (
-                                <Badge variant="destructive" className="text-xs">{player.is_injured ? 'Injured' : 'Suspended'}</Badge>
+                                <Badge variant="destructive" className="text-xs">
+                                  {isSuspended ? '🟥 Red Card' : '🏥 Injured'}
+                                </Badge>
                               )}
                             </div>
                           </div>
@@ -676,6 +700,11 @@ export default function CoachDashboard() {
                               Submit Lineup
                             </Button>
                           )}
+                          {((match.home_lineup_submitted && match.is_home) || (match.away_lineup_submitted && !match.is_home)) && (
+                            <Button size="sm" variant="outline" onClick={() => handleViewLineup(match)}>
+                              View Lineup
+                            </Button>
+                          )}
                           {match.status === 'completed' && (
                             <span className="text-sm text-gray-500">
                               {match.home_score ?? 0} - {match.away_score ?? 0}
@@ -862,6 +891,43 @@ export default function CoachDashboard() {
                 <div className="flex gap-2 justify-end">
                   <Button variant="outline" onClick={() => setBuyModalPlayer(null)}>Cancel</Button>
                   <Button onClick={handleMakeOffer}>Send Offer</Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* View Lineup Modal */}
+        {viewLineupMatch && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <Card className="w-full max-w-lg">
+              <CardHeader>
+                <CardTitle>Lineup: {viewLineupMatch.home_team_name} vs {viewLineupMatch.away_team_name}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {viewLineupData.length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="text-sm text-gray-600 mb-3">Starting 5:</p>
+                    {viewLineupData.map((player, idx) => (
+                      <div key={player.lineup_ID} className="p-3 border rounded-lg flex justify-between items-center">
+                        <div>
+                          <p className="font-medium">{player.user_name}</p>
+                          <p className="text-sm text-gray-500">{player.position}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          {player.is_injured && <Badge variant="destructive">Injured</Badge>}
+                          {player.is_suspended && <Badge variant="destructive">Suspended</Badge>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-gray-500 text-center py-4">No lineup submitted yet</p>
+                )}
+                <div className="mt-4 flex justify-end">
+                  <Button variant="outline" onClick={() => { setViewLineupMatch(null); setViewLineupData([]); }}>
+                    Close
+                  </Button>
                 </div>
               </CardContent>
             </Card>
