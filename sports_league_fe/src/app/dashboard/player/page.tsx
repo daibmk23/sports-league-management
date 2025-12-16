@@ -698,7 +698,7 @@ export default function PlayerDashboard() {
                             </Badge>
                           </TableCell>
                           <TableCell>
-                            {training.status === 'invited' && (
+                            {training.status === 'invited' ? (
                               <div className="flex gap-2">
                                 <Button size="sm" onClick={() => handleRespondToTraining(training.participation_ID, true)}>
                                   Accept
@@ -707,7 +707,17 @@ export default function PlayerDashboard() {
                                   Decline
                                 </Button>
                               </div>
-                            )}
+                            ) : training.status === 'accepted' ? (
+                              <Button size="sm" disabled className="bg-green-100 text-green-800 border-green-300">
+                                ✓ Accepted
+                              </Button>
+                            ) : training.status === 'declined' ? (
+                              <Button size="sm" disabled variant="outline" className="text-red-600 border-red-300">
+                                ✗ Declined
+                              </Button>
+                            ) : training.status === 'no_response' ? (
+                              <span className="text-gray-500 text-sm">No Response</span>
+                            ) : null}
                           </TableCell>
                         </TableRow>
                       ))}

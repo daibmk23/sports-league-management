@@ -18,7 +18,7 @@ import {
   Users, Calendar, ShoppingCart, LogOut, AlertCircle, CheckCircle,
   DollarSign, Trophy, TrendingUp, UserPlus, UserMinus, Send, X
 } from 'lucide-react';
-import { coachApi } from '@/lib/api-helpers';
+import { coachApi, adminApi } from '@/lib/api-helpers';
 
 interface Player {
   player_ID: string;
@@ -95,6 +95,7 @@ interface Training {
   total_invited?: number;
   accepted_count?: number;
   declined_count?: number;
+  no_response_count?: number;
   participants?: TrainingParticipant[];
 }
 
@@ -116,7 +117,7 @@ export default function CoachDashboard() {
   const [selectedLineup, setSelectedLineup] = useState<string[]>([]);
   const [viewLineupMatch, setViewLineupMatch] = useState<Match | null>(null);
   const [viewLineupData, setViewLineupData] = useState<any[]>([]);
-  
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -133,13 +134,13 @@ export default function CoachDashboard() {
   const [selectedTrainingPlayers, setSelectedTrainingPlayers] = useState<string[]>([]);
   const [expandedTraining, setExpandedTraining] = useState<string | null>(null);
 
-  // Invite specific players modal
-  const [showInviteModal, setShowInviteModal] = useState(false);
+  // Invite specific players (inline)
   const [inviteTrainingId, setInviteTrainingId] = useState<string | null>(null);
   const [specificInvitePlayers, setSpecificInvitePlayers] = useState<string[]>([]);
 
   const [user, setUser] = useState<any>(null);
   const [teamBudget, setTeamBudget] = useState<number>(0);
+  const [systemDate, setSystemDate] = useState<{ day: number; month: number; year: number } | null>(null);
 
   // Sell player modal
   const [sellModalPlayer, setSellModalPlayer] = useState<Player | null>(null);
@@ -202,6 +203,18 @@ export default function CoachDashboard() {
         setTrainings(trainingsRes.trainings || []);
       } catch (trainErr) {
         console.error('Failed to load trainings:', trainErr);
+      }
+
+      // Load system date
+      try {
+        const appState = await adminApi.getAppState();
+        setSystemDate({
+          day: appState.day,
+          month: appState.month,
+          year: appState.year
+        });
+      } catch (dateErr) {
+        console.error('Failed to load system date:', dateErr);
       }
     } catch (err: any) {
       console.error('Load data error:', err);
@@ -293,11 +306,7 @@ export default function CoachDashboard() {
     }
   };
 
-  const handleOpenInviteModal = (trainingId: string) => {
-    setInviteTrainingId(trainingId);
-    setSpecificInvitePlayers([]);
-    setShowInviteModal(true);
-  };
+
 
   const handleInviteSpecificPlayers = async () => {
     if (!inviteTrainingId || specificInvitePlayers.length === 0) {
@@ -309,7 +318,6 @@ export default function CoachDashboard() {
     try {
       await coachApi.invitePlayersToTraining(inviteTrainingId, specificInvitePlayers);
       setSuccess(`${specificInvitePlayers.length} player(s) invited to training`);
-      setShowInviteModal(false);
       setInviteTrainingId(null);
       setSpecificInvitePlayers([]);
       loadTrainings();
@@ -370,7 +378,7 @@ export default function CoachDashboard() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to fetch lineup');
-      
+
       setViewLineupMatch(match);
       setViewLineupData(data.lineup || []);
     } catch (err: any) {
@@ -460,6 +468,14 @@ export default function CoachDashboard() {
       return { available: false, reason: `Suspended (Red Card) - Cannot play in match on ${matchDate}` };
     }
     return { available: true, reason: '' };
+  };
+
+  // Check if training date is in the past based on system date
+  const isTrainingCompleted = (training: Training) => {
+    if (!systemDate) return false;
+    const trainingDate = new Date(training.training_year, training.training_month - 1, training.training_day);
+    const sysDate = new Date(systemDate.year, systemDate.month - 1, systemDate.day);
+    return trainingDate < sysDate;
   };
 
   const handleLogout = () => {
@@ -565,13 +581,12 @@ export default function CoachDashboard() {
                         const isSelected = selectedLineup.includes(player.player_ID);
                         const isSuspended = player.is_suspended;
                         return (
-                          <div 
-                            key={player.player_ID} 
-                            className={`p-3 border rounded-lg transition-all ${
-                              isSelected ? 'border-blue-500 bg-blue-50 cursor-pointer' : 
-                              !availability.available ? 'border-red-200 bg-red-50 opacity-60 cursor-not-allowed' : 
-                              'border-gray-200 hover:border-blue-300 cursor-pointer'
-                            }`}
+                          <div
+                            key={player.player_ID}
+                            className={`p-3 border rounded-lg transition-all ${isSelected ? 'border-blue-500 bg-blue-50 cursor-pointer' :
+                              !availability.available ? 'border-red-200 bg-red-50 opacity-60 cursor-not-allowed' :
+                                'border-gray-200 hover:border-blue-300 cursor-pointer'
+                              }`}
                             onClick={() => availability.available && togglePlayerInLineup(player.player_ID)}
                             title={!availability.available ? (isSuspended ? 'This player is suspended due to red card' : 'This player is injured') : ''}
                           >
@@ -905,10 +920,10 @@ export default function CoachDashboard() {
                             (!match.home_lineup_submitted && match.is_home) ||
                             (!match.away_lineup_submitted && !match.is_home)
                           ) && (
-                            <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
-                              Submit Lineup
-                            </Button>
-                          )}
+                              <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
+                                Submit Lineup
+                              </Button>
+                            )}
                           {((match.home_lineup_submitted && match.is_home) || (match.away_lineup_submitted && !match.is_home)) && (
                             <Button size="sm" variant="outline" onClick={() => handleViewLineup(match)}>
                               View Lineup
@@ -1123,27 +1138,57 @@ export default function CoachDashboard() {
                             {training.is_cancelled && (
                               <span className="bg-red-100 text-red-800 text-xs px-2 py-1 rounded">Cancelled</span>
                             )}
+                            {isTrainingCompleted(training) && !training.is_cancelled && (
+                              <span className="bg-green-100 text-green-800 text-xs px-2 py-1 rounded flex items-center gap-1">
+                                <CheckCircle className="h-3 w-3" />
+                                Training Completed
+                              </span>
+                            )}
                           </CardTitle>
                           <p className="text-gray-500 mt-1">
                             {training.training_day}/{training.training_month}/{training.training_year} at {training.training_time}
                           </p>
                         </div>
                         <div className="flex gap-2 flex-wrap">
-                          <Button
-                            size="sm"
-                            onClick={() => handleInviteAllPlayers(training.training_ID)}
-                          >
-                            <UserPlus className="h-4 w-4 mr-1" />
-                            Invite All
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => handleOpenInviteModal(training.training_ID)}
-                          >
-                            <Users className="h-4 w-4 mr-1" />
-                            Invite Specific
-                          </Button>
+                          {/* Show invite buttons only for future trainings */}
+                          {!isTrainingCompleted(training) && !training.is_cancelled && (
+                            <>
+                              <Button
+                                size="sm"
+                                onClick={() => handleInviteAllPlayers(training.training_ID)}
+                              >
+                                <UserPlus className="h-4 w-4 mr-1" />
+                                Invite All
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant={inviteTrainingId === training.training_ID ? "default" : "secondary"}
+                                onClick={() => {
+                                  if (inviteTrainingId === training.training_ID) {
+                                    setInviteTrainingId(null);
+                                    setSpecificInvitePlayers([]);
+                                  } else {
+                                    setInviteTrainingId(training.training_ID);
+                                    setSpecificInvitePlayers([]);
+                                  }
+                                }}
+                              >
+                                <Users className="h-4 w-4 mr-1" />
+                                {inviteTrainingId === training.training_ID ? 'Cancel' : 'Invite Specific'}
+                              </Button>
+                            </>
+                          )}
+                          {/* Show Attendance Details button for completed trainings */}
+                          {isTrainingCompleted(training) && !training.is_cancelled && (training.total_invited ?? 0) > 0 && (
+                            <Button
+                              size="sm"
+                              variant={expandedTraining === training.training_ID ? "default" : "outline"}
+                              onClick={() => handleLoadTrainingParticipants(training.training_ID)}
+                            >
+                              <Users className="h-4 w-4 mr-1" />
+                              {expandedTraining === training.training_ID ? 'Hide Details' : 'Attendance Details'}
+                            </Button>
+                          )}
                         </div>
                       </div>
                     </CardHeader>
@@ -1167,8 +1212,13 @@ export default function CoachDashboard() {
                           <span className="bg-red-100 text-red-800 px-3 py-1 rounded">
                             ✗ Declined: {training.declined_count || 0}
                           </span>
+                          {(training.no_response_count || 0) > 0 && (
+                            <span className="bg-gray-200 text-gray-700 px-3 py-1 rounded">
+                              ⚠ No Response: {training.no_response_count}
+                            </span>
+                          )}
                           <span className="bg-yellow-100 text-yellow-800 px-3 py-1 rounded">
-                            ⏳ Pending: {(training.total_invited || 0) - (training.accepted_count || 0) - (training.declined_count || 0)}
+                            ⏳ Pending: {(training.total_invited || 0) - (training.accepted_count || 0) - (training.declined_count || 0) - (training.no_response_count || 0)}
                           </span>
                           <Button
                             size="sm"
@@ -1182,22 +1232,109 @@ export default function CoachDashboard() {
 
                       {/* Participants (shown when expanded) */}
                       {expandedTraining === training.training_ID && training.participants && training.participants.length > 0 && (
-                        <div>
-                          <h4 className="font-semibold mb-2">Invited Players ({training.participants.length})</h4>
-                          <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                            {training.participants.map((p) => (
-                              <div
-                                key={p.player_ID}
-                                className={`p-2 rounded text-sm flex justify-between items-center ${p.status === 'accepted' ? 'bg-green-100 text-green-800' :
-                                  p.status === 'declined' ? 'bg-red-100 text-red-800' :
-                                    'bg-gray-100 text-gray-600'
-                                  }`}
-                              >
-                                <span>{p.user_name}</span>
-                                <span className="capitalize text-xs">{p.status}</span>
+                        <div className="mb-4 space-y-4">
+                          <h4 className="font-semibold">Attendance Details ({training.participants.length} players)</h4>
+
+                          {/* Accepted Players */}
+                          {training.participants.filter(p => p.status === 'accepted').length > 0 && (
+                            <div>
+                              <h5 className="text-sm font-medium text-green-700 mb-2 flex items-center gap-1">
+                                <CheckCircle className="h-4 w-4" />
+                                Accepted ({training.participants.filter(p => p.status === 'accepted').length})
+                              </h5>
+                              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                {training.participants.filter(p => p.status === 'accepted').map((p) => (
+                                  <div key={p.player_ID} className="p-2 rounded text-sm bg-green-100 text-green-800 flex justify-between items-center">
+                                    <span>{p.user_name}</span>
+                                    <span className="text-xs">{p.position}</span>
+                                  </div>
+                                ))}
                               </div>
-                            ))}
+                            </div>
+                          )}
+
+                          {/* Declined Players */}
+                          {training.participants.filter(p => p.status === 'declined').length > 0 && (
+                            <div>
+                              <h5 className="text-sm font-medium text-red-700 mb-2 flex items-center gap-1">
+                                <X className="h-4 w-4" />
+                                Declined ({training.participants.filter(p => p.status === 'declined').length})
+                              </h5>
+                              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                {training.participants.filter(p => p.status === 'declined').map((p) => (
+                                  <div key={p.player_ID} className="p-2 rounded text-sm bg-red-100 text-red-800 flex justify-between items-center">
+                                    <span>{p.user_name}</span>
+                                    <span className="text-xs">{p.position}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* No Response Players */}
+                          {training.participants.filter(p => p.status !== 'accepted' && p.status !== 'declined').length > 0 && (
+                            <div>
+                              <h5 className="text-sm font-medium text-gray-600 mb-2 flex items-center gap-1">
+                                <AlertCircle className="h-4 w-4" />
+                                No Response ({training.participants.filter(p => p.status !== 'accepted' && p.status !== 'declined').length})
+                              </h5>
+                              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                {training.participants.filter(p => p.status !== 'accepted' && p.status !== 'declined').map((p) => (
+                                  <div key={p.player_ID} className="p-2 rounded text-sm bg-gray-100 text-gray-600 flex justify-between items-center">
+                                    <span>{p.user_name}</span>
+                                    <span className="text-xs">{p.position}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Inline Invite Specific Players Section */}
+                      {inviteTrainingId === training.training_ID && (
+                        <div className="border-t pt-4 mt-4">
+                          <div className="flex items-center justify-between mb-3">
+                            <h4 className="font-semibold flex items-center">
+                              <Users className="h-4 w-4 mr-2" />
+                              Select Players to Invite ({specificInvitePlayers.length} selected)
+                            </h4>
+                            <Button
+                              size="sm"
+                              onClick={handleInviteSpecificPlayers}
+                              disabled={specificInvitePlayers.length === 0}
+                            >
+                              <Send className="h-4 w-4 mr-1" />
+                              Send Invites
+                            </Button>
                           </div>
+                          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 max-h-60 overflow-y-auto">
+                            {squad.filter(p => !p.is_injured && !p.is_suspended).map((player) => {
+                              const isSelected = specificInvitePlayers.includes(player.player_ID);
+                              return (
+                                <div
+                                  key={player.player_ID}
+                                  className={`p-2 border rounded cursor-pointer transition-all flex items-center gap-2 ${isSelected ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-blue-300'
+                                    }`}
+                                  onClick={() => toggleSpecificInvitePlayer(player.player_ID)}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={() => { }}
+                                    className="h-4 w-4"
+                                  />
+                                  <div className="flex-1 min-w-0">
+                                    <p className="font-medium text-sm truncate">{player.user_name}</p>
+                                    <p className="text-xs text-gray-500">{player.position}</p>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {squad.filter(p => !p.is_injured && !p.is_suspended).length === 0 && (
+                            <p className="text-center text-gray-500 py-4">No available players to invite</p>
+                          )}
                         </div>
                       )}
                     </CardContent>

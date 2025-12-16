@@ -326,12 +326,12 @@ class PlayerModel(BaseModel):
         """
         Get player's overall training attendance statistics (team-independent).
         
-        Logic:
-        - Accepted: Counted immediately as "will attend" (even if training is in future)
-        - Declined: Counted immediately as "will not attend" (even if training is in future)
-        - No Response: Only counted after training day passes (as "did not attend")
+        Logic (CORRECTED):
+        - Only count trainings where the training date has PASSED
+        - Attended = tp.attended = TRUE (set by trigger after training date passes)
+        - Not Attended = declined or no_response (training date passed)
         
-        Attendance % = accepted / (accepted + declined + no_response that have passed)
+        Attendance % = attended / total_past_trainings
         """
         player = PlayerModel.get_player_by_user_id(user_id)
         if not player:
@@ -340,41 +340,40 @@ class PlayerModel(BaseModel):
         # Get system date to compare with training dates
         sys_date = PlayerModel.get_system_date()
         
+        # Only count trainings where the training date has passed
         stats = execute_query("""
             SELECT 
-                -- Accepted trainings (counted immediately, assumed attended)
+                -- Total trainings that have passed (for this player)
+                COUNT(tp.participation_ID) as total_past_trainings,
+                -- Attended = trigger sets this to TRUE after training date passes for accepted
+                SUM(CASE WHEN tp.attended = TRUE THEN 1 ELSE 0 END) as attended_count,
+                -- Accepted count (for display, includes future)
                 SUM(CASE WHEN tp.status = 'accepted' THEN 1 ELSE 0 END) as accepted_count,
-                -- Declined trainings (counted immediately, assumed not attended)
+                -- Declined count
                 SUM(CASE WHEN tp.status = 'declined' THEN 1 ELSE 0 END) as declined_count,
-                -- No response trainings only after training day has passed
-                SUM(CASE WHEN tp.status = 'no_response' THEN 1
-                         WHEN tp.status = 'invited' 
-                              AND (t.training_year < %s 
-                                   OR (t.training_year = %s AND t.training_month < %s)
-                                   OR (t.training_year = %s AND t.training_month = %s AND t.training_day <= %s))
-                         THEN 1
-                         ELSE 0 END) as no_response_count
+                -- No response count (only past trainings)
+                SUM(CASE WHEN tp.status = 'no_response' THEN 1 ELSE 0 END) as no_response_count
             FROM training_participation tp
             JOIN training t ON tp.training_ID = t.training_ID
             WHERE tp.player_ID = %s
-        """, [sys_date['year'], sys_date['year'], sys_date['month'], 
-              sys_date['year'], sys_date['month'], sys_date['day'],
-              player['player_ID']], fetch_one=True)
+              AND (t.training_year < %s 
+                   OR (t.training_year = %s AND t.training_month < %s)
+                   OR (t.training_year = %s AND t.training_month = %s AND t.training_day <= %s))
+        """, [player['player_ID'],
+              sys_date['year'], sys_date['year'], sys_date['month'], 
+              sys_date['year'], sys_date['month'], sys_date['day']], fetch_one=True)
         
+        total_past = int(stats['total_past_trainings'] or 0)
+        attended = int(stats['attended_count'] or 0)
         accepted = int(stats['accepted_count'] or 0)
         declined = int(stats['declined_count'] or 0)
         no_response = int(stats['no_response_count'] or 0)
         
-        # Total = all responses that matter for attendance calculation
-        total = accepted + declined + no_response
-        
-        # Attended = accepted (they said yes, we assume they attend)
-        attended = accepted
-        
-        attendance_percentage = (attended / total * 100) if total > 0 else 0
+        # Attendance percentage based on past trainings only
+        attendance_percentage = (attended / total_past * 100) if total_past > 0 else 0
         
         return {
-            'total_invitations': total,
+            'total_invitations': total_past,
             'attended_count': attended,
             'accepted_count': accepted,
             'declined_count': declined,

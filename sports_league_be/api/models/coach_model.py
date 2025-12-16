@@ -707,7 +707,9 @@ class CoachModel(BaseModel):
                    (SELECT COUNT(*) FROM training_participation tp 
                     WHERE tp.training_ID = t.training_ID AND tp.status = 'accepted') as accepted_count,
                    (SELECT COUNT(*) FROM training_participation tp 
-                    WHERE tp.training_ID = t.training_ID AND tp.status = 'declined') as declined_count
+                    WHERE tp.training_ID = t.training_ID AND tp.status = 'declined') as declined_count,
+                   (SELECT COUNT(*) FROM training_participation tp 
+                    WHERE tp.training_ID = t.training_ID AND tp.status = 'no_response') as no_response_count
             FROM training t
             WHERE t.team_ID = %s
             ORDER BY t.training_year DESC, t.training_month DESC, t.training_day DESC
