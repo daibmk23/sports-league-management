@@ -647,7 +647,7 @@ class CoachModel(BaseModel):
         
         suspended_player_ids = [x.strip() for x in suspended_list_str.split(',') if x.strip()]
         
-        # Get all squad players
+        # Get all squad players with their active contract info
         players = execute_query("""
             SELECT p.*, u.user_name,
                    (SELECT COUNT(*) FROM market_listing ml 
@@ -655,11 +655,18 @@ class CoachModel(BaseModel):
                     AND ml.listing_type = 'team_sale') as is_listed_for_sale,
                    (SELECT mar.status FROM medical_approval_request mar
                     WHERE mar.player_ID = p.player_ID AND mar.match_ID = %s
-                    ORDER BY mar.created_at DESC LIMIT 1) as medical_approval_status
+                    ORDER BY mar.created_at DESC LIMIT 1) as medical_approval_status,
+                   pc.end_day as contract_end_day,
+                   pc.end_month as contract_end_month,
+                   pc.end_year as contract_end_year
             FROM player p
             JOIN user u ON p.user_ID = u.user_ID
+            LEFT JOIN player_contract pc ON p.player_ID = pc.player_ID AND pc.is_active = TRUE
             WHERE p.team_ID = %s
         """, [match_id, coach['team_ID']])
+        
+        # Match date for contract comparison
+        match_date = date(match['match_year'], match['match_month'], match['match_day'])
         
         available = []
         unavailable = []
@@ -684,6 +691,15 @@ class CoachModel(BaseModel):
                     reasons.append("Injured - medical approval pending")
                 else:
                     reasons.append("Injured - needs medical approval")
+            
+            # Check contract expiry - player cannot play if contract ends on or before match day
+            if player.get('contract_end_year') and player.get('contract_end_month') and player.get('contract_end_day'):
+                try:
+                    contract_end = date(player['contract_end_year'], player['contract_end_month'], player['contract_end_day'])
+                    if contract_end <= match_date:
+                        reasons.append("Contract expires on match day")
+                except (ValueError, TypeError):
+                    pass  # Invalid date, ignore
             
             if reasons:
                 unavailable.append({**player, 'unavailable_reasons': reasons})

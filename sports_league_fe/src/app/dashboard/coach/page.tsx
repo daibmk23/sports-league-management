@@ -119,6 +119,7 @@ export default function CoachDashboard() {
   const [standings, setStandings] = useState<Standing[]>([]);
   const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
   const [availablePlayers, setAvailablePlayers] = useState<Player[]>([]);
+  const [unavailablePlayers, setUnavailablePlayers] = useState<any[]>([]);
   const [selectedLineup, setSelectedLineup] = useState<string[]>([]);
   const [viewLineupMatch, setViewLineupMatch] = useState<Match | null>(null);
   const [viewLineupData, setViewLineupData] = useState<any[]>([]);
@@ -404,6 +405,7 @@ export default function CoachDashboard() {
       setSelectedMatch(null);
       setSelectedLineup([]);
       setAvailablePlayers([]);
+      setUnavailablePlayers([]);
       return;
     }
 
@@ -413,6 +415,7 @@ export default function CoachDashboard() {
       const res = await coachApi.getAvailablePlayers(match.match_ID);
       // Backend returns { available: [...], unavailable: [...] }
       setAvailablePlayers(res.available || res.players || []);
+      setUnavailablePlayers(res.unavailable || []);
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to load available players');
     }
@@ -665,39 +668,69 @@ export default function CoachDashboard() {
                       Submit Lineup
                     </Button>
                   </div>
-                  {availablePlayers.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                      {availablePlayers.map((player) => {
-                        const availability = getPlayerAvailability(player);
-                        const isSelected = selectedLineup.includes(player.player_ID);
-                        const isSuspended = player.is_suspended;
-                        return (
-                          <div
-                            key={player.player_ID}
-                            className={`p-3 border rounded-lg transition-all ${isSelected ? 'border-blue-500 bg-blue-50 cursor-pointer' :
-                              !availability.available ? 'border-red-200 bg-red-50 opacity-60 cursor-not-allowed' :
-                                'border-gray-200 hover:border-blue-300 cursor-pointer'
-                              }`}
-                            onClick={() => availability.available && togglePlayerInLineup(player.player_ID)}
-                            title={!availability.available ? (isSuspended ? 'This player is suspended due to red card' : 'This player is injured') : ''}
-                          >
-                            <div className="flex items-center justify-between">
-                              <div>
-                                <p className={`font-medium text-sm ${!availability.available ? 'line-through text-gray-500' : ''}`}>
-                                  {player.user_name}
-                                </p>
-                                <p className="text-xs text-gray-500">{player.position}</p>
+                  {availablePlayers.length > 0 || unavailablePlayers.length > 0 ? (
+                    <div className="space-y-4">
+                      {/* Available Players */}
+                      <div>
+                        <p className="text-sm font-medium text-green-600 mb-2">✅ Available Players ({availablePlayers.length})</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                          {availablePlayers.map((player) => {
+                            const isSelected = selectedLineup.includes(player.player_ID);
+                            return (
+                              <div
+                                key={player.player_ID}
+                                className={`p-3 border rounded-lg transition-all cursor-pointer ${isSelected ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-blue-300'}`}
+                                onClick={() => togglePlayerInLineup(player.player_ID)}
+                              >
+                                <div className="flex items-center justify-between">
+                                  <div>
+                                    <p className="font-medium text-sm">{player.user_name}</p>
+                                    <p className="text-xs text-gray-500">{player.position}</p>
+                                  </div>
+                                  {isSelected && <CheckCircle className="h-5 w-5 text-blue-500" />}
+                                </div>
                               </div>
-                              {isSelected && <CheckCircle className="h-5 w-5 text-blue-500" />}
-                              {!availability.available && (
-                                <Badge variant="destructive" className="text-xs">
-                                  {isSuspended ? '🟥 Red Card' : '🏥 Injured'}
-                                </Badge>
-                              )}
-                            </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Unavailable Players */}
+                      {unavailablePlayers.length > 0 && (
+                        <div>
+                          <p className="text-sm font-medium text-red-600 mb-2">❌ Unavailable Players ({unavailablePlayers.length})</p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                            {unavailablePlayers.map((player) => {
+                              const reasons = player.unavailable_reasons || [];
+                              const isContractExpired = reasons.some((r: string) => r.toLowerCase().includes('contract'));
+                              const isSuspended = reasons.some((r: string) => r.toLowerCase().includes('suspended'));
+                              const isInjured = reasons.some((r: string) => r.toLowerCase().includes('injured'));
+                              const isListed = reasons.some((r: string) => r.toLowerCase().includes('listed'));
+
+                              return (
+                                <div
+                                  key={player.player_ID}
+                                  className="p-3 border border-red-200 bg-red-50 rounded-lg opacity-60 cursor-not-allowed"
+                                  title={reasons.join(', ')}
+                                >
+                                  <div className="flex items-center justify-between">
+                                    <div>
+                                      <p className="font-medium text-sm line-through text-gray-500">{player.user_name}</p>
+                                      <p className="text-xs text-gray-500">{player.position}</p>
+                                    </div>
+                                    <Badge variant="destructive" className="text-xs">
+                                      {isContractExpired ? '📄 Contract Expires' :
+                                        isSuspended ? '🟥 Red Card' :
+                                          isInjured ? '🏥 Injured' :
+                                            isListed ? '💰 For Sale' : '❌'}
+                                    </Badge>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <p className="text-gray-500 text-center py-4">Loading available players...</p>
