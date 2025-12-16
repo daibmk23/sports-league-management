@@ -286,8 +286,16 @@ export const coachApi = {
     });
     return response.data;
   },
-  getIncomingOffers: async () => {
-    const response = await api.get('/coach/offers/incoming');
+  makeOfferWithDates: async (playerId: string, offeredPrice: number, offeredWage: number, endDay: number, endMonth: number, endYear: number, listingId?: string) => {
+    const response = await api.post('/coach/offers', {
+      player_ID: playerId,
+      listing_ID: listingId || undefined,
+      offered_price: offeredPrice,
+      offered_wage: offeredWage,
+      contract_end_day: endDay,
+      contract_end_month: endMonth,
+      contract_end_year: endYear,
+    });
     return response.data;
   },
   respondToOffer: async (offerId: string, accept: boolean) => {
@@ -367,6 +375,39 @@ export const coachApi = {
     const response = await api.get('/coach/standings');
     return response.data;
   },
+
+  // Incoming Offers (for players I listed for sale)
+  getIncomingOffers: async () => {
+    const response = await api.get('/coach/offers/incoming');
+    return response.data;
+  },
+
+  // Outgoing Offers & Offer Cancellation
+  getOutgoingOffers: async () => {
+    const response = await api.get('/coach/offers/outgoing');
+    return response.data;
+  },
+  cancelOffer: async (offerId: string) => {
+    const response = await api.post(`/coach/offers/${offerId}/cancel`);
+    return response.data;
+  },
+
+  // Transfer Activities
+  getMyActivities: async (category?: string) => {
+    const params = category ? `?category=${category}` : '';
+    const response = await api.get(`/coach/activities${params}`);
+    return response.data;
+  },
+  markActivitiesRead: async () => {
+    const response = await api.post('/coach/activities/read');
+    return response.data;
+  },
+
+  // Transfer Window
+  getTransferWindowStatus: async () => {
+    const response = await api.get('/coach/transfer-status');
+    return response.data;
+  },
 };
 
 // ============================================
@@ -422,6 +463,22 @@ export const playerApi = {
   // Matches
   getMatches: async () => {
     const response = await api.get('/player/fixtures');
+    return response.data;
+  },
+
+  // Marketplace (free agents)
+  getMarketplace: async () => {
+    const response = await api.get('/player/marketplace');
+    return response.data;
+  },
+  setMarketValue: async (marketValue: number) => {
+    const response = await api.post('/player/market-value', {
+      market_value: marketValue,
+    });
+    return response.data;
+  },
+  acceptOffer: async (offerId: string) => {
+    const response = await api.post(`/player/offers/${offerId}/accept`);
     return response.data;
   },
 };
@@ -482,13 +539,13 @@ export const refereeApi = {
     const response = await api.get('/referee/stats');
     return response.data;
   },
-  
+
   // Seasons
   getSeasons: async () => {
     const response = await api.get('/referee/seasons');
     return response.data;
   },
-  
+
   // Standings
   getStandings: async () => {
     const response = await api.get('/referee/standings');

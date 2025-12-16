@@ -428,6 +428,46 @@ LEFT JOIN `match` m ON (m.home_team_ID = t.team_ID OR m.away_team_ID = t.team_ID
     LEFT JOIN season s ON m.season_ID = s.season_ID
 GROUP BY t.team_ID, t.name, t.league_ID, s.season_ID;
 
+CREATE TABLE IF NOT EXISTS transfer_activity (
+    activity_ID VARCHAR(20) PRIMARY KEY,
+    -- Who this activity is for
+    coach_user_ID VARCHAR(20) NOT NULL,
+    team_ID VARCHAR(20) NOT NULL,
+    -- Activity type: offer_accepted, offer_rejected, offer_cancelled, player_sold, listing_cancelled
+    activity_type ENUM(
+        'offer_accepted',
+        'offer_rejected',
+        'offer_cancelled',
+        'player_sold',
+        'listing_cancelled'
+    ) NOT NULL,
+    -- Transfer details
+    player_ID VARCHAR(20) NOT NULL,
+    player_name VARCHAR(100),
+    -- Other party info
+    other_team_ID VARCHAR(20),
+    other_team_name VARCHAR(100),
+    other_coach_name VARCHAR(100),
+    -- Financial details
+    transfer_price DECIMAL(15, 2),
+    wage DECIMAL(15, 2),
+    -- Contract details
+    contract_end_day INT,
+    contract_end_month INT,
+    contract_end_year INT,
+    -- Message to display
+    message TEXT,
+    -- When it happened
+    activity_day INT NOT NULL,
+    activity_month INT NOT NULL,
+    activity_year INT NOT NULL,
+    is_read BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (coach_user_ID) REFERENCES user (user_ID) ON DELETE CASCADE,
+    FOREIGN KEY (team_ID) REFERENCES team (team_ID) ON DELETE CASCADE,
+    FOREIGN KEY (player_ID) REFERENCES player (player_ID) ON DELETE CASCADE
+);
+
 -- =====================================================
 -- INDEXES FOR PERFORMANCE
 -- =====================================================

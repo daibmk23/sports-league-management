@@ -331,10 +331,11 @@ class CoachModel(BaseModel):
             return None, "Coach not found"
         
         offer = execute_query("""
-            SELECT o.*, ml.listed_by_team_ID, p.player_ID
+            SELECT o.*, ml.listed_by_team_ID, p.player_ID, t.league_ID as buyer_league_ID
             FROM transfer_offer o
             JOIN market_listing ml ON o.listing_ID = ml.listing_ID
             JOIN player p ON o.player_ID = p.player_ID
+            JOIN team t ON o.offering_team_ID = t.team_ID
             WHERE o.offer_ID = %s AND o.status = 'pending'
         """, [offer_id], fetch_one=True)
         
@@ -344,13 +345,163 @@ class CoachModel(BaseModel):
         if offer['listed_by_team_ID'] != coach['team_ID']:
             return None, "You don't own this listing"
         
+        # Check if buyer's league is in off-season
+        if not CoachModel.is_off_season(offer['buyer_league_ID']):
+            return None, "Cannot complete transfer: The buying team's league season is in progress. Transfers are only allowed during off-season."
+        
         # Process transfer
         return CoachModel._complete_transfer(offer)
+    
+    @staticmethod
+    def is_off_season(league_id: str):
+        """Check if a league is in off-season (no active season in progress)."""
+        season = execute_query("""
+            SELECT * FROM season 
+            WHERE league_ID = %s AND is_started = TRUE AND is_finished = FALSE
+        """, [league_id], fetch_one=True)
+        return season is None
+    
+    @staticmethod
+    def get_transfer_window_status(coach_user_id: str):
+        """Get transfer window status for coach's team."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        # Check if season is in progress
+        season = execute_query("""
+            SELECT s.*, l.name as league_name FROM season s
+            JOIN league l ON s.league_ID = l.league_ID
+            WHERE s.league_ID = %s AND s.is_started = TRUE AND s.is_finished = FALSE
+            ORDER BY s.season_number DESC LIMIT 1
+        """, [coach['league_ID']], fetch_one=True)
+        
+        if season:
+            return {
+                'is_open': False,
+                'message': 'Transfer window closed. Match season in progress.',
+                'season_name': f"Season {season.get('season_number', '')}",
+                'league_name': season.get('league_name', ''),
+                'can_buy_free_agents': True,  # Can still buy free agents
+                'can_sell_team_players': False
+            }, None
+        else:
+            return {
+                'is_open': True,
+                'message': 'Transfer window open. Off-season.',
+                'can_buy_free_agents': True,
+                'can_sell_team_players': True
+            }, None
+    
+    @staticmethod
+    def cancel_my_offer(coach_user_id: str, offer_id: str):
+        """Cancel an offer that this coach's team has made (as buyer)."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        offer = execute_query("""
+            SELECT * FROM transfer_offer 
+            WHERE offer_ID = %s AND offering_team_ID = %s AND status = 'pending'
+        """, [offer_id, coach['team_ID']], fetch_one=True)
+        
+        if not offer:
+            return None, "Offer not found or you are not the offering team"
+        
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                UPDATE transfer_offer SET status = 'cancelled' WHERE offer_ID = %s
+            """, [offer_id])
+        
+        return {'success': True, 'message': 'Offer cancelled'}, None
+    
+    @staticmethod
+    def get_my_outgoing_offers(coach_user_id: str):
+        """Get all pending offers that this coach's team has made (as buyer)."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        offers = execute_query("""
+            SELECT o.*, p.position, u.user_name as player_name,
+                   t.name as player_current_team, l.name as player_league
+            FROM transfer_offer o
+            JOIN player p ON o.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            LEFT JOIN team t ON p.team_ID = t.team_ID
+            LEFT JOIN league l ON t.league_ID = l.league_ID
+            WHERE o.offering_team_ID = %s AND o.status = 'pending'
+            ORDER BY o.created_at DESC
+        """, [coach['team_ID']])
+        
+        return offers or [], None
+    
+    @staticmethod
+    def get_incoming_offers(coach_user_id: str):
+        """Get all pending offers on players this coach has listed for sale."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        offers = execute_query("""
+            SELECT o.*, p.position, u.user_name as player_name,
+                   buyer_team.name as offering_team_name, buyer_team.budget as buyer_budget,
+                   buyer_coach_user.user_name as buyer_coach_name,
+                   buyer_league.name as buyer_league_name
+            FROM transfer_offer o
+            JOIN market_listing ml ON o.listing_ID = ml.listing_ID
+            JOIN player p ON o.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN team buyer_team ON o.offering_team_ID = buyer_team.team_ID
+            JOIN league buyer_league ON buyer_team.league_ID = buyer_league.league_ID
+            JOIN coach buyer_coach ON buyer_coach.team_ID = buyer_team.team_ID
+            JOIN user buyer_coach_user ON buyer_coach.user_ID = buyer_coach_user.user_ID
+            WHERE ml.listed_by_team_ID = %s AND ml.is_active = TRUE AND o.status = 'pending'
+            ORDER BY o.offered_price DESC
+        """, [coach['team_ID']])
+        
+        return offers or [], None
     
     @staticmethod
     def _complete_transfer(offer):
         """Complete a transfer after acceptance."""
         sys_date = CoachModel.get_system_date()
+        
+        # Get player info for logging
+        player_info = execute_query("""
+            SELECT p.*, u.user_name as player_name
+            FROM player p JOIN user u ON p.user_ID = u.user_ID
+            WHERE p.player_ID = %s
+        """, [offer['player_ID']], fetch_one=True)
+        
+        # Get buyer team/coach info
+        buyer_team = execute_query("""
+            SELECT t.*, c.user_ID as coach_user_id, u.user_name as coach_name
+            FROM team t
+            JOIN coach c ON t.team_ID = c.team_ID
+            JOIN user u ON c.user_ID = u.user_ID
+            WHERE t.team_ID = %s
+        """, [offer['offering_team_ID']], fetch_one=True)
+        
+        # Get seller team/coach info if exists
+        seller_team = None
+        if offer.get('listed_by_team_ID'):
+            seller_team = execute_query("""
+                SELECT t.*, c.user_ID as coach_user_id, u.user_name as coach_name
+                FROM team t
+                JOIN coach c ON t.team_ID = c.team_ID
+                JOIN user u ON c.user_ID = u.user_ID
+                WHERE t.team_ID = %s
+            """, [offer['listed_by_team_ID']], fetch_one=True)
+        
+        # Get other pending offers before we reject them
+        other_offers = execute_query("""
+            SELECT o.*, t.name as team_name, c.user_ID as coach_user_id
+            FROM transfer_offer o
+            JOIN team t ON o.offering_team_ID = t.team_ID
+            JOIN coach c ON t.team_ID = c.team_ID
+            WHERE o.player_ID = %s AND o.status = 'pending' AND o.offer_ID != %s
+        """, [offer['player_ID'], offer['offer_ID']])
         
         with connection.cursor() as cursor:
             # Deactivate old contract
@@ -402,6 +553,59 @@ class CoachModel(BaseModel):
                 UPDATE transfer_offer SET status = 'rejected'
                 WHERE player_ID = %s AND status = 'pending' AND offer_ID != %s
             """, [offer['player_ID'], offer['offer_ID']])
+        
+        # Log activity for BUYER: offer_accepted
+        if buyer_team:
+            CoachModel.log_transfer_activity(
+                coach_user_id=buyer_team['coach_user_id'],
+                team_id=buyer_team['team_ID'],
+                activity_type='offer_accepted',
+                player_id=offer['player_ID'],
+                player_name=player_info['player_name'] if player_info else 'Unknown',
+                message=f"[BOUGHT] Congratulations! {player_info['player_name'] if player_info else 'Player'} joined your team for ${offer['offered_price']:,.0f}. Contract until {offer['contract_end_day']}/{offer['contract_end_month']}/{offer['contract_end_year']}, annual wage ${offer['offered_wage']:,.0f}.",
+                other_team_id=offer.get('listed_by_team_ID'),
+                other_team_name=seller_team['name'] if seller_team else 'Free Agent',
+                other_coach_name=seller_team['coach_name'] if seller_team else None,
+                transfer_price=offer['offered_price'],
+                wage=offer['offered_wage'],
+                contract_end_day=offer['contract_end_day'],
+                contract_end_month=offer['contract_end_month'],
+                contract_end_year=offer['contract_end_year']
+            )
+        
+        # Log activity for SELLER: player_sold
+        if seller_team:
+            CoachModel.log_transfer_activity(
+                coach_user_id=seller_team['coach_user_id'],
+                team_id=seller_team['team_ID'],
+                activity_type='player_sold',
+                player_id=offer['player_ID'],
+                player_name=player_info['player_name'] if player_info else 'Unknown',
+                message=f"[SOLD] {player_info['player_name'] if player_info else 'Player'} transferred to {buyer_team['name']} for ${offer['offered_price']:,.0f}. Coach {buyer_team['coach_name']} added the player to their squad.",
+                other_team_id=buyer_team['team_ID'],
+                other_team_name=buyer_team['name'],
+                other_coach_name=buyer_team['coach_name'],
+                transfer_price=offer['offered_price'],
+                wage=offer['offered_wage'],
+                contract_end_day=offer['contract_end_day'],
+                contract_end_month=offer['contract_end_month'],
+                contract_end_year=offer['contract_end_year']
+            )
+        
+        # Log activity for REJECTED bidders
+        for other_offer in other_offers:
+            CoachModel.log_transfer_activity(
+                coach_user_id=other_offer['coach_user_id'],
+                team_id=other_offer['offering_team_ID'],
+                activity_type='offer_rejected',
+                player_id=offer['player_ID'],
+                player_name=player_info['player_name'] if player_info else 'Unknown',
+                message=f"[REJECTED] Your offer for {player_info['player_name'] if player_info else 'Player'} was not accepted. Player transferred to {buyer_team['name']} for ${offer['offered_price']:,.0f}.",
+                other_team_id=buyer_team['team_ID'],
+                other_team_name=buyer_team['name'],
+                other_coach_name=buyer_team['coach_name'],
+                transfer_price=offer['offered_price']
+            )
         
         return {'success': True, 'contract_ID': contract_id}, None
     
@@ -996,3 +1200,85 @@ class CoachModel(BaseModel):
             'losses': losses,
             'win_rate': round(win_rate, 2)  # Percentage
         }, None
+    
+    # =====================================================
+    # TRANSFER ACTIVITY LOGGING
+    # =====================================================
+    
+    @staticmethod
+    def log_transfer_activity(
+        coach_user_id: str,
+        team_id: str,
+        activity_type: str,
+        player_id: str,
+        player_name: str,
+        message: str,
+        other_team_id: str = None,
+        other_team_name: str = None,
+        other_coach_name: str = None,
+        transfer_price: float = None,
+        wage: float = None,
+        contract_end_day: int = None,
+        contract_end_month: int = None,
+        contract_end_year: int = None
+    ):
+        """Log a transfer activity for a coach."""
+        from .base_model import BaseModel
+        
+        activity_id = f"TA{uuid.uuid4().hex[:18].upper()}"
+        sys_date = BaseModel.get_system_date()
+        
+        execute_query("""
+            INSERT INTO transfer_activity 
+            (activity_ID, coach_user_ID, team_ID, activity_type, player_ID, player_name,
+             other_team_ID, other_team_name, other_coach_name,
+             transfer_price, wage, contract_end_day, contract_end_month, contract_end_year,
+             message, activity_day, activity_month, activity_year)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """, [
+            activity_id, coach_user_id, team_id, activity_type, player_id, player_name,
+            other_team_id, other_team_name, other_coach_name,
+            transfer_price, wage, contract_end_day, contract_end_month, contract_end_year,
+            message, sys_date['day'], sys_date['month'], sys_date['year']
+        ])
+        
+        return activity_id
+    
+    @staticmethod
+    def get_my_activities(coach_user_id: str, category: str = None):
+        """
+        Get transfer activities for a coach.
+        category: 'bought', 'sold', or None for all
+        """
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        sql = """
+            SELECT * FROM transfer_activity
+            WHERE coach_user_ID = %s
+        """
+        params = [coach_user_id]
+        
+        if category == 'bought':
+            sql += " AND activity_type IN ('offer_accepted', 'offer_rejected', 'offer_cancelled', 'listing_cancelled')"
+        elif category == 'sold':
+            sql += " AND activity_type = 'player_sold'"
+        
+        sql += " ORDER BY created_at DESC LIMIT 50"
+        
+        activities = execute_query(sql, params)
+        
+        return {
+            'activities': activities,
+            'unread_count': sum(1 for a in activities if not a['is_read'])
+        }, None
+    
+    @staticmethod
+    def mark_activities_read(coach_user_id: str):
+        """Mark all activities as read for a coach."""
+        execute_query("""
+            UPDATE transfer_activity SET is_read = TRUE
+            WHERE coach_user_ID = %s AND is_read = FALSE
+        """, [coach_user_id])
+        return True

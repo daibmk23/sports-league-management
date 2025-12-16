@@ -317,6 +317,126 @@ class PlayerModel(BaseModel):
             'offers': offers
         }, None
     
+    @staticmethod
+    def set_market_value(user_id: str, market_value: float):
+        """
+        Set the player's market value (free agents only).
+        This becomes the asking price on their marketplace listing.
+        """
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        if player['team_ID']:
+            return None, "Only free agents can set their own market value. Your coach manages marketplace access."
+        
+        if market_value <= 0:
+            return None, "Market value must be positive"
+        
+        with connection.cursor() as cursor:
+            # Update player's market value
+            cursor.execute("""
+                UPDATE player SET market_value = %s WHERE player_ID = %s
+            """, [market_value, player['player_ID']])
+            
+            # Update any active listing's asking price
+            cursor.execute("""
+                UPDATE market_listing 
+                SET asking_price = %s 
+                WHERE player_ID = %s AND is_active = TRUE
+            """, [market_value, player['player_ID']])
+        
+        return {'success': True, 'market_value': market_value}, None
+    
+    @staticmethod
+    def get_marketplace_status(user_id: str):
+        """
+        Get marketplace status and appropriate message for player dashboard.
+        Returns:
+        - For free agents: listing info, offers, can set market value
+        - For contracted players: message to consult coach
+        """
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        # Contracted player - no marketplace access
+        if player['team_ID']:
+            return {
+                'has_team': True,
+                'can_access_marketplace': False,
+                'message': "You are under contract. Your coach manages marketplace access. Consult your coach for market value and transfer offers.",
+                'team_name': player['team_name'],
+                'listing': None,
+                'offers': []
+            }, None
+        
+        # Free agent - full marketplace access
+        listing = execute_query("""
+            SELECT * FROM market_listing
+            WHERE player_ID = %s AND is_active = TRUE
+        """, [player['player_ID']], fetch_one=True)
+        
+        # Get detailed offers with coach and team info
+        offers = []
+        if listing:
+            offers = execute_query("""
+                SELECT o.*, t.name as offering_team_name, t.budget as team_budget,
+                       l.name as league_name, u.user_name as coach_name
+                FROM transfer_offer o
+                JOIN team t ON o.offering_team_ID = t.team_ID
+                JOIN league l ON t.league_ID = l.league_ID
+                JOIN coach c ON c.team_ID = t.team_ID
+                JOIN user u ON c.user_ID = u.user_ID
+                WHERE o.player_ID = %s AND o.status = 'pending'
+                ORDER BY o.offered_price DESC
+            """, [player['player_ID']])
+        
+        return {
+            'has_team': False,
+            'can_access_marketplace': True,
+            'message': "You are a free agent. You can set your market value and review incoming offers.",
+            'market_value': float(player['market_value']) if player['market_value'] else 0,
+            'listing': listing,
+            'offers': offers or []
+        }, None
+    
+    @staticmethod
+    def accept_marketplace_offer(user_id: str, offer_id: str):
+        """
+        Accept a transfer offer (for free agents only).
+        Validates off-season requirement for the offering team's league.
+        """
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        if player['team_ID']:
+            return None, "You are not a free agent. Transfer offers are handled by your coach."
+        
+        offer = execute_query("""
+            SELECT o.*, t.name as team_name, t.league_ID
+            FROM transfer_offer o
+            JOIN team t ON o.offering_team_ID = t.team_ID
+            WHERE o.offer_ID = %s AND o.player_ID = %s AND o.status = 'pending'
+        """, [offer_id, player['player_ID']], fetch_one=True)
+        
+        if not offer:
+            return None, "Offer not found or not pending"
+        
+        # Check if offering team's league is in off-season
+        season = execute_query("""
+            SELECT * FROM season 
+            WHERE league_ID = %s AND is_started = TRUE AND is_finished = FALSE
+        """, [offer['league_ID']], fetch_one=True)
+        
+        if season:
+            return None, "Cannot complete transfer: The offering team's league season is in progress. Transfers are only allowed during off-season."
+        
+        # Complete the transfer
+        from .coach_model import CoachModel
+        return CoachModel._complete_transfer(offer)
+    
     # =====================================================
     # TRAINING ATTENDANCE STATISTICS
     # =====================================================

@@ -316,3 +316,84 @@ def get_training_attendance_stats(request):
         
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# MARKETPLACE (Full Access for Free Agents)
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['player'])
+def get_marketplace(request):
+    """
+    Get full marketplace status for player dashboard.
+    GET /api/player/marketplace
+    Returns different info based on player state:
+    - Free agent: can see offers, set market value
+    - Contracted: message to consult coach
+    """
+    try:
+        user = request.user
+        status, error = PlayerModel.get_marketplace_status(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(status)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['player'])
+def set_market_value(request):
+    """
+    Set player's market value (free agents only).
+    POST /api/player/market-value
+    Body: { "market_value": float }
+    """
+    try:
+        data = json.loads(request.body)
+        market_value = data.get('market_value')
+        
+        if not market_value:
+            return JsonResponse({'error': 'market_value required'}, status=400)
+        
+        user = request.user
+        result, error = PlayerModel.set_market_value(user['user_ID'], float(market_value))
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['player'])
+def accept_offer(request, offer_id):
+    """
+    Accept a marketplace offer (free agents only).
+    POST /api/player/offers/<offer_id>/accept
+    Validates off-season requirement.
+    """
+    try:
+        user = request.user
+        result, error = PlayerModel.accept_marketplace_offer(user['user_ID'], offer_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
