@@ -312,6 +312,12 @@ class CoachModel(BaseModel):
         offer_id = f"OFR{uuid.uuid4().hex[:8].upper()}"
         
         with connection.cursor() as cursor:
+            # Remove existing pending offers from this team for the same player to avoid duplicates/spam
+            cursor.execute("""
+                DELETE FROM transfer_offer
+                WHERE offering_team_ID = %s AND player_ID = %s AND status = 'pending'
+            """, [coach['team_ID'], player_id])
+
             cursor.execute("""
                 INSERT INTO transfer_offer (offer_ID, listing_ID, player_ID, offering_team_ID,
                                            offered_price, offered_wage, 

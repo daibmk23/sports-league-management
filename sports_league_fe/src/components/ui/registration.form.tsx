@@ -30,6 +30,95 @@ interface League {
   name: string;
 }
 
+const normalizeTeam = (
+  team: any,
+  missingRole?: Extract<Role, "coach" | "medical_staff">
+): Team | null => {
+  if (!team) return null;
+  const teamId =
+    team.team_id ?? team.team_ID ?? team.teamId ?? team.id;
+  const name = team.name ?? team.team_name ?? "";
+
+  if (!teamId) return null;
+
+  const normalized: Team = {
+    team_id: String(teamId),
+    name: String(name || `Team ${teamId}`),
+  };
+
+  const hasCoach =
+    typeof team.has_coach === "boolean"
+      ? team.has_coach
+      : missingRole === "coach"
+        ? false
+        : undefined;
+  const hasMedical =
+    typeof team.has_medical_staff === "boolean"
+      ? team.has_medical_staff
+      : missingRole === "medical_staff"
+        ? false
+        : undefined;
+
+  if (typeof hasCoach === "boolean") normalized.has_coach = hasCoach;
+  if (typeof hasMedical === "boolean")
+    normalized.has_medical_staff = hasMedical;
+
+  return normalized;
+};
+
+const normalizeTeamList = (
+  list: any,
+  missingRole?: Extract<Role, "coach" | "medical_staff">
+) => {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((team) => normalizeTeam(team, missingRole))
+    .filter((team): team is Team => Boolean(team));
+};
+
+const mergeTeamsById = (lists: Team[]) => {
+  const map = new Map<string, Team>();
+  lists.forEach((team) => {
+    if (!team.team_id) return;
+    const existing = map.get(team.team_id);
+    if (existing) {
+      map.set(team.team_id, {
+        ...existing,
+        ...team,
+        has_coach:
+          typeof team.has_coach === "boolean"
+            ? team.has_coach
+            : existing.has_coach,
+        has_medical_staff:
+          typeof team.has_medical_staff === "boolean"
+            ? team.has_medical_staff
+            : existing.has_medical_staff,
+      });
+    } else {
+      map.set(team.team_id, team);
+    }
+  });
+  return Array.from(map.values());
+};
+
+const normalizeLeagueList = (list: any): League[] => {
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((league) => {
+      const id =
+        league?.league_id ??
+        league?.league_ID ??
+        league?.id ??
+        league?.leagueId;
+      if (!id) return null;
+      return {
+        league_id: String(id),
+        name: String(league?.name ?? league?.league_name ?? ""),
+      };
+    })
+    .filter((league): league is League => Boolean(league));
+};
+
 function SearchableSelect({
   label,
   name,
@@ -136,6 +225,8 @@ export function RegistrationForm() {
   const router = useRouter();
 
   const [teams, setTeams] = useState<Team[]>([]);
+  const [coachTeams, setCoachTeams] = useState<Team[]>([]);
+  const [medicalTeams, setMedicalTeams] = useState<Team[]>([]);
   const [leagues, setLeagues] = useState<League[]>([]);
   const [loadingTeams, setLoadingTeams] = useState(false);
   const [loadingLeagues, setLoadingLeagues] = useState(false);
@@ -156,11 +247,43 @@ export function RegistrationForm() {
       const { default: api } = await import("@/lib/api");
       // Use the single endpoint that returns both teams and leagues
       const res = await api.get("/auth/registration-options");
-      setTeams(res.data?.teams || []);
-      setLeagues(res.data?.leagues || []);
+      const data = res.data || {};
+
+      // Backend returns { teams_need_coach, teams_need_medical }; keep compatibility if it ever returns a plain teams array.
+      const teamsPayload = data.teams ?? data;
+      const coachSource =
+        teamsPayload?.teams_need_coach ?? data?.teams_need_coach ?? [];
+      const medicalSource =
+        teamsPayload?.teams_need_medical ?? data?.teams_need_medical ?? [];
+
+      const normalizedCoachTeams = normalizeTeamList(coachSource, "coach");
+      const normalizedMedicalTeams = normalizeTeamList(
+        medicalSource,
+        "medical_staff"
+      );
+      const fallbackTeams = Array.isArray(teamsPayload)
+        ? normalizeTeamList(teamsPayload)
+        : [];
+
+      const mergedTeams = mergeTeamsById([
+        ...fallbackTeams,
+        ...normalizedCoachTeams,
+        ...normalizedMedicalTeams,
+      ]);
+
+      setTeams(mergedTeams);
+      setCoachTeams(
+        normalizedCoachTeams.length ? normalizedCoachTeams : mergedTeams
+      );
+      setMedicalTeams(
+        normalizedMedicalTeams.length ? normalizedMedicalTeams : mergedTeams
+      );
+      setLeagues(normalizeLeagueList(data?.leagues));
     } catch (err) {
       console.error("Failed to fetch registration options:", err);
       setTeams([]);
+      setCoachTeams([]);
+      setMedicalTeams([]);
       setLeagues([]);
     } finally {
       setLoadingTeams(false);
@@ -279,8 +402,12 @@ export function RegistrationForm() {
     }
   }
 
-  const teamsWithCoach = teams.filter(t => t.has_coach).map(t => t.team_id);
-  const teamsWithMedical = teams.filter(t => t.has_medical_staff).map(t => t.team_id);
+  const coachOptions = coachTeams.length ? coachTeams : teams;
+  const medicalOptions = medicalTeams.length ? medicalTeams : teams;
+  const teamsWithCoach = teams.filter((t) => t.has_coach).map((t) => t.team_id);
+  const teamsWithMedical = teams
+    .filter((t) => t.has_medical_staff)
+    .map((t) => t.team_id);
 
   return (
     <Card className="max-w-4xl mx-auto border-4 border-t-8 border-t-blue-600 shadow-xl">
@@ -406,7 +533,7 @@ export function RegistrationForm() {
                 <SearchableSelect
                   label="Select Team *"
                   name="team_id"
-                  options={teams}
+                  options={coachOptions}
                   placeholder={loadingTeams ? "Loading teams..." : "Search team..."}
                   valueKey="team_id"
                   labelKey="name"
@@ -464,7 +591,7 @@ export function RegistrationForm() {
                 <SearchableSelect
                   label="Select Team *"
                   name="team_id"
-                  options={teams}
+                  options={medicalOptions}
                   placeholder={loadingTeams ? "Loading teams..." : "Search team..."}
                   valueKey="team_id"
                   labelKey="name"
