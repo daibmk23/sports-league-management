@@ -17,13 +17,13 @@
 
 --
 -- Table structure for table `app_state`
---
+/* --
 --# copy dump into container (örnek)
 -- docker cp db_backups/sports_league_2025-12-14.sql sports_league_db:/tmp/sports_league.sql
 
 # restore inside container
 -- docker exec -i sports_league_db sh -c 'mysql -uroot -prootpassword sports_league < /tmp/sports_league.sql'
-
+ */
 DROP TABLE IF EXISTS `app_state`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
