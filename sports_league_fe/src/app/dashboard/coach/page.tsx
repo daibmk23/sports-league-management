@@ -432,8 +432,20 @@ export default function CoachDashboard() {
   const handleViewLineup = async (match: Match) => {
     setError('');
     try {
+      // Get token from user object (same as api.ts interceptor)
+      const userJson = localStorage.getItem('sport_league_user');
+      let token = '';
+      if (userJson) {
+        try {
+          const user = JSON.parse(userJson);
+          token = user.token || '';
+        } catch (e) {
+          console.error('Error parsing user token', e);
+        }
+      }
+
       const res = await fetch(`http://localhost:8000/api/coach/matches/${match.match_ID}/lineup/view`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('sport_league_token')}` }
+        headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to fetch lineup');
