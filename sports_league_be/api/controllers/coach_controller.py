@@ -35,6 +35,9 @@ def dashboard(request):
         # Get squad for player count
         squad = CoachModel.get_squad(coach['team_ID'])
         
+        # Get coach statistics including win rate
+        stats, _ = CoachModel.get_coach_stats(user['user_ID'])
+        
         return JsonResponse({
             'coach': {
                 'coach_ID': coach['coach_ID'],
@@ -48,6 +51,7 @@ def dashboard(request):
             },
             'team_budget': float(coach['budget']) if coach['budget'] else 0,
             'squad_count': len(squad) if squad else 0,
+            'statistics': stats or {},
             'upcoming_fixtures': fixtures[:5] if fixtures else []
         })
         
@@ -156,7 +160,7 @@ def list_player(request, player_id):
 
 
 @csrf_exempt
-@require_http_methods(["DELETE"])
+@require_http_methods(["POST", "DELETE"])
 @require_role(['coach'])
 def unlist_player(request, player_id):
     """
@@ -240,6 +244,134 @@ def accept_offer(request, offer_id):
         return JsonResponse({'error': str(e)}, status=500)
 
 
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_incoming_offers(request):
+    """
+    Get all pending offers on players this coach has listed for sale.
+    GET /api/coach/offers/incoming
+    """
+    try:
+        user = request.user
+        offers, error = CoachModel.get_incoming_offers(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'offers': offers})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_outgoing_offers(request):
+    """
+    Get all pending offers this coach has made (as buyer).
+    GET /api/coach/offers/outgoing
+    """
+    try:
+        user = request.user
+        offers, error = CoachModel.get_my_outgoing_offers(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'offers': offers})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['coach'])
+def cancel_offer(request, offer_id):
+    """
+    Cancel an offer that this coach's team has made (as buyer).
+    POST /api/coach/offers/<offer_id>/cancel
+    """
+    try:
+        user = request.user
+        result, error = CoachModel.cancel_my_offer(user['user_ID'], offer_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# TRANSFER ACTIVITIES
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_my_activities(request):
+    """
+    Get marketplace activity history for this coach.
+    GET /api/coach/activities?category=bought|sold
+    """
+    try:
+        user = request.user
+        category = request.GET.get('category')  # 'bought', 'sold', or None
+        
+        result, error = CoachModel.get_my_activities(user['user_ID'], category)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['coach'])
+def mark_activities_read(request):
+    """
+    Mark all activities as read for this coach.
+    POST /api/coach/activities/read
+    """
+    try:
+        user = request.user
+        CoachModel.mark_activities_read(user['user_ID'])
+        return JsonResponse({'success': True})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_transfer_window_status(request):
+    """
+    Get transfer window status for this coach's league.
+    GET /api/coach/transfer-status
+    """
+    try:
+        user = request.user
+        result, error = CoachModel.get_transfer_window_status(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
 # =====================================================
 # LINEUP MANAGEMENT
 # =====================================================
@@ -288,6 +420,27 @@ def submit_lineup(request, match_id):
         
     except json.JSONDecodeError:
         return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_lineup(request, match_id):
+    """
+    Get lineup for a match.
+    GET /api/coach/matches/<match_id>/lineup
+    """
+    try:
+        user = request.user
+        result, error = CoachModel.get_match_lineup(user['user_ID'], match_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
@@ -457,27 +610,6 @@ def update_training(request, training_id):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
-
-@csrf_exempt
-@require_http_methods(["DELETE", "POST"])
-@require_role(['coach'])
-def cancel_training(request, training_id):
-    """
-    Cancel a training session.
-    DELETE /api/coach/trainings/<training_id>
-    POST /api/coach/trainings/<training_id>/cancel
-    """
-    try:
-        user = request.user
-        result, error = CoachModel.cancel_training(user['user_ID'], training_id)
-        
-        if error:
-            return JsonResponse({'error': error}, status=400)
-        
-        return JsonResponse(result)
-        
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=500)
 
 
 @csrf_exempt

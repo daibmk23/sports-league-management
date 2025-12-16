@@ -316,3 +316,188 @@ class PlayerModel(BaseModel):
             'listing': listing,
             'offers': offers
         }, None
+    
+    @staticmethod
+    def set_market_value(user_id: str, market_value: float):
+        """
+        Set the player's market value (free agents only).
+        This becomes the asking price on their marketplace listing.
+        """
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        if player['team_ID']:
+            return None, "Only free agents can set their own market value. Your coach manages marketplace access."
+        
+        if market_value <= 0:
+            return None, "Market value must be positive"
+        
+        with connection.cursor() as cursor:
+            # Update player's market value
+            cursor.execute("""
+                UPDATE player SET market_value = %s WHERE player_ID = %s
+            """, [market_value, player['player_ID']])
+            
+            # Update any active listing's asking price
+            cursor.execute("""
+                UPDATE market_listing 
+                SET asking_price = %s 
+                WHERE player_ID = %s AND is_active = TRUE
+            """, [market_value, player['player_ID']])
+        
+        return {'success': True, 'market_value': market_value}, None
+    
+    @staticmethod
+    def get_marketplace_status(user_id: str):
+        """
+        Get marketplace status and appropriate message for player dashboard.
+        Returns:
+        - For free agents: listing info, offers, can set market value
+        - For contracted players: message to consult coach
+        """
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        # Contracted player - no marketplace access
+        if player['team_ID']:
+            return {
+                'has_team': True,
+                'can_access_marketplace': False,
+                'message': "You are under contract. Your coach manages marketplace access. Consult your coach for market value and transfer offers.",
+                'team_name': player['team_name'],
+                'listing': None,
+                'offers': []
+            }, None
+        
+        # Free agent - full marketplace access
+        listing = execute_query("""
+            SELECT * FROM market_listing
+            WHERE player_ID = %s AND is_active = TRUE
+        """, [player['player_ID']], fetch_one=True)
+        
+        # Get detailed offers with coach and team info
+        offers = []
+        if listing:
+            offers = execute_query("""
+                SELECT o.*, t.name as offering_team_name, t.budget as team_budget,
+                       l.name as league_name, u.user_name as coach_name
+                FROM transfer_offer o
+                JOIN team t ON o.offering_team_ID = t.team_ID
+                JOIN league l ON t.league_ID = l.league_ID
+                JOIN coach c ON c.team_ID = t.team_ID
+                JOIN user u ON c.user_ID = u.user_ID
+                WHERE o.player_ID = %s AND o.status = 'pending'
+                ORDER BY o.offered_price DESC
+            """, [player['player_ID']])
+        
+        return {
+            'has_team': False,
+            'can_access_marketplace': True,
+            'message': "You are a free agent. You can set your market value and review incoming offers.",
+            'market_value': float(player['market_value']) if player['market_value'] else 0,
+            'listing': listing,
+            'offers': offers or []
+        }, None
+    
+    @staticmethod
+    def accept_marketplace_offer(user_id: str, offer_id: str):
+        """
+        Accept a transfer offer (for free agents only).
+        Validates off-season requirement for the offering team's league.
+        """
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        if player['team_ID']:
+            return None, "You are not a free agent. Transfer offers are handled by your coach."
+        
+        offer = execute_query("""
+            SELECT o.*, t.name as team_name, t.league_ID
+            FROM transfer_offer o
+            JOIN team t ON o.offering_team_ID = t.team_ID
+            WHERE o.offer_ID = %s AND o.player_ID = %s AND o.status = 'pending'
+        """, [offer_id, player['player_ID']], fetch_one=True)
+        
+        if not offer:
+            return None, "Offer not found or not pending"
+        
+        # Check if offering team's league is in off-season
+        season = execute_query("""
+            SELECT * FROM season 
+            WHERE league_ID = %s AND is_started = TRUE AND is_finished = FALSE
+        """, [offer['league_ID']], fetch_one=True)
+        
+        if season:
+            return None, "Cannot complete transfer: The offering team's league season is in progress. Transfers are only allowed during off-season."
+        
+        # Complete the transfer
+        from .coach_model import CoachModel
+        return CoachModel._complete_transfer(offer)
+    
+    # =====================================================
+    # TRAINING ATTENDANCE STATISTICS
+    # =====================================================
+    
+    @staticmethod
+    def get_training_attendance_stats(user_id: str):
+        """
+        Get player's overall training attendance statistics (team-independent).
+        
+        Logic (CORRECTED):
+        - Only count trainings where the training date has PASSED
+        - Attended = tp.attended = TRUE (set by trigger after training date passes)
+        - Not Attended = declined or no_response (training date passed)
+        
+        Attendance % = attended / total_past_trainings
+        """
+        player = PlayerModel.get_player_by_user_id(user_id)
+        if not player:
+            return None, "Player not found"
+        
+        # Get system date to compare with training dates
+        sys_date = PlayerModel.get_system_date()
+        
+        # Only count trainings where the training date has passed
+        stats = execute_query("""
+            SELECT 
+                -- Total trainings that have passed (for this player)
+                COUNT(tp.participation_ID) as total_past_trainings,
+                -- Attended = trigger sets this to TRUE after training date passes for accepted
+                SUM(CASE WHEN tp.attended = TRUE THEN 1 ELSE 0 END) as attended_count,
+                -- Accepted count (for display, includes future)
+                SUM(CASE WHEN tp.status = 'accepted' THEN 1 ELSE 0 END) as accepted_count,
+                -- Declined count
+                SUM(CASE WHEN tp.status = 'declined' THEN 1 ELSE 0 END) as declined_count,
+                -- No response count (only past trainings)
+                SUM(CASE WHEN tp.status = 'no_response' THEN 1 ELSE 0 END) as no_response_count
+            FROM training_participation tp
+            JOIN training t ON tp.training_ID = t.training_ID
+            WHERE tp.player_ID = %s
+              AND (t.training_year < %s 
+                   OR (t.training_year = %s AND t.training_month < %s)
+                   OR (t.training_year = %s AND t.training_month = %s AND t.training_day <= %s))
+        """, [player['player_ID'],
+              sys_date['year'], sys_date['year'], sys_date['month'], 
+              sys_date['year'], sys_date['month'], sys_date['day']], fetch_one=True)
+        
+        total_past = int(stats['total_past_trainings'] or 0)
+        attended = int(stats['attended_count'] or 0)
+        accepted = int(stats['accepted_count'] or 0)
+        declined = int(stats['declined_count'] or 0)
+        no_response = int(stats['no_response_count'] or 0)
+        
+        # Attendance percentage based on past trainings only
+        attendance_percentage = (attended / total_past * 100) if total_past > 0 else 0
+        
+        return {
+            'total_invitations': total_past,
+            'attended_count': attended,
+            'accepted_count': accepted,
+            'declined_count': declined,
+            'no_response_count': no_response,
+            'attendance_percentage': round(attendance_percentage, 1)
+        }, None
+

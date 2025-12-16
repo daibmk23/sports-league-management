@@ -47,17 +47,15 @@ const SidebarItem: React.FC<SidebarItemProps> = ({
           flex items-center p-3 my-1
           rounded-lg cursor-pointer
           transition-colors duration-200
-          ${
-            active
-              ? "bg-blue-600 text-white shadow-md"
-              : "text-gray-600 hover:bg-gray-100"
+          ${active
+            ? "bg-blue-600 text-white shadow-md"
+            : "text-gray-600 hover:bg-gray-100"
           }
         `}
       >
         <Icon
-          className={`w-5 h-5 flex-shrink-0 ${
-            active ? "text-white" : "text-gray-500"
-          }`}
+          className={`w-5 h-5 flex-shrink-0 ${active ? "text-white" : "text-gray-500"
+            }`}
         />
         <span
           className={`
@@ -93,9 +91,8 @@ const SidebarProfile: React.FC<SidebarProfileProps> = ({
   return (
     <div className="border-t border-gray-200 mt-auto pt-4 pb-4 px-2">
       <div
-        className={`flex items-center ${
-          isExpanded ? "justify-between" : "justify-center"
-        }`}
+        className={`flex items-center ${isExpanded ? "justify-between" : "justify-center"
+          }`}
       >
         <div className="flex items-center overflow-hidden">
           <div className="flex-shrink-0 w-9 h-9 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center font-bold">
@@ -212,73 +209,73 @@ export default function DashboardLayout({
     icon: React.ElementType;
     roles: UserRole[];
   }[] = [
-    // Admin Links
-    {
-      text: "Admin Dashboard",
-      href: "/dashboard/admin",
-      icon: ShieldCheck,
-      roles: ["admin"],
-    },
-    {
-      text: "Current Matches & Fixtures",
-      href: "/dashboard/admin/matches",
-      icon: Calendar,
-      roles: ["admin"],
-    },
-    {
-      text: "Match Statistics",
-      href: "/dashboard/admin/match-stats",
-      icon: BarChart2,
-      roles: ["admin"],
-    },
-    {
-      text: "Player Statistics",
-      href: "/dashboard/admin/player-stats",
-      icon: Users,
-      roles: ["admin"],
-    },
-    {
-      text: "League Standings",
-      href: "/dashboard/admin/standings",
-      icon: Trophy,
-      roles: ["admin"],
-    },
-    // Coach Links
-    {
-      text: "Coach Dashboard",
-      href: "/dashboard/coach",
-      icon: ClipboardList,
-      roles: ["coach"],
-    },
-    // Player Links
-    {
-      text: "Player Dashboard",
-      href: "/dashboard/player-view",
-      icon: LayoutDashboard,
-      roles: ["player"],
-    },
-    // Medical Staff Links
-    {
-      text: "Medical Dashboard",
-      href: "/dashboard/medical-staff",
-      icon: User,
-      roles: ["medical_staff"],
-    },
-    // Referee Links
-    {
-      text: "Referee Dashboard",
-      href: "/dashboard/referee",
-      icon: Shield,
-      roles: ["referee"],
-    },
-    // Common Links
-    {
-      text: "League Standings",
-      href: "/dashboard/standings",
-      icon: Trophy,
-      roles: ["coach", "referee", "player", "medical_staff"],
-    },
-  ];
+      // Admin Links
+      {
+        text: "Admin Dashboard",
+        href: "/dashboard/admin",
+        icon: ShieldCheck,
+        roles: ["admin"],
+      },
+      {
+        text: "Current Matches & Fixtures",
+        href: "/dashboard/admin/matches",
+        icon: Calendar,
+        roles: ["admin"],
+      },
+      {
+        text: "Match Statistics",
+        href: "/dashboard/admin/match-stats",
+        icon: BarChart2,
+        roles: ["admin"],
+      },
+      {
+        text: "Player Statistics",
+        href: "/dashboard/admin/player-stats",
+        icon: Users,
+        roles: ["admin"],
+      },
+      {
+        text: "League Standings",
+        href: "/dashboard/admin/standings",
+        icon: Trophy,
+        roles: ["admin"],
+      },
+      // Coach Links
+      {
+        text: "Coach Dashboard",
+        href: "/dashboard/coach",
+        icon: ClipboardList,
+        roles: ["coach"],
+      },
+      // Player Links
+      {
+        text: "Player Dashboard",
+        href: "/dashboard/player",
+        icon: LayoutDashboard,
+        roles: ["player"],
+      },
+      // Medical Staff Links
+      {
+        text: "Medical Dashboard",
+        href: "/dashboard/medical-staff",
+        icon: User,
+        roles: ["medical_staff"],
+      },
+      // Referee Links
+      {
+        text: "Referee Dashboard",
+        href: "/dashboard/referee",
+        icon: Shield,
+        roles: ["referee"],
+      },
+      // Common Links
+      {
+        text: "League Standings",
+        href: "/dashboard/standings",
+        icon: Trophy,
+        roles: ["coach", "referee", "player", "medical_staff"],
+      },
+    ];
 
   const sidebarLinks = user
     ? allLinks.filter((link) => link.roles.includes(user.role))
@@ -300,9 +297,8 @@ export default function DashboardLayout({
       >
         <div className="flex items-center h-16 px-4 border-b border-gray-100">
           <div
-            className={`flex items-center gap-2 ${
-              isSidebarExpanded ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
-            }`}
+            className={`flex items-center gap-2 ${isSidebarExpanded ? "opacity-100" : "opacity-0 w-0 overflow-hidden"
+              }`}
           >
             <div className="bg-blue-600 p-1.5 rounded text-white">
               <Trophy className="w-5 h-5" />

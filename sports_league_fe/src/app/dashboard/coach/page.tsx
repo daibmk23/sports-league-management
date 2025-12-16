@@ -15,10 +15,10 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
-  Users, Calendar, ShoppingCart, LogOut, AlertCircle, CheckCircle, 
-  DollarSign, Trophy, TrendingUp, UserPlus, UserMinus, Send, X
+  Users, Calendar, ShoppingCart, LogOut, AlertCircle, CheckCircle,
+  DollarSign, Trophy, TrendingUp, UserPlus, UserMinus, Send, X, Tag, Check
 } from 'lucide-react';
-import { coachApi } from '@/lib/api-helpers';
+import { coachApi, adminApi } from '@/lib/api-helpers';
 
 interface Player {
   player_ID: string;
@@ -36,6 +36,11 @@ interface Player {
   injury_recovery_day?: number;
   injury_recovery_month?: number;
   injury_recovery_year?: number;
+  match_week?: number;
+  end_day?: number;
+  end_month?: number;
+  end_year?: number;
+  suspended_until_match?: string;
 }
 
 interface Match {
@@ -61,6 +66,7 @@ interface Match {
 interface MarketPlayer {
   player_ID: string;
   listing_ID?: string;
+  listed_by_team_ID?: string;
   player_name: string;
   position: string;
   age: number;
@@ -90,9 +96,11 @@ interface Training {
   description: string;
   duration_minutes: number;
   status: string;
+  is_cancelled?: boolean;
   total_invited?: number;
   accepted_count?: number;
   declined_count?: number;
+  no_response_count?: number;
   participants?: TrainingParticipant[];
 }
 
@@ -112,7 +120,9 @@ export default function CoachDashboard() {
   const [selectedMatch, setSelectedMatch] = useState<Match | null>(null);
   const [availablePlayers, setAvailablePlayers] = useState<Player[]>([]);
   const [selectedLineup, setSelectedLineup] = useState<string[]>([]);
-  
+  const [viewLineupMatch, setViewLineupMatch] = useState<Match | null>(null);
+  const [viewLineupData, setViewLineupData] = useState<any[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -129,8 +139,13 @@ export default function CoachDashboard() {
   const [selectedTrainingPlayers, setSelectedTrainingPlayers] = useState<string[]>([]);
   const [expandedTraining, setExpandedTraining] = useState<string | null>(null);
 
+  // Invite specific players (inline)
+  const [inviteTrainingId, setInviteTrainingId] = useState<string | null>(null);
+  const [specificInvitePlayers, setSpecificInvitePlayers] = useState<string[]>([]);
+
   const [user, setUser] = useState<any>(null);
   const [teamBudget, setTeamBudget] = useState<number>(0);
+  const [systemDate, setSystemDate] = useState<{ day: number; month: number; year: number } | null>(null);
 
   // Sell player modal
   const [sellModalPlayer, setSellModalPlayer] = useState<Player | null>(null);
@@ -140,7 +155,24 @@ export default function CoachDashboard() {
   const [buyModalPlayer, setBuyModalPlayer] = useState<MarketPlayer | null>(null);
   const [offerPrice, setOfferPrice] = useState('');
   const [offerWage, setOfferWage] = useState('');
-  const [contractYears, setContractYears] = useState('2');
+  const [contractEndDate, setContractEndDate] = useState('');
+
+  // Incoming offers (for players I listed for sale)
+  const [incomingOffers, setIncomingOffers] = useState<any[]>([]);
+
+  // Transfer activities log
+  const [transferActivities, setTransferActivities] = useState<any[]>([]);
+  const [activityCategory, setActivityCategory] = useState<'all' | 'bought' | 'sold'>('all');
+
+  // Outgoing offers (my pending offers on other players)
+  const [outgoingOffers, setOutgoingOffers] = useState<any[]>([]);
+  const [viewOfferPlayer, setViewOfferPlayer] = useState<any>(null);
+
+  // Transfer window status
+  const [transferWindowStatus, setTransferWindowStatus] = useState<any>(null);
+
+  // Modal error state (for displaying errors inside modals)
+  const [modalError, setModalError] = useState<string>('');
 
   useEffect(() => {
     const storedUser = localStorage.getItem('sport_league_user');
@@ -159,11 +191,13 @@ export default function CoachDashboard() {
       const dashboardRes = await coachApi.getDashboard();
       if (dashboardRes.coach) {
         setTeamBudget(dashboardRes.team_budget || dashboardRes.coach.budget || 0);
-        // Update user with team info
+        // Update user with team info INCLUDING team_ID
         setUser((prev: any) => ({
           ...prev,
+          team_ID: dashboardRes.coach.team_ID,  // Critical for marketplace filtering!
           role_data: {
             ...prev?.role_data,
+            team_ID: dashboardRes.coach.team_ID,
             team_name: dashboardRes.coach.team_name,
             budget: dashboardRes.team_budget || dashboardRes.coach.budget || 0
           }
@@ -193,6 +227,50 @@ export default function CoachDashboard() {
         setTrainings(trainingsRes.trainings || []);
       } catch (trainErr) {
         console.error('Failed to load trainings:', trainErr);
+      }
+
+      // Load system date
+      try {
+        const appState = await adminApi.getAppState();
+        setSystemDate({
+          day: appState.day,
+          month: appState.month,
+          year: appState.year
+        });
+      } catch (dateErr) {
+        console.error('Failed to load system date:', dateErr);
+      }
+
+      // Load incoming offers for listed players
+      try {
+        const offersRes = await coachApi.getIncomingOffers();
+        setIncomingOffers(offersRes.offers || []);
+      } catch (offersErr) {
+        console.error('Failed to load incoming offers:', offersErr);
+      }
+
+      // Load transfer activities
+      try {
+        const activitiesRes = await coachApi.getMyActivities();
+        setTransferActivities(activitiesRes.activities || []);
+      } catch (actErr) {
+        console.error('Failed to load transfer activities:', actErr);
+      }
+
+      // Load outgoing offers (my pending offers)
+      try {
+        const outgoingRes = await coachApi.getOutgoingOffers();
+        setOutgoingOffers(outgoingRes.offers || []);
+      } catch (outErr) {
+        console.error('Failed to load outgoing offers:', outErr);
+      }
+
+      // Load transfer window status
+      try {
+        const transferRes = await coachApi.getTransferWindowStatus();
+        setTransferWindowStatus(transferRes);
+      } catch (transferErr) {
+        console.error('Failed to load transfer status:', transferErr);
       }
     } catch (err: any) {
       console.error('Load data error:', err);
@@ -247,19 +325,6 @@ export default function CoachDashboard() {
     }
   };
 
-  const handleCancelTraining = async (trainingId: string) => {
-    if (!confirm('Are you sure you want to cancel this training session?')) return;
-    setError('');
-    setSuccess('');
-    try {
-      await coachApi.cancelTraining(trainingId);
-      setSuccess('Training cancelled');
-      loadTrainings();
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Failed to cancel training');
-    }
-  };
-
   const handleLoadTrainingParticipants = async (trainingId: string) => {
     if (expandedTraining === trainingId) {
       // Toggle off
@@ -269,8 +334,8 @@ export default function CoachDashboard() {
     try {
       const response = await coachApi.getTraining(trainingId);
       // Update the training in the list with its participants
-      setTrainings(prev => prev.map(t => 
-        t.training_ID === trainingId 
+      setTrainings(prev => prev.map(t =>
+        t.training_ID === trainingId
           ? { ...t, participants: response.participants || [] }
           : t
       ));
@@ -297,6 +362,34 @@ export default function CoachDashboard() {
     }
   };
 
+
+
+  const handleInviteSpecificPlayers = async () => {
+    if (!inviteTrainingId || specificInvitePlayers.length === 0) {
+      setError('Please select at least one player');
+      return;
+    }
+    setError('');
+    setSuccess('');
+    try {
+      await coachApi.invitePlayersToTraining(inviteTrainingId, specificInvitePlayers);
+      setSuccess(`${specificInvitePlayers.length} player(s) invited to training`);
+      setInviteTrainingId(null);
+      setSpecificInvitePlayers([]);
+      loadTrainings();
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to invite players');
+    }
+  };
+
+  const toggleSpecificInvitePlayer = (playerId: string) => {
+    if (specificInvitePlayers.includes(playerId)) {
+      setSpecificInvitePlayers(specificInvitePlayers.filter(id => id !== playerId));
+    } else {
+      setSpecificInvitePlayers([...specificInvitePlayers, playerId]);
+    }
+  };
+
   const toggleTrainingPlayerSelection = (playerId: string) => {
     if (selectedTrainingPlayers.includes(playerId)) {
       setSelectedTrainingPlayers(selectedTrainingPlayers.filter(id => id !== playerId));
@@ -313,7 +406,7 @@ export default function CoachDashboard() {
       setAvailablePlayers([]);
       return;
     }
-    
+
     setSelectedMatch(match);
     setSelectedLineup([]);
     try {
@@ -330,6 +423,22 @@ export default function CoachDashboard() {
       setSelectedLineup(selectedLineup.filter(id => id !== playerId));
     } else if (selectedLineup.length < 5) {
       setSelectedLineup([...selectedLineup, playerId]);
+    }
+  };
+
+  const handleViewLineup = async (match: Match) => {
+    setError('');
+    try {
+      const res = await fetch(`http://localhost:8000/api/coach/matches/${match.match_ID}/lineup/view`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('sport_league_token')}` }
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to fetch lineup');
+
+      setViewLineupMatch(match);
+      setViewLineupData(data.lineup || []);
+    } catch (err: any) {
+      setError(err.message);
     }
   };
 
@@ -367,12 +476,12 @@ export default function CoachDashboard() {
       });
   };
 
-  const handleUnlistPlayer = async (player: Player) => {
+  const handleUnlistPlayer = async (playerId: string) => {
     setError('');
     setSuccess('');
     try {
-      await coachApi.unlistPlayer(player.player_ID);
-      setSuccess(`${player.user_name} removed from market`);
+      await coachApi.unlistPlayer(playerId);
+      setSuccess(`Player removed from market`);
       loadData();
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to unlist player');
@@ -380,27 +489,62 @@ export default function CoachDashboard() {
   };
 
   const handleMakeOffer = () => {
-    if (!buyModalPlayer || !offerPrice || !offerWage || !contractYears) return;
+    if (!buyModalPlayer || !offerPrice || !offerWage || !contractEndDate) {
+      setModalError('Please fill in all fields');
+      return;
+    }
+    setModalError('');
     setError('');
     setSuccess('');
-    coachApi.makeOffer(
+
+    // Parse the contract end date manually to avoid timezone issues
+    const [endYear, endMonth, endDay] = contractEndDate.split('-').map(Number);
+
+    coachApi.makeOfferWithDates(
       buyModalPlayer.player_ID,
       parseFloat(offerPrice),
       parseFloat(offerWage),
-      parseInt(contractYears),
-      buyModalPlayer.listing_ID  // Pass listing_ID if available
+      endDay,
+      endMonth,
+      endYear,
+      buyModalPlayer.listing_ID
     )
       .then(() => {
         setSuccess(`Offer sent for ${buyModalPlayer.player_name}`);
         setBuyModalPlayer(null);
         setOfferPrice('');
         setOfferWage('');
-        setContractYears('2');
+        setContractEndDate('');
+        setModalError('');
         loadData();
       })
       .catch((err: any) => {
-        setError(err.response?.data?.error || 'Failed to make offer');
+        setModalError(err.response?.data?.error || 'Failed to make offer');
       });
+  };
+
+  const handleAcceptIncomingOffer = async (offerId: string) => {
+    setError('');
+    setSuccess('');
+    try {
+      await coachApi.respondToOffer(offerId, true);
+      setSuccess('Offer accepted! Transfer completed.');
+      loadData();
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to accept offer');
+    }
+  };
+
+  const handleRejectIncomingOffer = async (offerId: string) => {
+    setError('');
+    setSuccess('');
+    try {
+      await coachApi.respondToOffer(offerId, false);
+      setSuccess('Offer rejected.');
+      loadData();
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to reject offer');
+    }
   };
 
   const getPlayerAvailability = (player: Player) => {
@@ -411,9 +555,18 @@ export default function CoachDashboard() {
       return { available: false, reason: `Injured (${player.injury_description || 'Unknown injury'}) - Recovery: ${recoveryDate}` };
     }
     if (player.is_suspended) {
-      return { available: false, reason: 'Suspended' };
+      const matchDate = player.suspended_until_match || 'next match';
+      return { available: false, reason: `Suspended (Red Card) - Cannot play in match on ${matchDate}` };
     }
     return { available: true, reason: '' };
+  };
+
+  // Check if training date is in the past based on system date
+  const isTrainingCompleted = (training: Training) => {
+    if (!systemDate) return false;
+    const trainingDate = new Date(training.training_year, training.training_month - 1, training.training_day);
+    const sysDate = new Date(systemDate.year, systemDate.month - 1, systemDate.day);
+    return trainingDate < sysDate;
   };
 
   const handleLogout = () => {
@@ -503,8 +656,8 @@ export default function CoachDashboard() {
                 <CardContent className="pt-4">
                   <div className="mb-4 p-3 bg-blue-50 rounded flex justify-between items-center">
                     <p className="text-sm font-medium">Selected: {selectedLineup.length}/5 players</p>
-                    <Button 
-                      onClick={handleSubmitLineup} 
+                    <Button
+                      onClick={handleSubmitLineup}
                       disabled={selectedLineup.length !== 5}
                       size="sm"
                     >
@@ -517,24 +670,29 @@ export default function CoachDashboard() {
                       {availablePlayers.map((player) => {
                         const availability = getPlayerAvailability(player);
                         const isSelected = selectedLineup.includes(player.player_ID);
+                        const isSuspended = player.is_suspended;
                         return (
-                          <div 
-                            key={player.player_ID} 
-                            className={`p-3 border rounded-lg cursor-pointer transition-all ${
-                              isSelected ? 'border-blue-500 bg-blue-50' : 
-                              !availability.available ? 'border-gray-200 bg-gray-100 opacity-50' : 
-                              'border-gray-200 hover:border-blue-300'
-                            }`}
+                          <div
+                            key={player.player_ID}
+                            className={`p-3 border rounded-lg transition-all ${isSelected ? 'border-blue-500 bg-blue-50 cursor-pointer' :
+                              !availability.available ? 'border-red-200 bg-red-50 opacity-60 cursor-not-allowed' :
+                                'border-gray-200 hover:border-blue-300 cursor-pointer'
+                              }`}
                             onClick={() => availability.available && togglePlayerInLineup(player.player_ID)}
+                            title={!availability.available ? (isSuspended ? 'This player is suspended due to red card' : 'This player is injured') : ''}
                           >
                             <div className="flex items-center justify-between">
                               <div>
-                                <p className="font-medium text-sm">{player.user_name}</p>
+                                <p className={`font-medium text-sm ${!availability.available ? 'line-through text-gray-500' : ''}`}>
+                                  {player.user_name}
+                                </p>
                                 <p className="text-xs text-gray-500">{player.position}</p>
                               </div>
                               {isSelected && <CheckCircle className="h-5 w-5 text-blue-500" />}
                               {!availability.available && (
-                                <Badge variant="destructive" className="text-xs">{player.is_injured ? 'Injured' : 'Suspended'}</Badge>
+                                <Badge variant="destructive" className="text-xs">
+                                  {isSuspended ? '🟥 Red Card' : '🏥 Injured'}
+                                </Badge>
                               )}
                             </div>
                           </div>
@@ -560,13 +718,13 @@ export default function CoachDashboard() {
                   {upcomingMatches.length > 0 ? (
                     <div className="space-y-3">
                       {upcomingMatches.map((match) => {
-                        const needsLineup = (match.is_home && !match.home_lineup_submitted) || 
-                                           (!match.is_home && !match.away_lineup_submitted);
+                        const needsLineup = (match.is_home && !match.home_lineup_submitted) ||
+                          (!match.is_home && !match.away_lineup_submitted);
                         const isCurrentlySelected = selectedMatch?.match_ID === match.match_ID;
-                        
+
                         return (
-                          <div 
-                            key={match.match_ID} 
+                          <div
+                            key={match.match_ID}
                             className={`p-3 border rounded-lg ${isCurrentlySelected ? 'border-blue-500 bg-blue-50' : ''}`}
                           >
                             <div className="flex justify-between items-center mb-2">
@@ -580,8 +738,8 @@ export default function CoachDashboard() {
                               {match.stadium_name && ` • ${match.stadium_name}`}
                             </div>
                             {needsLineup && (
-                              <Button 
-                                size="sm" 
+                              <Button
+                                size="sm"
                                 variant={isCurrentlySelected ? 'default' : 'outline'}
                                 onClick={() => handleSelectMatchForLineup(match)}
                               >
@@ -599,8 +757,8 @@ export default function CoachDashboard() {
                     </div>
                   ) : (
                     <p className="text-gray-500">
-                      {matches.length === 0 
-                        ? 'No matches found. The season may not have started yet.' 
+                      {matches.length === 0
+                        ? 'No matches found. The season may not have started yet.'
                         : 'No upcoming matches - all matches have been played.'}
                     </p>
                   )}
@@ -611,66 +769,80 @@ export default function CoachDashboard() {
                 <CardHeader>
                   <CardTitle className="flex items-center">
                     <Users className="h-5 w-5 mr-2" />
-                  Squad Overview
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Total Players</span>
-                    <span className="font-bold">{squad.length}</span>
+                    Squad Overview
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Total Players</span>
+                      <span className="font-bold">{squad.length}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Injured</span>
+                      <span className="font-bold text-red-500">
+                        {squad.filter(p => p.is_injured).length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Suspended</span>
+                      <span className="font-bold text-orange-500">
+                        {squad.filter(p => p.is_suspended).length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Listed for Sale</span>
+                      <span className="font-bold">{squad.filter(p => p.is_listed).length}</span>
+                    </div>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Injured</span>
-                    <span className="font-bold text-red-500">
-                      {squad.filter(p => p.is_injured).length}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Suspended</span>
-                    <span className="font-bold text-orange-500">
-                      {squad.filter(p => p.is_suspended).length}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">Listed for Sale</span>
-                    <span className="font-bold">{squad.filter(p => p.is_listed).length}</span>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+                </CardContent>
+              </Card>
+            </div>
           </div>
         )}
 
         {activeTab === 'squad' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                <span className="flex items-center">
-                  <Users className="h-5 w-5 mr-2" />
-                  My Squad ({squad.length} players)
-                </span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Position</TableHead>
-                    <TableHead>Age</TableHead>
-                    <TableHead>Nationality</TableHead>
-                    <TableHead>Market Value</TableHead>
-                    <TableHead>Wage</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {squad.map((player) => {
-                    const availability = getPlayerAvailability(player);
-                    return (
+          <div className="space-y-4">
+            {/* Transfer Window Banner */}
+            {transferWindowStatus && !transferWindowStatus.is_open && (
+              <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 flex items-center gap-3">
+                <AlertCircle className="h-5 w-5 text-yellow-600" />
+                <div>
+                  <p className="font-semibold text-yellow-800">Transfer Window Closed</p>
+                  <p className="text-sm text-yellow-700">
+                    Match season is in progress. You cannot sell team players until the season ends.
+                    Free agents and players from other leagues in transfer season are still available in the Market tab.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Available Players */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between">
+                  <span className="flex items-center text-green-600">
+                    <Users className="h-5 w-5 mr-2" />
+                    Available Players ({squad.filter(p => getPlayerAvailability(p).available).length})
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Position</TableHead>
+                      <TableHead>Age</TableHead>
+                      <TableHead>Nationality</TableHead>
+                      <TableHead>Market Value</TableHead>
+                      <TableHead>Wage</TableHead>
+                      <TableHead>Contract End</TableHead>
+                      <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {squad.filter(p => getPlayerAvailability(p).available).map((player) => (
                       <TableRow key={player.player_ID}>
                         <TableCell className="font-medium">{player.user_name}</TableCell>
                         <TableCell>{player.position}</TableCell>
@@ -678,37 +850,32 @@ export default function CoachDashboard() {
                         <TableCell>{player.nationality}</TableCell>
                         <TableCell>${player.market_value?.toLocaleString() || 0}</TableCell>
                         <TableCell>${player.wage?.toLocaleString() || 0}/yr</TableCell>
-                        <TableCell>
-                          {!availability.available ? (
-                            <Badge variant="destructive" title={availability.reason}>
-                              {player.is_injured ? 'Injured' : 'Suspended'}
-                            </Badge>
-                          ) : (
-                            <Badge variant="default">Available</Badge>
-                          )}
-                          {player.is_listed && (
-                            <Badge variant="outline" className="ml-1">On Market</Badge>
-                          )}
-                        </TableCell>
+                        <TableCell>{player.end_day}/{player.end_month}/{player.end_year}</TableCell>
                         <TableCell>
                           <div className="flex gap-1">
                             {!player.is_listed ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setSellModalPlayer(player);
-                                  setSellPrice(player.market_value?.toString() || '');
-                                }}
-                              >
-                                <DollarSign className="h-3 w-3 mr-1" />
-                                Sell
-                              </Button>
+                              transferWindowStatus?.can_sell_team_players !== false ? (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setSellModalPlayer(player);
+                                    setSellPrice(player.market_value?.toString() || '');
+                                  }}
+                                >
+                                  <DollarSign className="h-3 w-3 mr-1" />
+                                  Sell
+                                </Button>
+                              ) : (
+                                <Badge variant="secondary" className="text-gray-500">
+                                  Season Active
+                                </Badge>
+                              )
                             ) : (
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => handleUnlistPlayer(player)}
+                                onClick={() => handleUnlistPlayer(player.player_ID)}
                               >
                                 <X className="h-3 w-3 mr-1" />
                                 Cancel
@@ -717,12 +884,59 @@ export default function CoachDashboard() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+
+            {/* Unavailable Players */}
+            {squad.filter(p => !getPlayerAvailability(p).available).length > 0 && (
+              <Card className="border-red-200">
+                <CardHeader>
+                  <CardTitle className="flex items-center justify-between">
+                    <span className="flex items-center text-red-600">
+                      <AlertCircle className="h-5 w-5 mr-2" />
+                      Unavailable Players ({squad.filter(p => !getPlayerAvailability(p).available).length})
+                    </span>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Name</TableHead>
+                        <TableHead>Position</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Contract End</TableHead>
+                        <TableHead>Reason</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {squad.filter(p => !getPlayerAvailability(p).available).map((player) => {
+                        const availability = getPlayerAvailability(player);
+                        return (
+                          <TableRow key={player.player_ID} className="bg-red-50">
+                            <TableCell className="font-medium">{player.user_name}</TableCell>
+                            <TableCell>{player.position}</TableCell>
+                            <TableCell>
+                              <Badge variant="destructive">
+                                {player.is_injured ? 'Injured' : player.is_suspended ? 'Suspended' : 'Unavailable'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>{player.end_day}/{player.end_month}/{player.end_year}</TableCell>
+                            <TableCell className="text-sm text-red-600">
+                              {availability.reason}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            )}
+          </div>
         )}
 
         {activeTab === 'matches' && (
@@ -821,8 +1035,13 @@ export default function CoachDashboard() {
                             (!match.home_lineup_submitted && match.is_home) ||
                             (!match.away_lineup_submitted && !match.is_home)
                           ) && (
-                            <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
-                              Submit Lineup
+                              <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
+                                Submit Lineup
+                              </Button>
+                            )}
+                          {((match.home_lineup_submitted && match.is_home) || (match.away_lineup_submitted && !match.is_home)) && (
+                            <Button size="sm" variant="outline" onClick={() => handleViewLineup(match)}>
+                              View Lineup
                             </Button>
                           )}
                           {match.status === 'completed' && (
@@ -845,56 +1064,272 @@ export default function CoachDashboard() {
         )}
 
         {activeTab === 'market' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center">
-                <ShoppingCart className="h-5 w-5 mr-2" />
-                Transfer Market ({marketPlayers.length} players available)
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Player</TableHead>
-                    <TableHead>Position</TableHead>
-                    <TableHead>Age</TableHead>
-                    <TableHead>Nationality</TableHead>
-                    <TableHead>Current Team</TableHead>
-                    <TableHead>Market Value</TableHead>
-                    <TableHead>Asking Price</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {marketPlayers.map((player) => (
-                    <TableRow key={player.player_ID}>
-                      <TableCell className="font-medium">{player.player_name}</TableCell>
-                      <TableCell>{player.position}</TableCell>
-                      <TableCell>{player.age}</TableCell>
-                      <TableCell>{player.nationality}</TableCell>
-                      <TableCell>{player.current_team_name || 'Free Agent'}</TableCell>
-                      <TableCell>${player.market_value?.toLocaleString() || 0}</TableCell>
-                      <TableCell className="font-bold">${player.asking_price?.toLocaleString() || 0}</TableCell>
-                      <TableCell>
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setBuyModalPlayer(player);
-                            setOfferPrice(player.asking_price?.toString() || '');
-                            setOfferWage('50000');
-                          }}
+          <div className="space-y-6">
+            {/* My Listed Players Section */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <Tag className="h-5 w-5 mr-2" />
+                  My Listed Players ({marketPlayers.filter(p => p.listed_by_team_ID === user?.team_ID).length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {marketPlayers.filter(p => p.listed_by_team_ID === user?.team_ID).length > 0 ? (
+                  <div className="space-y-4">
+                    {marketPlayers.filter(p => p.listed_by_team_ID === user?.team_ID).map((player) => {
+                      const playerOffers = incomingOffers.filter(o => o.player_ID === player.player_ID);
+                      return (
+                        <div key={player.player_ID} className="border rounded-lg p-4">
+                          <div className="flex justify-between items-start mb-3">
+                            <div>
+                              <h4 className="font-bold">{player.player_name}</h4>
+                              <p className="text-sm text-gray-600">{player.position} • Age: {player.age}</p>
+                              <p className="text-sm text-gray-500">Asking Price: <span className="font-bold text-green-600">${player.asking_price?.toLocaleString()}</span></p>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleUnlistPlayer(player.player_ID)}
+                            >
+                              <X className="h-3 w-3 mr-1" />
+                              Cancel Listing
+                            </Button>
+                          </div>
+
+                          {/* Incoming Offers for this player */}
+                          {playerOffers.length > 0 ? (
+                            <div className="mt-3 bg-blue-50 p-3 rounded">
+                              <h5 className="font-semibold text-blue-800 mb-2">📩 Incoming Buy Offers ({playerOffers.length})</h5>
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>Offering Team</TableHead>
+                                    <TableHead>Coach</TableHead>
+                                    <TableHead>Offer Price</TableHead>
+                                    <TableHead>Wage Offer</TableHead>
+                                    <TableHead>Contract End</TableHead>
+                                    <TableHead>Actions</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {playerOffers.map((offer: any) => (
+                                    <TableRow key={offer.offer_ID} className="bg-white">
+                                      <TableCell className="font-medium">{offer.offering_team_name}</TableCell>
+                                      <TableCell>{offer.buyer_coach_name}</TableCell>
+                                      <TableCell className="font-bold text-green-600">${offer.offered_price?.toLocaleString()}</TableCell>
+                                      <TableCell>${offer.offered_wage?.toLocaleString()}/yr</TableCell>
+                                      <TableCell>{offer.contract_end_day}/{offer.contract_end_month}/{offer.contract_end_year}</TableCell>
+                                      <TableCell>
+                                        <div className="flex gap-2">
+                                          <Button
+                                            size="sm"
+                                            onClick={() => handleAcceptIncomingOffer(offer.offer_ID)}
+                                          >
+                                            <Check className="h-3 w-3 mr-1" />
+                                            Accept
+                                          </Button>
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => handleRejectIncomingOffer(offer.offer_ID)}
+                                          >
+                                            <X className="h-3 w-3 mr-1" />
+                                            Reject
+                                          </Button>
+                                        </div>
+                                      </TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </div>
+                          ) : (
+                            <p className="text-sm text-gray-500 mt-2 italic">No incoming offers yet</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-center text-gray-500 py-4">You have no players listed for sale</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Available Players Section */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <ShoppingCart className="h-5 w-5 mr-2" />
+                  Available Players ({marketPlayers.filter(p => p.listed_by_team_ID !== user?.team_ID).length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {marketPlayers.filter(p => p.listed_by_team_ID !== user?.team_ID).length > 0 ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Player</TableHead>
+                        <TableHead>Position</TableHead>
+                        <TableHead>Age</TableHead>
+                        <TableHead>Nationality</TableHead>
+                        <TableHead>Current Team</TableHead>
+                        <TableHead>Market Value</TableHead>
+                        <TableHead>Asking Price</TableHead>
+                        <TableHead>Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {marketPlayers.filter(p => p.listed_by_team_ID !== user?.team_ID).map((player) => (
+                        <TableRow key={player.player_ID}>
+                          <TableCell className="font-medium">{player.player_name}</TableCell>
+                          <TableCell>{player.position}</TableCell>
+                          <TableCell>{player.age}</TableCell>
+                          <TableCell>{player.nationality}</TableCell>
+                          <TableCell>{player.current_team_name || 'Free Agent'}</TableCell>
+                          <TableCell>${player.market_value?.toLocaleString() || 0}</TableCell>
+                          <TableCell className="font-bold">${player.asking_price?.toLocaleString() || 0}</TableCell>
+                          <TableCell>
+                            {(() => {
+                              const existingOffer = outgoingOffers.find(o => o.player_ID === player.player_ID);
+                              if (existingOffer) {
+                                return (
+                                  <div className="flex flex-col gap-1">
+                                    <Button
+                                      size="sm"
+                                      className="bg-green-600 hover:bg-green-700"
+                                      onClick={() => setViewOfferPlayer({ ...player, offer: existingOffer })}
+                                    >
+                                      <CheckCircle className="h-3 w-3 mr-1" />
+                                      Offer Made
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setBuyModalPlayer(player);
+                                        setOfferPrice(player.asking_price?.toString() || '');
+                                        setOfferWage('50000');
+                                        const futureDate = new Date();
+                                        futureDate.setFullYear(futureDate.getFullYear() + 2);
+                                        setContractEndDate(futureDate.toISOString().split('T')[0]);
+                                      }}
+                                    >
+                                      <UserPlus className="h-3 w-3 mr-1" />
+                                      New Offer
+                                    </Button>
+                                  </div>
+                                );
+                              }
+                              return (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setBuyModalPlayer(player);
+                                    setOfferPrice(player.asking_price?.toString() || '');
+                                    setOfferWage('50000');
+                                    const futureDate = new Date();
+                                    futureDate.setFullYear(futureDate.getFullYear() + 2);
+                                    setContractEndDate(futureDate.toISOString().split('T')[0]);
+                                  }}
+                                >
+                                  <UserPlus className="h-3 w-3 mr-1" />
+                                  Make Offer
+                                </Button>
+                              );
+                            })()}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <p className="text-center text-gray-500 py-4">No players available on market</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* My Activities Section */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between">
+                  <div className="flex items-center">
+                    <TrendingUp className="h-5 w-5 mr-2" />
+                    My Activities ({transferActivities.length})
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant={activityCategory === 'all' ? 'default' : 'outline'}
+                      onClick={() => setActivityCategory('all')}
+                    >
+                      All
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={activityCategory === 'bought' ? 'default' : 'outline'}
+                      onClick={() => setActivityCategory('bought')}
+                    >
+                      Bought
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={activityCategory === 'sold' ? 'default' : 'outline'}
+                      onClick={() => setActivityCategory('sold')}
+                    >
+                      Sold
+                    </Button>
+                  </div>
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {transferActivities.filter(a => {
+                  if (activityCategory === 'all') return true;
+                  if (activityCategory === 'bought') return ['offer_accepted', 'offer_rejected', 'offer_cancelled', 'listing_cancelled'].includes(a.activity_type);
+                  if (activityCategory === 'sold') return a.activity_type === 'player_sold';
+                  return true;
+                }).length > 0 ? (
+                  <div className="space-y-3">
+                    {transferActivities
+                      .filter(a => {
+                        if (activityCategory === 'all') return true;
+                        if (activityCategory === 'bought') return ['offer_accepted', 'offer_rejected', 'offer_cancelled', 'listing_cancelled'].includes(a.activity_type);
+                        if (activityCategory === 'sold') return a.activity_type === 'player_sold';
+                        return true;
+                      })
+                      .map((activity: any) => (
+                        <div
+                          key={activity.activity_ID}
+                          className={`p-3 rounded-lg border ${activity.is_read ? 'bg-gray-50' : 'bg-blue-50 border-blue-200'}`}
                         >
-                          <UserPlus className="h-3 w-3 mr-1" />
-                          Make Offer
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
+                          <div className="flex justify-between items-start">
+                            <div>
+                              <p className="text-sm">{activity.message}</p>
+                              <p className="text-xs text-gray-500 mt-1">
+                                {activity.activity_day}/{activity.activity_month}/{activity.activity_year}
+                              </p>
+                            </div>
+                            <Badge variant={
+                              activity.activity_type === 'offer_accepted' ? 'default' :
+                                activity.activity_type === 'player_sold' ? 'secondary' :
+                                  'destructive'
+                            }>
+                              {activity.activity_type === 'offer_accepted' ? '✅ Bought' :
+                                activity.activity_type === 'player_sold' ? '💰 Sold' :
+                                  activity.activity_type === 'offer_rejected' ? '❌ Rejected' :
+                                    activity.activity_type === 'offer_cancelled' ? '🚫 Cancelled' :
+                                      '📴 Listing Cancelled'}
+                            </Badge>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                ) : (
+                  <p className="text-center text-gray-500 py-4">No transfer activities yet</p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
         )}
 
         {activeTab === 'standings' && (
@@ -1024,7 +1459,7 @@ export default function CoachDashboard() {
                 </Card>
               ) : (
                 trainings.map((training) => (
-                  <Card key={training.training_ID} className={training.is_cancelled ? 'opacity-50' : ''}>
+                  <Card key={training.training_ID}>
                     <CardHeader>
                       <div className="flex justify-between items-start">
                         <div>
@@ -1034,28 +1469,56 @@ export default function CoachDashboard() {
                             {training.is_cancelled && (
                               <span className="bg-red-100 text-red-800 text-xs px-2 py-1 rounded">Cancelled</span>
                             )}
+                            {isTrainingCompleted(training) && !training.is_cancelled && (
+                              <span className="bg-green-100 text-green-800 text-xs px-2 py-1 rounded flex items-center gap-1">
+                                <CheckCircle className="h-3 w-3" />
+                                Training Completed
+                              </span>
+                            )}
                           </CardTitle>
                           <p className="text-gray-500 mt-1">
                             {training.training_day}/{training.training_month}/{training.training_year} at {training.training_time}
                           </p>
                         </div>
-                        <div className="flex gap-2">
-                          {!training.is_cancelled && (
+                        <div className="flex gap-2 flex-wrap">
+                          {/* Show invite buttons only for future trainings */}
+                          {!isTrainingCompleted(training) && !training.is_cancelled && (
                             <>
-                              <Button 
-                                size="sm" 
+                              <Button
+                                size="sm"
                                 onClick={() => handleInviteAllPlayers(training.training_ID)}
                               >
-                                Invite All Players
+                                <UserPlus className="h-4 w-4 mr-1" />
+                                Invite All
                               </Button>
-                              <Button 
-                                size="sm" 
-                                variant="outline"
-                                onClick={() => handleCancelTraining(training.training_ID)}
+                              <Button
+                                size="sm"
+                                variant={inviteTrainingId === training.training_ID ? "default" : "secondary"}
+                                onClick={() => {
+                                  if (inviteTrainingId === training.training_ID) {
+                                    setInviteTrainingId(null);
+                                    setSpecificInvitePlayers([]);
+                                  } else {
+                                    setInviteTrainingId(training.training_ID);
+                                    setSpecificInvitePlayers([]);
+                                  }
+                                }}
                               >
-                                Cancel
+                                <Users className="h-4 w-4 mr-1" />
+                                {inviteTrainingId === training.training_ID ? 'Cancel' : 'Invite Specific'}
                               </Button>
                             </>
+                          )}
+                          {/* Show Attendance Details button for completed trainings */}
+                          {isTrainingCompleted(training) && !training.is_cancelled && (training.total_invited ?? 0) > 0 && (
+                            <Button
+                              size="sm"
+                              variant={expandedTraining === training.training_ID ? "default" : "outline"}
+                              onClick={() => handleLoadTrainingParticipants(training.training_ID)}
+                            >
+                              <Users className="h-4 w-4 mr-1" />
+                              {expandedTraining === training.training_ID ? 'Hide Details' : 'Attendance Details'}
+                            </Button>
                           )}
                         </div>
                       </div>
@@ -1067,7 +1530,7 @@ export default function CoachDashboard() {
                       {training.duration_minutes && (
                         <p className="text-sm text-gray-500 mb-4">Duration: {training.duration_minutes} minutes</p>
                       )}
-                      
+
                       {/* Attendance Summary */}
                       {(training.total_invited ?? 0) > 0 && (
                         <div className="mb-4 flex flex-wrap gap-4 text-sm">
@@ -1080,11 +1543,16 @@ export default function CoachDashboard() {
                           <span className="bg-red-100 text-red-800 px-3 py-1 rounded">
                             ✗ Declined: {training.declined_count || 0}
                           </span>
+                          {(training.no_response_count || 0) > 0 && (
+                            <span className="bg-gray-200 text-gray-700 px-3 py-1 rounded">
+                              ⚠ No Response: {training.no_response_count}
+                            </span>
+                          )}
                           <span className="bg-yellow-100 text-yellow-800 px-3 py-1 rounded">
-                            ⏳ Pending: {(training.total_invited || 0) - (training.accepted_count || 0) - (training.declined_count || 0)}
+                            ⏳ Pending: {(training.total_invited || 0) - (training.accepted_count || 0) - (training.declined_count || 0) - (training.no_response_count || 0)}
                           </span>
-                          <Button 
-                            size="sm" 
+                          <Button
+                            size="sm"
                             variant="outline"
                             onClick={() => handleLoadTrainingParticipants(training.training_ID)}
                           >
@@ -1092,26 +1560,112 @@ export default function CoachDashboard() {
                           </Button>
                         </div>
                       )}
-                      
+
                       {/* Participants (shown when expanded) */}
                       {expandedTraining === training.training_ID && training.participants && training.participants.length > 0 && (
-                        <div>
-                          <h4 className="font-semibold mb-2">Invited Players ({training.participants.length})</h4>
-                          <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                            {training.participants.map((p) => (
-                              <div 
-                                key={p.player_ID} 
-                                className={`p-2 rounded text-sm flex justify-between items-center ${
-                                  p.status === 'accepted' ? 'bg-green-100 text-green-800' :
-                                  p.status === 'declined' ? 'bg-red-100 text-red-800' :
-                                  'bg-gray-100 text-gray-600'
-                                }`}
-                              >
-                                <span>{p.user_name}</span>
-                                <span className="capitalize text-xs">{p.status}</span>
+                        <div className="mb-4 space-y-4">
+                          <h4 className="font-semibold">Attendance Details ({training.participants.length} players)</h4>
+
+                          {/* Accepted Players */}
+                          {training.participants.filter(p => p.status === 'accepted').length > 0 && (
+                            <div>
+                              <h5 className="text-sm font-medium text-green-700 mb-2 flex items-center gap-1">
+                                <CheckCircle className="h-4 w-4" />
+                                Accepted ({training.participants.filter(p => p.status === 'accepted').length})
+                              </h5>
+                              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                {training.participants.filter(p => p.status === 'accepted').map((p) => (
+                                  <div key={p.player_ID} className="p-2 rounded text-sm bg-green-100 text-green-800 flex justify-between items-center">
+                                    <span>{p.user_name}</span>
+                                    <span className="text-xs">{p.position}</span>
+                                  </div>
+                                ))}
                               </div>
-                            ))}
+                            </div>
+                          )}
+
+                          {/* Declined Players */}
+                          {training.participants.filter(p => p.status === 'declined').length > 0 && (
+                            <div>
+                              <h5 className="text-sm font-medium text-red-700 mb-2 flex items-center gap-1">
+                                <X className="h-4 w-4" />
+                                Declined ({training.participants.filter(p => p.status === 'declined').length})
+                              </h5>
+                              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                {training.participants.filter(p => p.status === 'declined').map((p) => (
+                                  <div key={p.player_ID} className="p-2 rounded text-sm bg-red-100 text-red-800 flex justify-between items-center">
+                                    <span>{p.user_name}</span>
+                                    <span className="text-xs">{p.position}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* No Response Players */}
+                          {training.participants.filter(p => p.status !== 'accepted' && p.status !== 'declined').length > 0 && (
+                            <div>
+                              <h5 className="text-sm font-medium text-gray-600 mb-2 flex items-center gap-1">
+                                <AlertCircle className="h-4 w-4" />
+                                No Response ({training.participants.filter(p => p.status !== 'accepted' && p.status !== 'declined').length})
+                              </h5>
+                              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                                {training.participants.filter(p => p.status !== 'accepted' && p.status !== 'declined').map((p) => (
+                                  <div key={p.player_ID} className="p-2 rounded text-sm bg-gray-100 text-gray-600 flex justify-between items-center">
+                                    <span>{p.user_name}</span>
+                                    <span className="text-xs">{p.position}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Inline Invite Specific Players Section */}
+                      {inviteTrainingId === training.training_ID && (
+                        <div className="border-t pt-4 mt-4">
+                          <div className="flex items-center justify-between mb-3">
+                            <h4 className="font-semibold flex items-center">
+                              <Users className="h-4 w-4 mr-2" />
+                              Select Players to Invite ({specificInvitePlayers.length} selected)
+                            </h4>
+                            <Button
+                              size="sm"
+                              onClick={handleInviteSpecificPlayers}
+                              disabled={specificInvitePlayers.length === 0}
+                            >
+                              <Send className="h-4 w-4 mr-1" />
+                              Send Invites
+                            </Button>
                           </div>
+                          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 max-h-60 overflow-y-auto">
+                            {squad.filter(p => !p.is_injured && !p.is_suspended).map((player) => {
+                              const isSelected = specificInvitePlayers.includes(player.player_ID);
+                              return (
+                                <div
+                                  key={player.player_ID}
+                                  className={`p-2 border rounded cursor-pointer transition-all flex items-center gap-2 ${isSelected ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-blue-300'
+                                    }`}
+                                  onClick={() => toggleSpecificInvitePlayer(player.player_ID)}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={() => { }}
+                                    className="h-4 w-4"
+                                  />
+                                  <div className="flex-1 min-w-0">
+                                    <p className="font-medium text-sm truncate">{player.user_name}</p>
+                                    <p className="text-xs text-gray-500">{player.position}</p>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          {squad.filter(p => !p.is_injured && !p.is_suspended).length === 0 && (
+                            <p className="text-center text-gray-500 py-4">No available players to invite</p>
+                          )}
                         </div>
                       )}
                     </CardContent>
@@ -1160,6 +1714,11 @@ export default function CoachDashboard() {
                 <CardTitle>Make Offer: {buyModalPlayer.player_name}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                {modalError && (
+                  <div className="bg-red-100 border border-red-200 text-red-700 px-4 py-3 rounded relative" role="alert">
+                    <span className="block sm:inline">{modalError}</span>
+                  </div>
+                )}
                 <div>
                   <Label>Asking Price: ${buyModalPlayer.asking_price?.toLocaleString()}</Label>
                 </div>
@@ -1184,19 +1743,122 @@ export default function CoachDashboard() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="contractYears">Contract Length (years)</Label>
+                  <Label htmlFor="contractEndDate">Contract End Date</Label>
                   <Input
-                    id="contractYears"
-                    type="number"
-                    value={contractYears}
-                    onChange={(e) => setContractYears(e.target.value)}
-                    min="1"
-                    max="5"
+                    id="contractEndDate"
+                    type="date"
+                    value={contractEndDate}
+                    onChange={(e) => setContractEndDate(e.target.value)}
+                    min={systemDate ? `${systemDate.year}-${String(systemDate.month).padStart(2, '0')}-${String(systemDate.day).padStart(2, '0')}` : ''}
                   />
                 </div>
                 <div className="flex gap-2 justify-end">
                   <Button variant="outline" onClick={() => setBuyModalPlayer(null)}>Cancel</Button>
                   <Button onClick={handleMakeOffer}>Send Offer</Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* View Lineup Modal */}
+        {viewLineupMatch && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <Card className="w-full max-w-lg">
+              <CardHeader>
+                <CardTitle>Lineup: {viewLineupMatch.home_team_name} vs {viewLineupMatch.away_team_name}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {viewLineupData.length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="text-sm text-gray-600 mb-3">Starting 5:</p>
+                    {viewLineupData.map((player, idx) => (
+                      <div key={player.lineup_ID} className="p-3 border rounded-lg flex justify-between items-center">
+                        <div>
+                          <p className="font-medium">{player.user_name}</p>
+                          <p className="text-sm text-gray-500">{player.position}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          {player.is_injured && <Badge variant="destructive">Injured</Badge>}
+                          {player.is_suspended && <Badge variant="destructive">Suspended</Badge>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-gray-500 text-center py-4">No lineup submitted yet</p>
+                )}
+                <div className="mt-4 flex justify-end">
+                  <Button variant="outline" onClick={() => { setViewLineupMatch(null); setViewLineupData([]); }}>
+                    Close
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* View Offer Details Modal */}
+        {viewOfferPlayer && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <Card className="w-full max-w-md mx-4">
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <CheckCircle className="h-5 w-5 mr-2 text-green-600" />
+                  Your Offer Details
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-4">
+                  <div className="bg-green-50 p-4 rounded-lg">
+                    <h4 className="font-bold text-lg">{viewOfferPlayer.player_name}</h4>
+                    <p className="text-sm text-gray-600">{viewOfferPlayer.position} • Age: {viewOfferPlayer.age}</p>
+                    <p className="text-sm text-gray-500">{viewOfferPlayer.current_team_name || 'Free Agent'}</p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <Label className="text-gray-500 text-xs">Your Offer Price</Label>
+                      <p className="font-bold text-green-600">${viewOfferPlayer.offer?.offered_price?.toLocaleString()}</p>
+                    </div>
+                    <div>
+                      <Label className="text-gray-500 text-xs">Wage Offer</Label>
+                      <p className="font-bold">${viewOfferPlayer.offer?.offered_wage?.toLocaleString()}/yr</p>
+                    </div>
+                    <div>
+                      <Label className="text-gray-500 text-xs">Contract Until</Label>
+                      <p className="font-bold">
+                        {viewOfferPlayer.offer?.contract_end_day}/{viewOfferPlayer.offer?.contract_end_month}/{viewOfferPlayer.offer?.contract_end_year}
+                      </p>
+                    </div>
+                    <div>
+                      <Label className="text-gray-500 text-xs">Status</Label>
+                      <Badge className="bg-yellow-500">Pending</Badge>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 justify-end pt-4 border-t">
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          await coachApi.cancelOffer(viewOfferPlayer.offer?.offer_ID);
+                          setSuccess('Offer cancelled');
+                          setViewOfferPlayer(null);
+                          loadData();
+                        } catch (err: any) {
+                          setError(err.response?.data?.error || 'Failed to cancel offer');
+                        }
+                      }}
+                    >
+                      <X className="h-3 w-3 mr-1" />
+                      Cancel Offer
+                    </Button>
+                    <Button variant="outline" onClick={() => setViewOfferPlayer(null)}>
+                      Close
+                    </Button>
+                  </div>
                 </div>
               </CardContent>
             </Card>

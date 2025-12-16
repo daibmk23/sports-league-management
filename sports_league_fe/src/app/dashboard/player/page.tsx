@@ -13,7 +13,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
-  User, Calendar, Activity, Trophy, LogOut, AlertCircle, CheckCircle, 
+  User, Calendar, Activity, Trophy, LogOut, AlertCircle, CheckCircle,
   TrendingUp, BarChart
 } from 'lucide-react';
 import { playerApi } from '@/lib/api-helpers';
@@ -94,6 +94,15 @@ interface Offer {
   status: string;
 }
 
+interface TrainingStats {
+  total_invitations: number;
+  attended_count: number;
+  accepted_count: number;
+  declined_count: number;
+  no_response_count: number;
+  attendance_percentage: number;
+}
+
 export default function PlayerDashboard() {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [stats, setStats] = useState<PlayerStats | null>(null);
@@ -101,7 +110,8 @@ export default function PlayerDashboard() {
   const [trainings, setTrainings] = useState<Training[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
-  
+  const [trainingStats, setTrainingStats] = useState<TrainingStats | null>(null);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -194,6 +204,15 @@ export default function PlayerDashboard() {
       } catch (e) {
         console.warn('Offers not available:', e);
         setOffers([]);
+      }
+
+      // Training attendance statistics
+      try {
+        const trainingStatsRes = await playerApi.getTrainingStats();
+        setTrainingStats(trainingStatsRes.stats || null);
+      } catch (e) {
+        console.warn('Training stats not available:', e);
+        setTrainingStats(null);
       }
     } catch (err: any) {
       console.error('Load data error:', err);
@@ -415,6 +434,74 @@ export default function PlayerDashboard() {
               </CardContent>
             </Card>
 
+            {/* Training Attendance Statistics Card */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <Activity className="h-5 w-5 mr-2" />
+                  Training Attendance Statistics
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {trainingStats && trainingStats.total_invitations > 0 ? (
+                  <div className="space-y-4">
+                    {/* Circular Progress Indicator */}
+                    <div className="flex items-center justify-center">
+                      <div className="relative w-32 h-32">
+                        <svg className="w-32 h-32 transform -rotate-90">
+                          <circle
+                            cx="64"
+                            cy="64"
+                            r="56"
+                            stroke="#e5e7eb"
+                            strokeWidth="12"
+                            fill="none"
+                          />
+                          <circle
+                            cx="64"
+                            cy="64"
+                            r="56"
+                            stroke={trainingStats.attendance_percentage >= 75 ? "#22c55e" :
+                              trainingStats.attendance_percentage >= 50 ? "#eab308" : "#ef4444"}
+                            strokeWidth="12"
+                            fill="none"
+                            strokeLinecap="round"
+                            strokeDasharray={`${(trainingStats.attendance_percentage / 100) * 351.86} 351.86`}
+                          />
+                        </svg>
+                        <div className="absolute inset-0 flex items-center justify-center">
+                          <span className="text-2xl font-bold">{trainingStats.attendance_percentage}%</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-center text-sm text-gray-500 mb-4">Overall Attendance Rate</div>
+
+                    {/* Stats Breakdown */}
+                    <div className="space-y-2 border-t pt-3">
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Total Invitations</span>
+                        <span className="font-bold">{trainingStats.total_invitations}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Attended</span>
+                        <span className="font-bold text-green-600">{trainingStats.attended_count}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Declined</span>
+                        <span className="font-bold text-orange-600">{trainingStats.declined_count}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">No Response</span>
+                        <span className="font-bold text-red-600">{trainingStats.no_response_count}</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-gray-500 text-center">No training history yet</p>
+                )}
+              </CardContent>
+            </Card>
+
             {upcomingMatches.length > 0 && (
               <Card>
                 <CardHeader>
@@ -534,63 +621,112 @@ export default function PlayerDashboard() {
         )}
 
         {activeTab === 'trainings' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center">
-                <Activity className="h-5 w-5 mr-2" />
-                Training Sessions
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {trainings.length === 0 ? (
-                <p className="text-gray-500 text-center py-4">No training sessions available</p>
-              ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Time</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead>Your Response</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {trainings.map((training) => (
-                    <TableRow key={training.participation_ID}>
-                      <TableCell>{training.day}/{training.month}/{training.year}</TableCell>
-                      <TableCell>{training.training_time}</TableCell>
-                      <TableCell className="font-medium">{training.training_type}</TableCell>
-                      <TableCell>{training.duration_minutes} min</TableCell>
-                      <TableCell>
-                        <Badge variant={
-                          training.status === 'accepted' ? 'default' :
-                          training.status === 'declined' ? 'destructive' :
-                          'secondary'
-                        }>
-                          {training.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        {training.status === 'invited' && (
-                          <div className="flex gap-2">
-                            <Button size="sm" onClick={() => handleRespondToTraining(training.participation_ID, true)}>
-                              Accept
-                            </Button>
-                            <Button size="sm" variant="outline" onClick={() => handleRespondToTraining(training.participation_ID, false)}>
-                              Decline
-                            </Button>
-                          </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-              )}
-            </CardContent>
-          </Card>
+          <div className="space-y-6">
+            {/* Training Attendance Summary */}
+            {trainingStats && trainingStats.total_invitations > 0 && (
+              <div className="bg-gradient-to-r from-blue-50 to-green-50 rounded-lg p-4 border">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="text-center">
+                      <div className="text-3xl font-bold text-blue-600">{trainingStats.attendance_percentage}%</div>
+                      <div className="text-xs text-gray-500">Attendance Rate</div>
+                    </div>
+                    <div className="h-12 w-px bg-gray-300"></div>
+                    <div className="flex gap-6">
+                      <div className="text-center">
+                        <div className="text-xl font-bold text-green-600">{trainingStats.attended_count}</div>
+                        <div className="text-xs text-gray-500">Attended</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="text-xl font-bold text-orange-600">{trainingStats.declined_count}</div>
+                        <div className="text-xs text-gray-500">Declined</div>
+                      </div>
+                      <div className="text-center">
+                        <div className="text-xl font-bold text-red-600">{trainingStats.no_response_count}</div>
+                        <div className="text-xs text-gray-500">No Response</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-lg font-semibold">{trainingStats.total_invitations}</div>
+                    <div className="text-xs text-gray-500">Total Trainings</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center">
+                  <Activity className="h-5 w-5 mr-2" />
+                  Training Sessions
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {trainings.length === 0 ? (
+                  <p className="text-gray-500 text-center py-4">No training sessions available</p>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Time</TableHead>
+                        <TableHead>Type</TableHead>
+                        <TableHead>Duration</TableHead>
+                        <TableHead>Description</TableHead>
+                        <TableHead>Your Response</TableHead>
+                        <TableHead>Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {trainings.map((training) => (
+                        <TableRow key={training.participation_ID}>
+                          <TableCell>{training.day}/{training.month}/{training.year}</TableCell>
+                          <TableCell>{training.training_time}</TableCell>
+                          <TableCell className="font-medium">{training.training_type}</TableCell>
+                          <TableCell>{training.duration_minutes} min</TableCell>
+                          <TableCell className="max-w-xs truncate" title={training.description}>
+                            {training.description || '-'}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={
+                              training.status === 'accepted' ? 'default' :
+                                training.status === 'declined' ? 'destructive' :
+                                  'secondary'
+                            }>
+                              {training.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            {training.status === 'invited' ? (
+                              <div className="flex gap-2">
+                                <Button size="sm" onClick={() => handleRespondToTraining(training.participation_ID, true)}>
+                                  Accept
+                                </Button>
+                                <Button size="sm" variant="outline" onClick={() => handleRespondToTraining(training.participation_ID, false)}>
+                                  Decline
+                                </Button>
+                              </div>
+                            ) : training.status === 'accepted' ? (
+                              <Button size="sm" disabled className="bg-green-100 text-green-800 border-green-300">
+                                ✓ Accepted
+                              </Button>
+                            ) : training.status === 'declined' ? (
+                              <Button size="sm" disabled variant="outline" className="text-red-600 border-red-300">
+                                ✗ Declined
+                              </Button>
+                            ) : training.status === 'no_response' ? (
+                              <span className="text-gray-500 text-sm">No Response</span>
+                            ) : null}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          </div>
         )}
 
         {activeTab === 'matches' && (
@@ -605,49 +741,49 @@ export default function PlayerDashboard() {
               {matches.length === 0 ? (
                 <p className="text-gray-500 text-center py-4">No matches scheduled yet</p>
               ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Home</TableHead>
-                    <TableHead>Score</TableHead>
-                    <TableHead>Away</TableHead>
-                    <TableHead>Lineup</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {matches.map((match) => (
-                    <TableRow key={match.match_ID}>
-                      <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
-                      <TableCell className={`font-medium ${match.is_home ? 'text-blue-600' : ''}`}>
-                        {match.home_team_name}
-                      </TableCell>
-                      <TableCell className="text-center font-bold">
-                        {match.status === 'completed' 
-                          ? `${match.home_score} - ${match.away_score}`
-                          : '-'
-                        }
-                      </TableCell>
-                      <TableCell className={`font-medium ${!match.is_home ? 'text-blue-600' : ''}`}>
-                        {match.away_team_name}
-                      </TableCell>
-                      <TableCell>
-                        {match.in_lineup ? (
-                          <Badge variant="default" className="bg-green-600">In Lineup</Badge>
-                        ) : (
-                          <Badge variant="secondary">Not Selected</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={match.status === 'completed' ? 'default' : 'secondary'}>
-                          {match.status}
-                        </Badge>
-                      </TableCell>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Home</TableHead>
+                      <TableHead>Score</TableHead>
+                      <TableHead>Away</TableHead>
+                      <TableHead>Lineup</TableHead>
+                      <TableHead>Status</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {matches.map((match) => (
+                      <TableRow key={match.match_ID}>
+                        <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
+                        <TableCell className={`font-medium ${match.is_home ? 'text-blue-600' : ''}`}>
+                          {match.home_team_name}
+                        </TableCell>
+                        <TableCell className="text-center font-bold">
+                          {match.status === 'completed'
+                            ? `${match.home_score} - ${match.away_score}`
+                            : '-'
+                          }
+                        </TableCell>
+                        <TableCell className={`font-medium ${!match.is_home ? 'text-blue-600' : ''}`}>
+                          {match.away_team_name}
+                        </TableCell>
+                        <TableCell>
+                          {match.in_lineup ? (
+                            <Badge variant="default" className="bg-green-600">In Lineup</Badge>
+                          ) : (
+                            <Badge variant="secondary">Not Selected</Badge>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={match.status === 'completed' ? 'default' : 'secondary'}>
+                            {match.status}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </CardContent>
           </Card>
@@ -684,8 +820,8 @@ export default function PlayerDashboard() {
                         <TableCell>
                           <Badge variant={
                             offer.status === 'accepted' ? 'default' :
-                            offer.status === 'rejected' ? 'destructive' :
-                            'secondary'
+                              offer.status === 'rejected' ? 'destructive' :
+                                'secondary'
                           }>
                             {offer.status}
                           </Badge>
