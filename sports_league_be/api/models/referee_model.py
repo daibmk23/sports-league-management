@@ -116,7 +116,7 @@ class RefereeModel(BaseModel):
         
         if not match:
             return None, "Match not found or not assigned to you"
-        
+       
         # Get lineups
         home_lineup = execute_query("""
             SELECT ml.*, p.player_ID, u.user_name, p.position
@@ -176,6 +176,17 @@ class RefereeModel(BaseModel):
         
         # Combine all players for event recording
         all_players = (home_squad or []) + (away_squad or [])
+
+        # Mark suspended players from the player flag and ensure they are not treated as active/in lineup
+        def mark_suspended(rows):
+            for p in rows or []:
+                if p.get('is_suspended'):
+                    p['in_lineup'] = 0
+            return rows
+
+        home_squad = mark_suspended(home_squad)
+        away_squad = mark_suspended(away_squad)
+        all_players = mark_suspended(all_players)
         
         return {
             'match': match,
@@ -225,9 +236,14 @@ class RefereeModel(BaseModel):
             match['match_month'] != sys_date['month'] or 
             match['match_year'] != sys_date['year']):
             return None, "Can only report events for today's matches"
-        
+
         # Validate player is in lineup (for player-specific events)
         if player_id:
+            player_status = execute_query("""
+                SELECT is_suspended FROM player WHERE player_ID = %s
+            """, [player_id], fetch_one=True)
+            if player_status and player_status['is_suspended']:
+                return None, "Player is suspended for this match (red card)"
             in_lineup = execute_query("""
                 SELECT * FROM match_lineup 
                 WHERE match_ID = %s AND player_ID = %s
@@ -246,6 +262,14 @@ class RefereeModel(BaseModel):
             
             if player_out and event_type not in ['substitution', 'red_card', 'injury']:
                 return None, "Player already off the pitch"
+        
+        # Secondary player (substitution in) cannot be suspended either
+        if secondary_player_id:
+            sub_status = execute_query("""
+                SELECT is_suspended FROM player WHERE player_ID = %s
+            """, [secondary_player_id], fetch_one=True)
+            if sub_status and sub_status['is_suspended']:
+                return None, "Substitute player is suspended for this match (red card)"
         
         # Validate cards
         if event_type in ['yellow_card', 'red_card']:
@@ -292,62 +316,6 @@ class RefereeModel(BaseModel):
                     WHERE player_ID = %s
                 """, [description, player_id])
             
-            # Handle red card - suspend player for next match
-            if event_type == 'red_card' and player_id:
-                cursor.execute("""
-                    UPDATE player SET is_suspended = TRUE
-                    WHERE player_ID = %s
-                """, [player_id])
-                
-                # Find the player's team's NEXT scheduled match in the same season
-                # If this is the last match of the season, next_match will be None
-                # and player will just have is_suspended flag set (no error thrown)
-                cursor.execute("""
-                    SELECT match_ID, home_team_ID, away_team_ID
-                    FROM `match`
-                    WHERE season_ID = %s
-                      AND (home_team_ID = %s OR away_team_ID = %s)
-                      AND status IN ('scheduled', 'lineup_pending', 'lineup_submitted')
-                      AND (
-                          (match_year > %s) OR
-                          (match_year = %s AND match_month > %s) OR
-                          (match_year = %s AND match_month = %s AND match_day > %s)
-                      )
-                    ORDER BY match_year, match_month, match_day
-                    LIMIT 1
-                """, [match['season_ID'], team_id, team_id, 
-                      match['match_year'], match['match_year'], match['match_month'],
-                      match['match_year'], match['match_month'], match['match_day']])
-                
-                next_match = cursor.fetchone()
-                if next_match:
-                    # Add player to next match's suspended list
-                    next_match_id = next_match[0]
-                    next_home_team = next_match[1]
-                    
-                    # Determine which column to update
-                    if team_id == next_home_team:
-                        column = 'home_suspended_players'
-                    else:
-                        column = 'away_suspended_players'
-                    
-                    # Get current suspended list
-                    cursor.execute(f"""
-                        SELECT {column} FROM `match` WHERE match_ID = %s
-                    """, [next_match_id])
-                    current_result = cursor.fetchone()
-                    current_list = current_result[0] if current_result and current_result[0] else ''
-                    
-                    # Add player to suspended list if not already there
-                    suspended_ids = [x for x in current_list.split(',') if x] if current_list else []
-                    if player_id not in suspended_ids:
-                        suspended_ids.append(player_id)
-                    
-                    # Update the match with new suspended list
-                    cursor.execute(f"""
-                        UPDATE `match` SET {column} = %s WHERE match_ID = %s
-                    """, [','.join(suspended_ids), next_match_id])
-                # else: No next match found (last match of season) - player just stays is_suspended=1
         
         return {'event_ID': event_id}, None
     
@@ -386,11 +354,6 @@ class RefereeModel(BaseModel):
                     else:
                         cursor.execute("UPDATE `match` SET away_score = away_score - 1 WHERE match_ID = %s", 
                                        [event['match_ID']])
-            
-            # Reverse red card suspension
-            if event['event_type'] == 'red_card':
-                cursor.execute("UPDATE player SET is_suspended = FALSE WHERE player_ID = %s", 
-                               [event['player_ID']])
             
             # Reverse injury
             if event['event_type'] == 'injury':
@@ -466,19 +429,30 @@ class RefereeModel(BaseModel):
                 WHERE match_ID = %s
             """, [home_score, away_score, match_id])
             
-            # Clear suspensions for players who served their 1-match ban
-            # Players whose team just played this match have served their suspension
-            # BUT exclude players who got a red card in THIS match (they need to serve next match)
+            # Track red-carded players from this match (will be suspended for next one)
+            cursor.execute("""
+                SELECT DISTINCT player_ID
+                FROM match_event 
+                WHERE match_ID = %s AND event_type = 'red_card' AND player_ID IS NOT NULL
+            """, [match_id])
+            red_card_rows = cursor.fetchall()
+            red_card_player_ids = [row[0] for row in red_card_rows if row and row[0]]
+
+            # Clear suspensions for players who served their ban in this match
             cursor.execute("""
                 UPDATE player 
                 SET is_suspended = FALSE 
                 WHERE (team_ID = %s OR team_ID = %s) 
                   AND is_suspended = TRUE
-                  AND player_ID NOT IN (
-                      SELECT player_ID FROM match_event 
-                      WHERE match_ID = %s AND event_type = 'red_card' AND player_ID IS NOT NULL
-                  )
-            """, [match['home_team_ID'], match['away_team_ID'], match_id])
+            """, [match['home_team_ID'], match['away_team_ID']])
+
+            # Apply new suspensions for players sent off in this match
+            if red_card_player_ids:
+                cursor.execute("""
+                    UPDATE player
+                    SET is_suspended = TRUE
+                    WHERE player_ID IN %s
+                """, [tuple(red_card_player_ids)])
         
         return {
             'success': True,

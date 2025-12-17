@@ -46,16 +46,31 @@ const normalizeTeam = (
     name: String(name || `Team ${teamId}`),
   };
 
+  const coachAttached =
+    team.coach_id ??
+    team.coach_ID ??
+    team.coach ??
+    team.coach_name;
   const hasCoach =
     typeof team.has_coach === "boolean"
       ? team.has_coach
-      : missingRole === "coach"
+      : coachAttached
+        ? true
+        : missingRole === "coach"
         ? false
         : undefined;
+  const medicalAttached =
+    team.medical_staff_id ??
+    team.medicalStaffId ??
+    team.medical_staff ??
+    team.medical_staff_name ??
+    team.medical_name;
   const hasMedical =
     typeof team.has_medical_staff === "boolean"
       ? team.has_medical_staff
-      : missingRole === "medical_staff"
+      : medicalAttached
+        ? true
+        : missingRole === "medical_staff"
         ? false
         : undefined;
 
@@ -228,25 +243,48 @@ export function RegistrationForm() {
   const [coachTeams, setCoachTeams] = useState<Team[]>([]);
   const [medicalTeams, setMedicalTeams] = useState<Team[]>([]);
   const [leagues, setLeagues] = useState<League[]>([]);
+  const [selectedLeague, setSelectedLeague] = useState<string>("");
   const [loadingTeams, setLoadingTeams] = useState(false);
   const [loadingLeagues, setLoadingLeagues] = useState(false);
 
   useEffect(() => {
-    fetchId();
-  }, []);
-
-  useEffect(() => {
-    // Always fetch available registration options (teams + leagues).
+    // Fetch leagues on mount
     fetchRegistrationOptions();
   }, []);
 
-  async function fetchRegistrationOptions() {
+  useEffect(() => {
+    fetchId(role);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role]);
+
+  useEffect(() => {
+    // Reset league selection and dependent lists when switching roles so choices don't bleed across.
+    setSelectedLeague("");
+    setTeams([]);
+    setCoachTeams([]);
+    setMedicalTeams([]);
+  }, [role]);
+
+  useEffect(() => {
+    if (selectedLeague) {
+      fetchRegistrationOptions(selectedLeague);
+    } else {
+      // Clear team options when league not selected
+      setTeams([]);
+      setCoachTeams([]);
+      setMedicalTeams([]);
+    }
+  }, [selectedLeague]);
+
+  async function fetchRegistrationOptions(leagueId?: string) {
     try {
-      setLoadingTeams(true);
+      if (leagueId) setLoadingTeams(true);
       setLoadingLeagues(true);
       const { default: api } = await import("@/lib/api");
       // Use the single endpoint that returns both teams and leagues
-      const res = await api.get("/auth/registration-options");
+      const res = await api.get("/auth/registration-options", {
+        params: leagueId ? { league_id: leagueId } : undefined,
+      });
       const data = res.data || {};
 
       // Backend returns { teams_need_coach, teams_need_medical }; keep compatibility if it ever returns a plain teams array.
@@ -255,6 +293,12 @@ export function RegistrationForm() {
         teamsPayload?.teams_need_coach ?? data?.teams_need_coach ?? [];
       const medicalSource =
         teamsPayload?.teams_need_medical ?? data?.teams_need_medical ?? [];
+      const hasCoachList =
+        Array.isArray(teamsPayload?.teams_need_coach) ||
+        Array.isArray(data?.teams_need_coach);
+      const hasMedicalList =
+        Array.isArray(teamsPayload?.teams_need_medical) ||
+        Array.isArray(data?.teams_need_medical);
 
       const normalizedCoachTeams = normalizeTeamList(coachSource, "coach");
       const normalizedMedicalTeams = normalizeTeamList(
@@ -271,48 +315,47 @@ export function RegistrationForm() {
         ...normalizedMedicalTeams,
       ]);
 
-      setTeams(mergedTeams);
-      setCoachTeams(
-        normalizedCoachTeams.length ? normalizedCoachTeams : mergedTeams
-      );
-      setMedicalTeams(
-        normalizedMedicalTeams.length ? normalizedMedicalTeams : mergedTeams
-      );
+      if (leagueId) {
+        setTeams(mergedTeams);
+        setCoachTeams(
+          hasCoachList ? normalizedCoachTeams : fallbackTeams
+        );
+        setMedicalTeams(
+          hasMedicalList ? normalizedMedicalTeams : fallbackTeams
+        );
+      }
+
       setLeagues(normalizeLeagueList(data?.leagues));
     } catch (err) {
       console.error("Failed to fetch registration options:", err);
-      setTeams([]);
-      setCoachTeams([]);
-      setMedicalTeams([]);
+      if (leagueId) {
+        setTeams([]);
+        setCoachTeams([]);
+        setMedicalTeams([]);
+      }
       setLeagues([]);
     } finally {
-      setLoadingTeams(false);
+      if (leagueId) setLoadingTeams(false);
       setLoadingLeagues(false);
     }
   }
 
-  async function fetchId() {
+  async function fetchId(currentRole: Role) {
     try {
       setError(null);
       setSuccess(null);
       setLoadingId(true);
       const { default: api } = await import("@/lib/api");
-      // Try server-generated ID; if endpoint missing, fall back to client-generated ID
-      try {
-        const res = await api.get("/auth/next-id/");
-        const idFromApi = res.data?.user_id || "";
-        if (idFromApi) {
-          setGeneratedId(idFromApi);
-          return;
-        }
-      } catch (err) {
-        // fall through to client generation
-        console.warn("/auth/next-id/ not available, falling back to client ID generation", err);
+      const res = await api.get("/auth/next-id/", {
+        params: { role: currentRole },
+      });
+      const idFromApi = res.data?.user_id || "";
+      if (!idFromApi) {
+        setGeneratedId("");
+        setError("Unable to fetch a user ID. Please retry.");
+        return;
       }
-
-      // Fallback: client-side generated ID (not guaranteed globally unique) — uses timestamp+random
-      const fallback = `USR_${Date.now().toString(36).toUpperCase().slice(-8)}${Math.random().toString(36).slice(2,6).toUpperCase()}`;
-      setGeneratedId(fallback);
+      setGeneratedId(idFromApi);
     } catch (err) {
       console.error("ID generation error:", err);
       setGeneratedId("");
@@ -331,6 +374,11 @@ export function RegistrationForm() {
     const userName = (formData.get("user_name") as string | null)?.trim() || "";
     const email = (formData.get("email") as string | null)?.trim() || "";
     const password = (formData.get("password") as string | null) || "";
+    const leagueId =
+      role === "player"
+        ? ""
+        : selectedLeague ||
+          ((formData.get("league_id") as string | null)?.trim() || "");
 
     if (!userName || !email || !password) {
       setError("Username, email and password are required.");
@@ -338,6 +386,10 @@ export function RegistrationForm() {
     }
     if (!generatedId) {
       setError("User ID is missing. Please refresh to generate one.");
+      return;
+    }
+    if (role !== "player" && !leagueId) {
+      setError("Please select a league.");
       return;
     }
 
@@ -348,6 +400,10 @@ export function RegistrationForm() {
       role,
       user_id: generatedId,
     };
+
+    if (role !== "player" && leagueId) {
+      payload.league_id = leagueId;
+    }
 
     if (role === "player") {
       payload.position = (formData.get("position") as string | null) || undefined;
@@ -370,11 +426,7 @@ export function RegistrationForm() {
     if (role === "referee") {
       payload.licence_no = (formData.get("licence_no") as string | null) || undefined;
       payload.years_of_experience = formData.get("experience_years") ? Number(formData.get("experience_years")) : undefined;
-      payload.league_id = (formData.get("league_id") as string | null) || undefined;
-      if (!payload.league_id) {
-        setError("Please select a league.");
-        return;
-      }
+      payload.league_id = leagueId;
     }
 
     if (role === "medical_staff") {
@@ -402,8 +454,8 @@ export function RegistrationForm() {
     }
   }
 
-  const coachOptions = coachTeams.length ? coachTeams : teams;
-  const medicalOptions = medicalTeams.length ? medicalTeams : teams;
+  const coachOptions = coachTeams;
+  const medicalOptions = medicalTeams;
   const teamsWithCoach = teams.filter((t) => t.has_coach).map((t) => t.team_id);
   const teamsWithMedical = teams
     .filter((t) => t.has_medical_staff)
@@ -447,7 +499,13 @@ export function RegistrationForm() {
               <p className="text-xs text-muted-foreground">
                 {loadingId ? "Generating..." : generatedId ? "Use this ID to sign in." : "Error generating ID."}
               </p>
-              <Button type="button" variant="outline" size="sm" onClick={fetchId} disabled={loadingId}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fetchId(role)}
+                disabled={loadingId}
+              >
                 {loadingId ? "Generating..." : "Regenerate"}
               </Button>
             </div>
@@ -480,6 +538,37 @@ export function RegistrationForm() {
           </div>
 
           <Separator />
+
+          {role !== "player" && (
+            <>
+              <div className="space-y-2">
+                <Label className="block text-lg font-semibold">Select League</Label>
+                <p className="text-sm text-gray-600">
+                  Choose the league for registration. Teams and eligibility will be filtered by this selection.
+                </p>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <SearchableSelect
+                    label="League *"
+                    name="league_id"
+                    key={`league-${role}`}
+                    options={leagues}
+                    placeholder={loadingLeagues ? "Loading leagues..." : "Search league..."}
+                    valueKey="league_id"
+                    labelKey="name"
+                    disabled={loadingLeagues}
+                    onChange={(val) => setSelectedLeague(val)}
+                  />
+                  <div className="text-sm text-gray-500">
+                    {selectedLeague
+                      ? "Teams below will be filtered by this league."
+                      : "Select a league to load eligible teams for coach or medical staff."}
+                  </div>
+                </div>
+              </div>
+
+              <Separator />
+            </>
+          )}
 
           {role === "player" && (
             <div className="space-y-6">
@@ -533,11 +622,18 @@ export function RegistrationForm() {
                 <SearchableSelect
                   label="Select Team *"
                   name="team_id"
+                  key={`coach-${selectedLeague}`}
                   options={coachOptions}
-                  placeholder={loadingTeams ? "Loading teams..." : "Search team..."}
+                  placeholder={
+                    !selectedLeague
+                      ? "Select a league first"
+                      : loadingTeams
+                        ? "Loading teams..."
+                        : "Search team..."
+                  }
                   valueKey="team_id"
                   labelKey="name"
-                  disabled={loadingTeams}
+                  disabled={loadingTeams || !selectedLeague}
                   disabledOptions={teamsWithCoach}
                   disabledMessage="Has coach"
                 />
@@ -560,15 +656,6 @@ export function RegistrationForm() {
                   <Label htmlFor="experience_years">Years of Experience *</Label>
                   <Input id="experience_years" name="experience_years" type="number" min={0} required placeholder="5" />
                 </div>
-                <SearchableSelect
-                  label="Select League *"
-                  name="league_id"
-                  options={leagues}
-                  placeholder={loadingLeagues ? "Loading leagues..." : "Search league..."}
-                  valueKey="league_id"
-                  labelKey="name"
-                  disabled={loadingLeagues}
-                />
               </div>
             </div>
           )}
@@ -591,11 +678,18 @@ export function RegistrationForm() {
                 <SearchableSelect
                   label="Select Team *"
                   name="team_id"
+                  key={`medical-${selectedLeague}`}
                   options={medicalOptions}
-                  placeholder={loadingTeams ? "Loading teams..." : "Search team..."}
+                  placeholder={
+                    !selectedLeague
+                      ? "Select a league first"
+                      : loadingTeams
+                        ? "Loading teams..."
+                        : "Search team..."
+                  }
                   valueKey="team_id"
                   labelKey="name"
-                  disabled={loadingTeams}
+                  disabled={loadingTeams || !selectedLeague}
                   disabledOptions={teamsWithMedical}
                   disabledMessage="Has medical staff"
                 />

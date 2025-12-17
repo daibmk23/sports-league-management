@@ -30,7 +30,7 @@ class CoachModel(BaseModel):
     
     @staticmethod
     def get_squad(team_id: str):
-        """Get all players in the team with match-based suspension status."""
+        """Get all players in the team with suspension status."""
         # First get all players
         players = execute_query("""
             SELECT p.*, u.user_name, u.email,
@@ -43,45 +43,14 @@ class CoachModel(BaseModel):
             WHERE p.team_ID = %s
             ORDER BY p.position, u.user_name
         """, [team_id])
-        
-        # Get all upcoming matches for this team and check suspended players
-        upcoming_matches = execute_query("""
-            SELECT match_ID, home_team_ID, away_team_ID, 
-                   home_suspended_players, away_suspended_players,
-                   match_day, match_month, match_year
-            FROM `match`
-            WHERE (home_team_ID = %s OR away_team_ID = %s)
-              AND status IN ('scheduled', 'lineup_pending', 'lineup_submitted', 'in_progress')
-            ORDER BY match_year, match_month, match_day
-        """, [team_id, team_id])
-        
-        # Build a set of all suspended player IDs across all upcoming matches
-        suspended_in_matches = {}
-        for match in upcoming_matches:
-            if match['home_team_ID'] == team_id:
-                suspended_str = match.get('home_suspended_players', '') or ''
-            else:
-                suspended_str = match.get('away_suspended_players', '') or ''
-            
-            for pid in [x.strip() for x in suspended_str.split(',') if x.strip()]:
-                if pid not in suspended_in_matches:
-                    suspended_in_matches[pid] = {
-                        'match_day': match['match_day'],
-                        'match_month': match['match_month'],
-                        'match_year': match['match_year']
-                    }
-        
-        # Add suspension info to each player
+
+        # Add suspension info to each player directly from the player flag
         result = []
         for player in players:
             player_dict = dict(player)
-            if player['player_ID'] in suspended_in_matches:
-                player_dict['is_suspended'] = True
-                match_info = suspended_in_matches[player['player_ID']]
-                player_dict['suspended_until_match'] = f"{match_info['match_day']}/{match_info['match_month']}/{match_info['match_year']}"
-            else:
-                player_dict['is_suspended'] = False
-                player_dict['suspended_until_match'] = None
+            is_suspended = bool(player_dict.get('is_suspended'))
+            player_dict['is_suspended'] = is_suspended
+            player_dict['suspended_until_match'] = "Next match" if is_suspended else None
             result.append(player_dict)
         
         return result
@@ -639,14 +608,6 @@ class CoachModel(BaseModel):
         if match['home_team_ID'] != coach['team_ID'] and match['away_team_ID'] != coach['team_ID']:
             return None, "Your team is not in this match"
         
-        # Get suspended players for this specific match
-        if match['home_team_ID'] == coach['team_ID']:
-            suspended_list_str = match.get('home_suspended_players', '') or ''
-        else:
-            suspended_list_str = match.get('away_suspended_players', '') or ''
-        
-        suspended_player_ids = [x.strip() for x in suspended_list_str.split(',') if x.strip()]
-        
         # Get all squad players
         players = execute_query("""
             SELECT p.*, u.user_name,
@@ -667,9 +628,8 @@ class CoachModel(BaseModel):
         for player in players:
             reasons = []
             
-            # Check if player is suspended for THIS specific match
-            # Uses the match's suspended players list (set when red card was given)
-            if player['player_ID'] in suspended_player_ids:
+            # Check if player is suspended (red card ban)
+            if player.get('is_suspended'):
                 reasons.append("Suspended (red card)")
             
             # Check if listed for sale
@@ -724,6 +684,34 @@ class CoachModel(BaseModel):
         
         if match_date < current_date:
             return None, "Cannot submit lineup for past matches"
+
+        # Ensure previous match is fully completed and the day has advanced
+        previous_match = execute_query("""
+            SELECT match_ID, status, match_day, match_month, match_year
+            FROM `match`
+            WHERE season_ID = %s
+              AND (home_team_ID = %s OR away_team_ID = %s)
+              AND (
+                    (match_year < %s) OR
+                    (match_year = %s AND match_month < %s) OR
+                    (match_year = %s AND match_month = %s AND match_day < %s)
+                  )
+            ORDER BY match_year DESC, match_month DESC, match_day DESC
+            LIMIT 1
+        """, [match['season_ID'], coach['team_ID'], coach['team_ID'],
+              match['match_year'], match['match_year'], match['match_month'],
+              match['match_year'], match['match_month'], match['match_day']], fetch_one=True)
+
+        if previous_match:
+            if previous_match['status'] != 'completed':
+                return None, "Cannot submit lineup until your previous match is finalized by the referee."
+            # Require the system date to be after the previous match date (advance day run)
+            date_cmp = CoachModel.compare_dates(
+                sys_date['day'], sys_date['month'], sys_date['year'],
+                previous_match['match_day'], previous_match['match_month'], previous_match['match_year']
+            )
+            if date_cmp <= 0:
+                return None, "Cannot submit lineup until the day after your previous match has been advanced."
         
         # Validate all players are available
         available_result, error = CoachModel.get_available_players_for_lineup(coach_user_id, match_id)

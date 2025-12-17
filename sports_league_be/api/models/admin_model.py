@@ -201,7 +201,17 @@ class AdminModel(BaseModel):
                     AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
                     AND m.status = 'completed'
               )
-        """, [match_date.day, match_date.month, match_date.year])
+              AND p.player_ID NOT IN (
+                  SELECT DISTINCT me.player_ID
+                  FROM sports_league.match m
+                  JOIN match_event me ON me.match_ID = m.match_ID
+                  WHERE m.match_day = %s AND m.match_month = %s AND m.match_year = %s
+                    AND m.status = 'completed'
+                    AND me.event_type = 'red_card'
+                    AND me.player_ID IS NOT NULL
+              )
+        """, [match_date.day, match_date.month, match_date.year,
+              match_date.day, match_date.month, match_date.year])
     
     @staticmethod
     def _auto_finish_seasons(cursor, current_date):
@@ -1453,4 +1463,3 @@ class AdminModel(BaseModel):
         """, [season['season_ID'], league_id])
         
         return stats, None
-

@@ -562,6 +562,16 @@ export const medicalApi = {
     const response = await api.get('/medical/dashboard');
     return response.data;
   },
+  getTeamInfo: async () => {
+    const response = await api.get('/medical/dashboard');
+    const medical = response.data?.medical_staff || {};
+    return {
+      team: medical.team_ID
+        ? { team_ID: medical.team_ID, name: medical.team_name || medical.team }
+        : null,
+      raw: response.data,
+    };
+  },
 
   // Players & Injuries
   getPlayers: async () => {
@@ -589,17 +599,60 @@ export const medicalApi = {
     const response = await api.post(`/medical/players/${playerId}/clear-injury`);
     return response.data;
   },
+  getTeamPlayers: async () => {
+    const response = await api.get('/medical/players');
+    return response.data;
+  },
+  addInjury: async (data: {
+    player_id: string;
+    injury_type: string;
+    start_day: number;
+    start_month: number;
+    start_year: number;
+    estimated_recovery_days: number;
+    medical_notes?: string;
+  }) => {
+    // Estimate recovery date by adding days to the start date.
+    const start = new Date(data.start_year, data.start_month - 1, data.start_day);
+    const recovery = new Date(start);
+    recovery.setDate(recovery.getDate() + (data.estimated_recovery_days || 0));
+    const body = {
+      injury_description: data.injury_type,
+      recovery_day: recovery.getDate(),
+      recovery_month: recovery.getMonth() + 1,
+      recovery_year: recovery.getFullYear(),
+      notes: data.medical_notes,
+    };
+    const response = await api.put(`/medical/players/${data.player_id}/injury`, body);
+    return response.data;
+  },
 
   // Approvals
   getPendingApprovals: async () => {
     const response = await api.get('/medical/approvals');
     return response.data;
   },
+  getApprovalRequests: async () => {
+    const response = await api.get('/medical/approvals');
+    const approvals = response.data?.approvals ?? response.data?.requests ?? [];
+    return { requests: approvals };
+  },
   respondToApproval: async (approvalId: string, approved: boolean, notes?: string) => {
     const response = await api.post(`/medical/approvals/${approvalId}/respond`, {
       approved: approved,
       notes: notes,
     });
+    return response.data;
+  },
+  processApproval: async (approvalId: string, approve: boolean, notes?: string) => {
+    const response = await api.post(`/medical/approvals/${approvalId}/respond`, {
+      approve,
+      notes,
+    });
+    return response.data;
+  },
+  markRecovered: async (playerId: string) => {
+    const response = await api.post(`/medical/players/${playerId}/clear-injury`);
     return response.data;
   },
 
