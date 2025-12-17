@@ -30,6 +30,14 @@ CREATE TABLE IF NOT EXISTS user (
 );
 
 -- =====================================================
+-- ID SEQUENCES (for safe incremental IDs)
+-- =====================================================
+CREATE TABLE IF NOT EXISTS id_sequences (
+    name VARCHAR(50) PRIMARY KEY,
+    next_val INT NOT NULL
+);
+
+-- =====================================================
 -- LEAGUE TABLE
 -- =====================================================
 CREATE TABLE IF NOT EXISTS league (
@@ -144,6 +152,7 @@ CREATE TABLE IF NOT EXISTS player (
     age INT,
     -- Market value (price when free agent sells themselves)
     market_value DECIMAL(15,2) NOT NULL DEFAULT 1000000.00,
+    preferred_league_ID VARCHAR(20),
     -- Injury status
     is_injured BOOLEAN DEFAULT FALSE,
     injury_description VARCHAR(255),
@@ -155,6 +164,7 @@ CREATE TABLE IF NOT EXISTS player (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (user_ID) REFERENCES user(user_ID) ON DELETE CASCADE,
+    FOREIGN KEY (preferred_league_ID) REFERENCES league(league_ID),
     FOREIGN KEY (team_ID) REFERENCES team(team_ID) ON DELETE SET NULL
 );
 

@@ -73,10 +73,10 @@ def register(request):
     try:
         data = json.loads(request.body)
         
-        result, error = UserModel.register(data)
+        result, error, status_code = UserModel.register(data)
         
         if error:
-            return JsonResponse({'error': error}, status=400)
+            return JsonResponse({'error': error}, status=status_code)
         
         # Generate JWT token for new user
         token = generate_token({
@@ -88,10 +88,29 @@ def register(request):
         return JsonResponse({
             'token': token,
             'user': result
-        }, status=201)
+        }, status=status_code)
         
     except json.JSONDecodeError:
         return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def next_id(request):
+    """
+    Get the next available user ID (sequential, DB-safe).
+    GET /api/auth/next-id/
+    """
+    try:
+        role = request.GET.get('role')
+        if not role:
+            return JsonResponse({'error': 'role query param is required'}, status=400)
+        if role not in ('player', 'coach', 'referee', 'medical_staff'):
+            return JsonResponse({'error': 'Invalid role'}, status=400)
+        user_id = UserModel.get_next_user_id(role)
+        return JsonResponse({'user_id': user_id})
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
@@ -104,11 +123,13 @@ def get_registration_options(request):
     GET /api/auth/registration-options
     """
     try:
-        teams = UserModel.get_available_teams_for_registration()
+        league_id = request.GET.get('league_id')
+        teams = UserModel.get_available_teams_for_registration(league_id)
         leagues = UserModel.get_available_leagues_for_registration()
         
         return JsonResponse({
-            'teams': teams,
+            'teams_need_coach': teams.get('teams_need_coach', []),
+            'teams_need_medical': teams.get('teams_need_medical', []),
             'leagues': leagues
         })
         
