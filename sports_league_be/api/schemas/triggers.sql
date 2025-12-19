@@ -7,8 +7,7 @@
 -- Drop trigger if exists (for re-creation on restart)
 DROP TRIGGER IF EXISTS trg_check_training_deadlines;
 
-DELIMITER /
-/
+DELIMITER / /
 
 -- Trigger: Check training deadlines when system date advances
 -- When admin advances the day (updates app_state), this trigger:
@@ -64,9 +63,7 @@ BEGIN
            OR (t.training_year = NEW.current_year AND t.training_month < NEW.current_month)
            OR (t.training_year = NEW.current_year AND t.training_month = NEW.current_month 
                AND t.training_day <= NEW.current_day));
-END
-/
-/
+END//
 
 -- =====================================================
 -- TRIGGER: Contract Expiry and Auto-Marketplace Listing
@@ -144,9 +141,7 @@ BEGIN
     END LOOP;
     
     CLOSE expired_cursor;
-END
-/
-/
+END//
 
 -- =====================================================
 -- TRIGGER: Season Start - Remove Team Players from Market
@@ -181,8 +176,6 @@ BEGIN
         WHERE t.league_ID = NEW.league_ID
           AND o.status = 'pending';
     END IF;
-END
-/
-/
+END//
 
 DELIMITER;
