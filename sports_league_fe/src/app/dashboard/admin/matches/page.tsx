@@ -73,14 +73,21 @@ export default function AdminMatchesPage() {
   const checkSeasonStarted = React.useCallback(async () => {
     try {
       const appState = await adminApi.getAppState();
-      const seasons = await adminApi.getSeasons(selectedLeague);
+      const seasonsData = await adminApi.getSeasons(selectedLeague);
+      const seasons = seasonsData.seasons || seasonsData || [];
       
       if (seasons && seasons.length > 0 && appState) {
-        const currentSeason = seasons[0];
-        if (currentSeason.start_date) {
-          const startDate = new Date(currentSeason.start_date);
+        // Find the active season (started but not finished)
+        const activeSeason = seasons.find((s: any) => s.is_started && !s.is_finished);
+        const currentSeason = activeSeason || seasons[0];
+        
+        // Check if season has start date fields
+        if (currentSeason.start_day && currentSeason.start_month && currentSeason.start_year) {
+          const startDate = new Date(currentSeason.start_year, currentSeason.start_month - 1, currentSeason.start_day);
           const systemDate = new Date(appState.year, appState.month - 1, appState.day);
-          setSeasonStarted(systemDate >= startDate);
+          setSeasonStarted(systemDate > startDate);
+        } else {
+          setSeasonStarted(false);
         }
       }
     } catch (err) {

@@ -105,7 +105,7 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState<'overview' | 'fixtures' | 'referees' | 'standings' | 'teams' | 'create' | 'match-stats' | 'player-stats'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'fixtures' | 'referees' | 'teams' | 'create' | 'match-stats' | 'player-stats'>('overview');
   const [playerStats, setPlayerStats] = useState<any[]>([]);
   const [selectedMatchForStats, setSelectedMatchForStats] = useState<string>('');
   const [matchStats, setMatchStats] = useState<any>(null);
@@ -538,7 +538,6 @@ export default function AdminDashboard() {
             <div className="flex gap-2 mb-4 flex-wrap">
               <Button variant={activeTab === 'overview' ? 'default' : 'outline'} onClick={() => setActiveTab('overview')}>Overview</Button>
               <Button variant={activeTab === 'referees' ? 'default' : 'outline'} onClick={() => setActiveTab('referees')}>Referees</Button>
-              <Button variant={activeTab === 'standings' ? 'default' : 'outline'} onClick={() => setActiveTab('standings')}>Standings</Button>
               <Button variant={activeTab === 'teams' ? 'default' : 'outline'} onClick={() => setActiveTab('teams')}>Teams</Button>
               <Button variant={activeTab === 'create' ? 'default' : 'outline'} onClick={() => setActiveTab('create')}>Create</Button>
             </div>
@@ -604,55 +603,6 @@ export default function AdminDashboard() {
                   </CardContent>
                 </Card>
               </div>
-            )}
-
-            {activeTab === 'standings' && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center">
-                    <Award className="h-5 w-5 mr-2" />
-                    League Standings
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {standings.length > 0 ? (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Pos</TableHead>
-                          <TableHead>Team</TableHead>
-                          <TableHead className="text-center">P</TableHead>
-                          <TableHead className="text-center">W</TableHead>
-                          <TableHead className="text-center">D</TableHead>
-                          <TableHead className="text-center">L</TableHead>
-                          <TableHead className="text-center">GF</TableHead>
-                          <TableHead className="text-center">GA</TableHead>
-                          <TableHead className="text-center">GD</TableHead>
-                          <TableHead className="text-center">Pts</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {standings.map((team, idx) => (
-                          <TableRow key={idx}>
-                            <TableCell className="font-medium">{idx + 1}</TableCell>
-                            <TableCell className="font-medium">{team.team_name}</TableCell>
-                            <TableCell className="text-center">{team.played}</TableCell>
-                            <TableCell className="text-center">{team.won}</TableCell>
-                            <TableCell className="text-center">{team.drawn}</TableCell>
-                            <TableCell className="text-center">{team.lost}</TableCell>
-                            <TableCell className="text-center">{team.goals_for}</TableCell>
-                            <TableCell className="text-center">{team.goals_against}</TableCell>
-                            <TableCell className="text-center">{team.goal_difference}</TableCell>
-                            <TableCell className="text-center font-bold">{team.points}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  ) : (
-                    <p className="text-gray-500">No standings available. Start the season to see standings.</p>
-                  )}
-                </CardContent>
-              </Card>
             )}
 
             {activeTab === 'teams' && (
