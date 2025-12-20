@@ -319,6 +319,34 @@ CREATE TABLE IF NOT EXISTS match_event (
 );
 
 -- =====================================================
+-- RED CARD SUSPENSION TABLE
+-- Tracks red card suspensions and which match the player is banned from
+-- =====================================================
+CREATE TABLE IF NOT EXISTS red_card_suspension (
+    suspension_ID VARCHAR(20) PRIMARY KEY,
+    player_ID VARCHAR(20) NOT NULL,
+    team_ID VARCHAR(20) NOT NULL,
+    -- The match where red card was given
+    red_card_match_ID VARCHAR(20) NOT NULL,
+    -- The referee who gave the red card
+    referee_ID VARCHAR(20) NOT NULL,
+    -- The match event ID (link to match_event table)
+    red_card_event_ID VARCHAR(20) NOT NULL,
+    -- The match where player is suspended (team's next match)
+    suspended_for_match_ID VARCHAR(20) NOT NULL,
+    -- Status: active (not served yet), served (match completed)
+    status ENUM('active', 'served') DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (player_ID) REFERENCES player(player_ID) ON DELETE CASCADE,
+    FOREIGN KEY (team_ID) REFERENCES team(team_ID) ON DELETE CASCADE,
+    FOREIGN KEY (red_card_match_ID) REFERENCES `match`(match_ID) ON DELETE CASCADE,
+    FOREIGN KEY (referee_ID) REFERENCES referee(referee_ID) ON DELETE CASCADE,
+    FOREIGN KEY (red_card_event_ID) REFERENCES match_event(event_ID) ON DELETE CASCADE,
+    FOREIGN KEY (suspended_for_match_ID) REFERENCES `match`(match_ID) ON DELETE CASCADE
+);
+
+-- =====================================================
 -- MEDICAL APPROVAL REQUEST TABLE
 -- (Coach requests medical staff approval for injured player)
 -- =====================================================

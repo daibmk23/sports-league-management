@@ -635,9 +635,22 @@ class CoachModel(BaseModel):
         for player in players:
             reasons = []
             
-            # Check if player is suspended (red card ban)
-            if player.get('is_suspended'):
-                reasons.append("Suspended (red card)")
+            # Check if player is suspended for THIS match (from red_card_suspension table)
+            suspended = execute_query("""
+                SELECT rcs.*, 
+                       red_match.match_day as red_card_day,
+                       red_match.match_month as red_card_month,
+                       red_match.match_year as red_card_year
+                FROM red_card_suspension rcs
+                JOIN `match` red_match ON rcs.red_card_match_ID = red_match.match_ID
+                WHERE rcs.player_ID = %s 
+                  AND rcs.suspended_for_match_ID = %s
+                  AND rcs.status = 'active'
+            """, [player['player_ID'], match_id], fetch_one=True)
+            
+            if suspended:
+                red_card_date = f"{suspended['red_card_day']}/{suspended['red_card_month']}/{suspended['red_card_year']}"
+                reasons.append(f"Suspended (red card from match on {red_card_date})")
             
             # Check if listed for sale
             if player['is_listed_for_sale'] > 0:
@@ -701,33 +714,23 @@ class CoachModel(BaseModel):
         if match_date < current_date:
             return None, "Cannot submit lineup for past matches"
 
-        # Ensure previous match is fully completed and the day has advanced
-        previous_match = execute_query("""
-            SELECT match_ID, status, match_day, match_month, match_year
+        # Find the first non-completed match in chronological order
+        first_non_completed_match = execute_query("""
+            SELECT match_ID
             FROM `match`
             WHERE season_ID = %s
               AND (home_team_ID = %s OR away_team_ID = %s)
-              AND (
-                    (match_year < %s) OR
-                    (match_year = %s AND match_month < %s) OR
-                    (match_year = %s AND match_month = %s AND match_day < %s)
-                  )
-            ORDER BY match_year DESC, match_month DESC, match_day DESC
+              AND status != 'completed'
+            ORDER BY match_year ASC, match_month ASC, match_day ASC
             LIMIT 1
-        """, [match['season_ID'], coach['team_ID'], coach['team_ID'],
-              match['match_year'], match['match_year'], match['match_month'],
-              match['match_year'], match['match_month'], match['match_day']], fetch_one=True)
+        """, [match['season_ID'], coach['team_ID'], coach['team_ID']], fetch_one=True)
 
-        if previous_match:
-            if previous_match['status'] != 'completed':
-                return None, "Cannot submit lineup until your previous match is finalized by the referee."
-            # Require the system date to be after the previous match date (advance day run)
-            date_cmp = CoachModel.compare_dates(
-                sys_date['day'], sys_date['month'], sys_date['year'],
-                previous_match['match_day'], previous_match['match_month'], previous_match['match_year']
-            )
-            if date_cmp <= 0:
-                return None, "Cannot submit lineup until the day after your previous match has been advanced."
+        if not first_non_completed_match:
+            return None, "All matches in this season are completed"
+        
+        # Coach can only submit lineup for the first non-completed match
+        if match_id != first_non_completed_match['match_ID']:
+            return None, "You must complete your current match before submitting lineup for future matches."
         
         # Validate all players are available
         available_result, error = CoachModel.get_available_players_for_lineup(coach_user_id, match_id)
@@ -742,14 +745,16 @@ class CoachModel(BaseModel):
         
         # Extra validation: Double-check suspended players directly from database
         suspended_check = execute_query("""
-            SELECT player_ID, user_ID
-            FROM player
-            WHERE player_ID IN %s AND is_suspended = TRUE
-        """, [tuple(player_ids)])
+            SELECT rcs.player_ID
+            FROM red_card_suspension rcs
+            WHERE rcs.suspended_for_match_ID = %s 
+              AND rcs.status = 'active'
+              AND rcs.player_ID IN %s
+        """, [match_id, tuple(player_ids)])
         
         if suspended_check:
             suspended_ids = [p['player_ID'] for p in suspended_check]
-            return None, f"Cannot submit lineup: Players {suspended_ids} are suspended (red card)"
+            return None, f"Cannot submit lineup: Players {suspended_ids} are suspended (red card ban) for this match"
         
         with connection.cursor() as cursor:
             # Remove existing lineup for this team in this match

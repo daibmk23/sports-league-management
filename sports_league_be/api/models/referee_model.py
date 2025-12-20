@@ -237,30 +237,40 @@ class RefereeModel(BaseModel):
             match['match_year'] != sys_date['year']):
             return None, "Can only report events for today's matches"
 
-        # Validate player is in lineup (for player-specific events)
+        # Validate player is in lineup or has been substituted in (for player-specific events)
         if player_id:
             player_status = execute_query("""
                 SELECT is_suspended FROM player WHERE player_ID = %s
             """, [player_id], fetch_one=True)
             if player_status and player_status['is_suspended']:
                 return None, "Player is suspended for this match (red card)"
+            
+            # Check if player is in lineup
             in_lineup = execute_query("""
                 SELECT * FROM match_lineup 
                 WHERE match_ID = %s AND player_ID = %s
             """, [match_id, player_id], fetch_one=True)
             
-            if not in_lineup:
-                return None, "Player not in match lineup"
+            # Check if player was substituted in
+            substituted_in = execute_query("""
+                SELECT * FROM match_event
+                WHERE match_ID = %s AND player_ID = %s
+                  AND event_type = 'substitution_in'
+                  AND event_minute <= %s
+            """, [match_id, player_id, event_minute], fetch_one=True)
+            
+            if not in_lineup and not substituted_in:
+                return None, "Player not in match lineup or substituted in"
             
             # Check player hasn't been substituted out or sent off
             player_out = execute_query("""
                 SELECT * FROM match_event
                 WHERE match_ID = %s AND player_ID = %s
-                  AND event_type IN ('substitution', 'red_card')
+                  AND event_type IN ('substitution_out', 'red_card')
                   AND event_minute <= %s
             """, [match_id, player_id, event_minute], fetch_one=True)
             
-            if player_out and event_type not in ['substitution', 'red_card', 'injury']:
+            if player_out and event_type not in ['substitution_in', 'substitution_out', 'red_card', 'injury']:
                 return None, "Player already off the pitch"
         
         # Secondary player (substitution in) cannot be suspended either
@@ -292,13 +302,34 @@ class RefereeModel(BaseModel):
                 team_id = player['team_ID']
         
         with connection.cursor() as cursor:
-            # Insert event
-            cursor.execute("""
-                INSERT INTO match_event (event_ID, match_ID, event_type, event_minute,
-                                        player_ID, team_ID, related_player_ID, description)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-            """, [event_id, match_id, event_type, event_minute,
-                  player_id, team_id, secondary_player_id, description])
+            # Handle substitution - create two events (out and in)
+            # Accept both 'substitution' (legacy) and 'substitution_out'/'substitution_in' from frontend
+            if event_type in ['substitution', 'substitution_out', 'substitution_in'] and player_id and secondary_player_id:
+                # Player out event
+                event_id_out = f"EVT{uuid.uuid4().hex[:8].upper()}"
+                cursor.execute("""
+                    INSERT INTO match_event (event_ID, match_ID, event_type, event_minute,
+                                            player_ID, team_ID, related_player_ID, description)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """, [event_id_out, match_id, 'substitution_out', event_minute,
+                      player_id, team_id, secondary_player_id, description or 'Substitution'])
+                
+                # Player in event
+                event_id_in = f"EVT{uuid.uuid4().hex[:8].upper()}"
+                cursor.execute("""
+                    INSERT INTO match_event (event_ID, match_ID, event_type, event_minute,
+                                            player_ID, team_ID, related_player_ID, description)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """, [event_id_in, match_id, 'substitution_in', event_minute,
+                      secondary_player_id, team_id, player_id, description or 'Substitution'])
+            else:
+                # Insert single event for all other types
+                cursor.execute("""
+                    INSERT INTO match_event (event_ID, match_ID, event_type, event_minute,
+                                            player_ID, team_ID, related_player_ID, description)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """, [event_id, match_id, event_type, event_minute,
+                      player_id, team_id, secondary_player_id, description])
             
             # Handle goal scoring
             if event_type == 'goal':
@@ -316,6 +347,41 @@ class RefereeModel(BaseModel):
                     WHERE player_ID = %s
                 """, [description, player_id])
             
+            # Handle red card - create suspension record for player's next match
+            if event_type == 'red_card' and player_id:
+                cursor.execute("""
+                    UPDATE player SET is_suspended = TRUE WHERE player_ID = %s
+                """, [player_id])
+                
+                # Find the player's team's NEXT scheduled match in the same season
+                cursor.execute("""
+                    SELECT match_ID
+                    FROM `match`
+                    WHERE season_ID = %s
+                      AND (home_team_ID = %s OR away_team_ID = %s)
+                      AND status IN ('scheduled', 'lineup_pending', 'lineup_submitted')
+                      AND (
+                          (match_year > %s) OR
+                          (match_year = %s AND match_month > %s) OR
+                          (match_year = %s AND match_month = %s AND match_day > %s)
+                      )
+                    ORDER BY match_year, match_month, match_day
+                    LIMIT 1
+                """, [match['season_ID'], team_id, team_id,
+                      match['match_year'], match['match_year'], match['match_month'],
+                      match['match_year'], match['match_month'], match['match_day']])
+                
+                next_match = cursor.fetchone()
+                if next_match:
+                    # Create suspension record
+                    suspension_id = f"SUSP{uuid.uuid4().hex[:8].upper()}"
+                    cursor.execute("""
+                        INSERT INTO red_card_suspension 
+                        (suspension_ID, player_ID, team_ID, red_card_match_ID, 
+                         referee_ID, red_card_event_ID, suspended_for_match_ID, status)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, 'active')
+                    """, [suspension_id, player_id, team_id, match_id,
+                          referee['referee_ID'], event_id, next_match[0]])
         
         return {'event_ID': event_id}, None
     
@@ -429,30 +495,22 @@ class RefereeModel(BaseModel):
                 WHERE match_ID = %s
             """, [home_score, away_score, match_id])
             
-            # Track red-carded players from this match (will be suspended for next one)
+            # Mark suspensions as 'served' for players who were banned from this match
             cursor.execute("""
-                SELECT DISTINCT player_ID
-                FROM match_event 
-                WHERE match_ID = %s AND event_type = 'red_card' AND player_ID IS NOT NULL
+                UPDATE red_card_suspension 
+                SET status = 'served' 
+                WHERE suspended_for_match_ID = %s AND status = 'active'
             """, [match_id])
-            red_card_rows = cursor.fetchall()
-            red_card_player_ids = [row[0] for row in red_card_rows if row and row[0]]
-
-            # Clear suspensions for players who served their ban in this match
+            
+            # Clear is_suspended flag for players who served their ban
             cursor.execute("""
                 UPDATE player 
                 SET is_suspended = FALSE 
-                WHERE (team_ID = %s OR team_ID = %s) 
-                  AND is_suspended = TRUE
-            """, [match['home_team_ID'], match['away_team_ID']])
-
-            # Apply new suspensions for players sent off in this match
-            if red_card_player_ids:
-                cursor.execute("""
-                    UPDATE player
-                    SET is_suspended = TRUE
-                    WHERE player_ID IN %s
-                """, [tuple(red_card_player_ids)])
+                WHERE player_ID IN (
+                    SELECT player_ID FROM red_card_suspension 
+                    WHERE suspended_for_match_ID = %s
+                )
+            """, [match_id])
         
         return {
             'success': True,
