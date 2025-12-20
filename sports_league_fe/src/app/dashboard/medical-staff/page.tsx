@@ -206,6 +206,11 @@ export default function MedicalStaffDashboard() {
       {/* Header */}
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Medical Staff Dashboard</h1>
+        {systemDate && (
+          <p className="text-sm text-gray-500">
+            System Date: {systemDate.current_day}/{systemDate.current_month}/{systemDate.current_year}
+          </p>
+        )}
         {teamInfo && (
           <div className="flex items-center gap-4 mt-2">
             <Badge variant="outline" className="text-base px-3 py-1">

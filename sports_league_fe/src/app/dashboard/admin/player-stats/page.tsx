@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Label } from '@/components/ui/label';
 import {
   Table,
   TableBody,
@@ -12,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Trophy, Users, Calendar } from 'lucide-react';
+import { Trophy, Users, Calendar, Search } from 'lucide-react';
 import { adminApi } from '@/lib/api-helpers';
 
 interface League {
@@ -43,6 +44,7 @@ export default function PlayerStatsPage() {
   const [playerStats, setPlayerStats] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>('');
+  const [seasonSearch, setSeasonSearch] = useState<string>('');
 
   useEffect(() => {
     loadLeagues();
@@ -120,7 +122,28 @@ export default function PlayerStatsPage() {
     const season = seasons.find(s => s.season_ID === seasonId);
     setSelectedSeason(season || null);
     // Don't reset playerStats here - let loadPlayerStats handle it to avoid flicker
+    setSeasonSearch(''); // Clear search when season is selected
   };
+
+  // Filter seasons based on search
+  const filteredSeasons = seasons.filter(season => {
+    if (!seasonSearch) return true;
+    const searchLower = seasonSearch.toLowerCase();
+    
+    // Build searchable text from all season info
+    const searchableText = [
+      `season ${season.season_number}`,
+      season.season_number.toString(),
+      season.is_started && !season.is_finished ? 'active' : '',
+      season.is_finished ? 'finished' : '',
+      !season.is_started ? 'not started' : '',
+      `${season.completed_matches}/${season.total_matches}`,
+      `${season.completed_matches}`,
+      `${season.total_matches}`,
+    ].join(' ').toLowerCase();
+    
+    return searchableText.includes(searchLower);
+  });
 
   if (loading && leagues.length === 0) {
     return (
@@ -176,25 +199,52 @@ export default function PlayerStatsPage() {
             {seasons.length === 0 ? (
               <p className="text-gray-500">No seasons available for this league</p>
             ) : (
-              <div className="flex gap-2 flex-wrap">
-                {seasons.map((season) => (
-                  <Button
-                    key={season.season_ID}
-                    variant={selectedSeason?.season_ID === season.season_ID ? 'default' : 'outline'}
-                    onClick={() => handleSeasonChange(season.season_ID)}
+              <div className="space-y-2">
+                <div className="relative">
+                  <Label>Search Seasons</Label>
+                  <div className="relative mt-1">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+                    <input
+                      type="text"
+                      placeholder="Search by season number or status..."
+                      className="w-full border rounded px-10 py-2"
+                      value={seasonSearch}
+                      onChange={(e) => setSeasonSearch(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Label>Season</Label>
+                  <select
+                    className="w-full border rounded px-3 py-2"
+                    value={selectedSeason?.season_ID || ''}
+                    onChange={(e) => handleSeasonChange(e.target.value)}
                   >
-                    Season {season.season_number}
-                    {season.is_started && !season.is_finished && (
-                      <Badge variant="secondary" className="ml-2">Active</Badge>
+                    <option value="">-- Select a season --</option>
+                    {filteredSeasons.length === 0 ? (
+                      <option disabled>No seasons match your search</option>
+                    ) : (
+                      filteredSeasons.map((season) => (
+                        <option key={season.season_ID} value={season.season_ID}>
+                          Season {season.season_number}
+                          {season.is_started && !season.is_finished ? ' (Active)' : ''}
+                          {season.is_finished ? ' (Finished)' : ''}
+                          {' - '}{season.completed_matches}/{season.total_matches} matches
+                        </option>
+                      ))
                     )}
-                    {season.is_finished && (
-                      <Badge variant="outline" className="ml-2">Finished</Badge>
-                    )}
-                    <span className="text-xs ml-2 text-gray-500">
-                      ({season.completed_matches}/{season.total_matches} matches)
-                    </span>
-                  </Button>
-                ))}
+                  </select>
+                </div>
+                {selectedSeason && (
+                  <div className="flex gap-2 mt-2">
+                    <Badge variant={selectedSeason.is_started && !selectedSeason.is_finished ? 'default' : 'outline'}>
+                      {selectedSeason.is_started && !selectedSeason.is_finished ? 'Active' : selectedSeason.is_finished ? 'Finished' : 'Not Started'}
+                    </Badge>
+                    <Badge variant="secondary">
+                      {selectedSeason.completed_matches}/{selectedSeason.total_matches} matches completed
+                    </Badge>
+                  </div>
+                )}
               </div>
             )}
           </CardContent>

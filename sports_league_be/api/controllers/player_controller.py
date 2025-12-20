@@ -134,10 +134,14 @@ def get_offers(request):
         user = request.user
         offers, error = PlayerModel.get_pending_offers(user['user_ID'])
         
+        # If player is not a free agent, return empty offers instead of error
+        if error and "not a free agent" in error:
+            return JsonResponse({'offers': [], 'message': 'No transfer offers (you are currently with a team)'})
+        
         if error:
             return JsonResponse({'error': error}, status=400)
         
-        return JsonResponse({'offers': offers})
+        return JsonResponse({'offers': offers or []})
         
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)

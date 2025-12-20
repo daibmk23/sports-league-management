@@ -189,12 +189,6 @@ export default function PlayerDashboard() {
                 <span>{profile.position}</span>
                 <span>#{profile.jersey_number}</span>
                 <span className="font-medium">{profile.team_name}</span>
-                {profile.is_injured && (
-                  <Badge variant="destructive">Injured</Badge>
-                )}
-                {profile.is_suspended && (
-                  <Badge variant="destructive">Suspended</Badge>
-                )}
               </div>
             )}
           </div>

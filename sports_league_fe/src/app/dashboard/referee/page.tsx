@@ -65,8 +65,7 @@ export default function RefereeDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState<'overview' | 'matches' | 'control' | 'standings'>('overview');
-  const [standings, setStandings] = useState<any[]>([]);
+  const [activeTab, setActiveTab] = useState<'overview' | 'matches' | 'control' >('overview');
 
   // Event form state
   const [eventType, setEventType] = useState('');
@@ -273,21 +272,6 @@ export default function RefereeDashboard() {
     setEventDescription('');
   };
 
-  const loadStandings = async () => {
-    setActiveTab('standings');
-    setError('');
-    setLoading(true);
-    try {
-      const standingsRes = await refereeApi.getStandings();
-      setStandings(standingsRes.standings || []);
-    } catch (err: any) {
-      console.error('Load standings error:', err);
-      setError(err.response?.data?.error || 'Failed to load standings');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleFinalizeMatch = async () => {
     if (!selectedMatch) return;
 
@@ -349,6 +333,11 @@ export default function RefereeDashboard() {
         <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Referee Dashboard</h1>
+            {systemDate && (
+              <p className="text-sm text-gray-500">
+                System Date: {systemDate.day}/{systemDate.month}/{systemDate.year}
+              </p>
+            )}
             {profile && (
               <div className="flex items-center gap-4 text-sm text-gray-600 mt-1">
                 <span className="font-medium">{profile.user_name}</span>
@@ -385,9 +374,6 @@ export default function RefereeDashboard() {
           </Button>
           <Button variant={activeTab === 'matches' ? 'default' : 'outline'} onClick={() => setActiveTab('matches')}>
             All Matches
-          </Button>
-          <Button variant={activeTab === 'standings' ? 'default' : 'outline'} onClick={loadStandings}>
-            Standings
           </Button>
           {selectedMatch && (
             <Button variant={activeTab === 'control' ? 'default' : 'outline'} onClick={() => setActiveTab('control')}>
@@ -611,66 +597,6 @@ export default function RefereeDashboard() {
             </CardContent>
           </Card>
         )}
-
-        {activeTab === 'standings' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center">
-                <Award className="h-5 w-5 mr-2" />
-                League Standings
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <div className="text-center py-8">Loading standings...</div>
-              ) : standings.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Position</TableHead>
-                      <TableHead>Team</TableHead>
-                      <TableHead className="text-center">Played</TableHead>
-                      <TableHead className="text-center">W</TableHead>
-                      <TableHead className="text-center">D</TableHead>
-                      <TableHead className="text-center">L</TableHead>
-                      <TableHead className="text-center">GF</TableHead>
-                      <TableHead className="text-center">GA</TableHead>
-                      <TableHead className="text-center">GD</TableHead>
-                      <TableHead className="text-center">Points</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {standings.map((team, index) => (
-                      <TableRow key={team.team_ID}>
-                        <TableCell className="font-bold">{index + 1}</TableCell>
-                        <TableCell className="font-medium">{team.name}</TableCell>
-                        <TableCell className="text-center">
-                          {(team.wins || 0) + (team.draws || 0) + (team.losses || 0)}
-                        </TableCell>
-                        <TableCell className="text-center text-green-600">{team.wins || 0}</TableCell>
-                        <TableCell className="text-center text-gray-600">{team.draws || 0}</TableCell>
-                        <TableCell className="text-center text-red-600">{team.losses || 0}</TableCell>
-                        <TableCell className="text-center">{team.goals_for || 0}</TableCell>
-                        <TableCell className="text-center">{team.goals_against || 0}</TableCell>
-                        <TableCell className="text-center font-bold">
-                          {team.goal_difference || 0}
-                        </TableCell>
-                        <TableCell className="text-center font-bold text-blue-600">
-                          {team.points || 0}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <div className="text-center py-8 text-gray-500">
-                  No standings data available
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
         {activeTab === 'control' && selectedMatch && (
           <div className="space-y-6">
             <Card>

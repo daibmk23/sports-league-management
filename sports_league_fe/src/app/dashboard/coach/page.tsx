@@ -127,7 +127,7 @@ export default function CoachDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState<'overview' | 'squad' | 'matches' | 'market' | 'standings' | 'training'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'squad' | 'matches' | 'market' | 'training'>('overview');
 
   // Training state
   const [trainings, setTrainings] = useState<Training[]>([]);
@@ -218,9 +218,6 @@ export default function CoachDashboard() {
 
       const marketRes = await coachApi.getMarket();
       setMarketPlayers(marketRes.listings || []);
-
-      const standingsRes = await coachApi.getStandings();
-      setStandings(standingsRes.standings || []);
 
       // Load trainings
       try {
@@ -609,6 +606,11 @@ export default function CoachDashboard() {
         <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Coach Dashboard</h1>
+            {systemDate && (
+              <p className="text-sm text-gray-500">
+                System Date: {systemDate.day}/{systemDate.month}/{systemDate.year}
+              </p>
+            )}
             {user?.role_data?.team_name && (
               <div className="flex items-center gap-4 text-sm text-gray-600 mt-1">
                 <span className="font-medium">{user.role_data.team_name}</span>
@@ -648,7 +650,6 @@ export default function CoachDashboard() {
           <Button variant={activeTab === 'squad' ? 'default' : 'outline'} onClick={() => setActiveTab('squad')}>My Squad</Button>
           <Button variant={activeTab === 'matches' ? 'default' : 'outline'} onClick={() => setActiveTab('matches')}>Matches</Button>
           <Button variant={activeTab === 'market' ? 'default' : 'outline'} onClick={() => setActiveTab('market')}>Transfer Market</Button>
-          <Button variant={activeTab === 'standings' ? 'default' : 'outline'} onClick={() => setActiveTab('standings')}>Standings</Button>
           <Button variant={activeTab === 'training' ? 'default' : 'outline'} onClick={() => setActiveTab('training')}>Training</Button>
         </div>
 
@@ -1375,45 +1376,6 @@ export default function CoachDashboard() {
               </CardContent>
             </Card>
           </div>
-        )}
-
-        {activeTab === 'standings' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center">
-                <Trophy className="h-5 w-5 mr-2" />
-                League Standings
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Pos</TableHead>
-                    <TableHead>Team</TableHead>
-                    <TableHead className="text-center">P</TableHead>
-                    <TableHead className="text-center">W</TableHead>
-                    <TableHead className="text-center">D</TableHead>
-                    <TableHead className="text-center">L</TableHead>
-                    <TableHead className="text-center">Pts</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {standings.map((team, idx) => (
-                    <TableRow key={idx} className={team.team_name === user?.role_data?.team_name ? 'bg-blue-50 font-bold' : ''}>
-                      <TableCell>{idx + 1}</TableCell>
-                      <TableCell>{team.team_name}</TableCell>
-                      <TableCell className="text-center">{team.played}</TableCell>
-                      <TableCell className="text-center">{team.won}</TableCell>
-                      <TableCell className="text-center">{team.drawn}</TableCell>
-                      <TableCell className="text-center">{team.lost}</TableCell>
-                      <TableCell className="text-center font-bold">{team.points}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
         )}
 
         {activeTab === 'training' && (

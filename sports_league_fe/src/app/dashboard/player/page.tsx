@@ -16,7 +16,7 @@ import {
   User, Calendar, Activity, Trophy, LogOut, AlertCircle, CheckCircle,
   TrendingUp, BarChart
 } from 'lucide-react';
-import { playerApi } from '@/lib/api-helpers';
+import { playerApi, adminApi } from '@/lib/api-helpers';
 
 interface PlayerProfile {
   player_ID: string;
@@ -111,6 +111,7 @@ export default function PlayerDashboard() {
   const [matches, setMatches] = useState<Match[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [trainingStats, setTrainingStats] = useState<TrainingStats | null>(null);
+  const [systemDate, setSystemDate] = useState<{ day: number; month: number; year: number } | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -125,6 +126,14 @@ export default function PlayerDashboard() {
     setLoading(true);
     setError('');
     try {
+      // Fetch system date
+      try {
+        const stateRes = await adminApi.getAppState();
+        setSystemDate(stateRes.app_state || stateRes);
+      } catch (e) {
+        console.warn('System date not available:', e);
+      }
+
       // Dashboard returns profile info
       const dashRes = await playerApi.getDashboard();
       setProfile(dashRes.profile?.player || null);
@@ -275,14 +284,21 @@ export default function PlayerDashboard() {
         <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Player Dashboard</h1>
+            {systemDate && (
+              <p className="text-sm text-gray-500">
+                System Date: {systemDate.day}/{systemDate.month}/{systemDate.year}
+              </p>
+            )}
             {profile && (
               <div className="flex items-center gap-4 text-sm text-gray-600 mt-1">
                 <span className="font-medium">{profile.user_name}</span>
                 <span>{profile.position}</span>
                 <span>#{profile.jersey_number}</span>
                 <span className="font-medium">{profile.team_name}</span>
-                {profile.is_injured && (
-                  <Badge variant="destructive">Injured</Badge>
+                {profile.is_injured ? (
+                  <Badge variant="destructive" className="font-semibold">🏥 Injured</Badge>
+                ) : (
+                  <Badge variant="default" className="bg-green-600 font-semibold">✓ Fit</Badge>
                 )}
                 {profile.is_suspended && (
                   <Badge variant="destructive">Suspended</Badge>
@@ -366,17 +382,29 @@ export default function PlayerDashboard() {
                     <span className="text-gray-500">League</span>
                     <span className="font-bold">{profile.league_name || 'N/A'}</span>
                   </div>
-                  {profile.is_injured && (
-                    <div className="p-3 bg-red-50 rounded-lg">
-                      <div className="font-medium text-red-800">Injury Status</div>
-                      <div className="text-sm text-red-700">
-                        {profile.injury_description || 'Injured'}
-                        {profile.injury_recovery_day && (
-                          <div>Expected Recovery: {profile.injury_recovery_day}/{profile.injury_recovery_month}/{profile.injury_recovery_year}</div>
-                        )}
-                      </div>
+                  
+                  {/* Health Status - Always Visible */}
+                  <div className={`p-3 rounded-lg border-2 ${profile.is_injured ? 'bg-red-50 border-red-300' : 'bg-green-50 border-green-300'}`}>
+                    <div className={`font-medium ${profile.is_injured ? 'text-red-800' : 'text-green-800'}`}>
+                      Health Status
                     </div>
-                  )}
+                    {profile.is_injured ? (
+                      <div className="text-sm text-red-700">
+                        <div className="font-semibold">⚠️ {profile.injury_description || 'Injured'}</div>
+                        {profile.injury_recovery_day && (
+                          <div className="mt-1">
+                            <span className="font-medium">Expected Recovery:</span> {profile.injury_recovery_day}/{profile.injury_recovery_month}/{profile.injury_recovery_year}
+                          </div>
+                        )}
+                        <div className="mt-1 text-xs">You are currently unavailable for selection</div>
+                      </div>
+                    ) : (
+                      <div className="text-sm text-green-700">
+                        <div className="font-semibold">✓ Fit and Available</div>
+                        <div className="mt-1 text-xs">You are available for team selection</div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </CardContent>
             </Card>

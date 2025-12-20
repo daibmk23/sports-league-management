@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { adminApi } from "@/lib/api-helpers";
 
 type UserRole = "player" | "coach" | "referee" | "admin" | "medical_staff";
 
@@ -190,6 +191,8 @@ export default function DashboardLayout({
   }, []);
 
 
+
+
   const handleSignOut = () => {
     localStorage.removeItem("sport_league_user");
     router.push("/");
@@ -348,11 +351,7 @@ export default function DashboardLayout({
           <h1 className="text-xl font-bold text-gray-800">
             {sidebarLinks.find((l) => l.href === pathname)?.text || "Dashboard"}
           </h1>
-          <div className="flex items-center gap-4">
-            <Badge variant="outline" className="px-3 py-1 bg-slate-50">
-              Season 2025/26
-            </Badge>
-          </div>
+
         </header>
 
         <div className="flex-1 overflow-y-auto p-8">
