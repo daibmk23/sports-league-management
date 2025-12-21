@@ -179,9 +179,15 @@ export default function CoachDashboard() {
     const storedUser = localStorage.getItem('sport_league_user');
     if (storedUser) {
       const u = JSON.parse(storedUser);
+      // Check if user is a coach before loading data
+      const role = (u.role || '').toString().toLowerCase();
+      if (role !== 'coach') {
+        // Not a coach - don't load data, layout will redirect
+        return;
+      }
       setUser(u);
+      loadData();
     }
-    loadData();
   }, []);
 
   const loadData = async () => {

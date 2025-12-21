@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { 
-  Heart, User, CheckCircle, XCircle, Clock, 
+import {
+  Heart, User, CheckCircle, XCircle, Clock,
   AlertTriangle, FileText, Users, Plus
 } from 'lucide-react';
 import { medicalApi, adminApi } from '@/lib/api-helpers';
@@ -115,6 +115,16 @@ export default function MedicalStaffDashboard() {
   }, []);
 
   useEffect(() => {
+    // Check if user is medical staff before loading data
+    const storedUser = localStorage.getItem('sport_league_user');
+    if (storedUser) {
+      const u = JSON.parse(storedUser);
+      const role = (u.role || '').toString().toLowerCase();
+      if (role !== 'medical_staff' && role !== 'medical staff') {
+        // Not medical staff - don't load data, layout will redirect
+        return;
+      }
+    }
     loadData();
   }, [loadData]);
 
@@ -338,9 +348,8 @@ export default function MedicalStaffDashboard() {
                 {requests.map((request) => (
                   <div
                     key={request.request_ID}
-                    className={`p-4 border rounded-lg ${
-                      request.status === 'pending' ? 'border-yellow-200 bg-yellow-50' : 'border-gray-200'
-                    }`}
+                    className={`p-4 border rounded-lg ${request.status === 'pending' ? 'border-yellow-200 bg-yellow-50' : 'border-gray-200'
+                      }`}
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex items-start gap-4">
@@ -427,18 +436,15 @@ export default function MedicalStaffDashboard() {
                 {injuries.map((injury) => (
                   <div
                     key={injury.injury_ID}
-                    className={`p-4 border rounded-lg ${
-                      injury.status === 'active' ? 'border-red-200 bg-red-50' : 'border-gray-200'
-                    }`}
+                    className={`p-4 border rounded-lg ${injury.status === 'active' ? 'border-red-200 bg-red-50' : 'border-gray-200'
+                      }`}
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex items-start gap-4">
-                        <div className={`p-2 rounded-full ${
-                          injury.status === 'active' ? 'bg-red-100' : 'bg-green-100'
-                        }`}>
-                          <Heart className={`w-6 h-6 ${
-                            injury.status === 'active' ? 'text-red-600' : 'text-green-600'
-                          }`} />
+                        <div className={`p-2 rounded-full ${injury.status === 'active' ? 'bg-red-100' : 'bg-green-100'
+                          }`}>
+                          <Heart className={`w-6 h-6 ${injury.status === 'active' ? 'text-red-600' : 'text-green-600'
+                            }`} />
                         </div>
                         <div>
                           <h4 className="font-semibold">
@@ -504,17 +510,14 @@ export default function MedicalStaffDashboard() {
               {players.map((player) => (
                 <div
                   key={player.player_ID}
-                  className={`p-4 border rounded-lg ${
-                    player.is_injured ? 'border-red-200 bg-red-50' : 'border-green-200 bg-green-50'
-                  }`}
+                  className={`p-4 border rounded-lg ${player.is_injured ? 'border-red-200 bg-red-50' : 'border-green-200 bg-green-50'
+                    }`}
                 >
                   <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-full ${
-                      player.is_injured ? 'bg-red-200' : 'bg-green-200'
-                    }`}>
-                      <User className={`w-5 h-5 ${
-                        player.is_injured ? 'text-red-600' : 'text-green-600'
-                      }`} />
+                    <div className={`p-2 rounded-full ${player.is_injured ? 'bg-red-200' : 'bg-green-200'
+                      }`}>
+                      <User className={`w-5 h-5 ${player.is_injured ? 'text-red-600' : 'text-green-600'
+                        }`} />
                     </div>
                     <div>
                       <p className="font-medium">{player.name} {player.surname}</p>

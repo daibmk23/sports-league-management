@@ -119,6 +119,16 @@ export default function PlayerDashboard() {
   const [activeTab, setActiveTab] = useState<'overview' | 'stats' | 'trainings' | 'matches' | 'offers'>('overview');
 
   useEffect(() => {
+    // Check if user is a player before loading data
+    const storedUser = localStorage.getItem('sport_league_user');
+    if (storedUser) {
+      const u = JSON.parse(storedUser);
+      const role = (u.role || '').toString().toLowerCase();
+      if (role !== 'player') {
+        // Not a player - don't load data, layout will redirect
+        return;
+      }
+    }
     loadData();
   }, []);
 
@@ -382,7 +392,7 @@ export default function PlayerDashboard() {
                     <span className="text-gray-500">League</span>
                     <span className="font-bold">{profile.league_name || 'N/A'}</span>
                   </div>
-                  
+
                   {/* Health Status - Always Visible */}
                   <div className={`p-3 rounded-lg border-2 ${profile.is_injured ? 'bg-red-50 border-red-300' : 'bg-green-50 border-green-300'}`}>
                     <div className={`font-medium ${profile.is_injured ? 'text-red-800' : 'text-green-800'}`}>

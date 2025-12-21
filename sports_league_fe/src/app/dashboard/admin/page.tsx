@@ -101,7 +101,7 @@ export default function AdminDashboard() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [systemDate, setSystemDate] = useState<{ day: number; month: number; year: number } | null>(null);
   const [isSeasonFinished, setIsSeasonFinished] = useState(false);
-  
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -123,6 +123,16 @@ export default function AdminDashboard() {
   const [newTeamStadiumCapacity, setNewTeamStadiumCapacity] = useState('50000');
 
   useEffect(() => {
+    // Check if user is an admin before loading data
+    const storedUser = localStorage.getItem('sport_league_user');
+    if (storedUser) {
+      const u = JSON.parse(storedUser);
+      const role = (u.role || '').toString().toLowerCase();
+      if (role !== 'admin' && role !== 'administrator') {
+        // Not an admin - don't load data, layout will redirect
+        return;
+      }
+    }
     loadData();
   }, []);
 
@@ -141,7 +151,7 @@ export default function AdminDashboard() {
 
       const leaguesRes = await adminApi.getLeagues();
       setLeagues(leaguesRes.leagues || []);
-      
+
       if (leaguesRes.leagues && leaguesRes.leagues.length > 0) {
         setSelectedLeague(leaguesRes.leagues[0]);
       }
@@ -171,13 +181,13 @@ export default function AdminDashboard() {
 
       const scorersRes = await adminApi.getTopScorers(leagueId);
       setTopScorers(scorersRes.top_scorers || []);
-      
+
       // Check if season is finished by looking at seasons endpoint
       const seasonsRes = await adminApi.getSeasons(leagueId);
       const currentSeason = seasonsRes.seasons?.find((s: any) => s.is_started && !s.is_finished);
       const finishedSeason = seasonsRes.seasons?.find((s: any) => s.is_finished);
       setIsSeasonFinished(!currentSeason && finishedSeason);
-      
+
       // Load player statistics if on that tab
       if (activeTab === 'player-stats') {
         const statsRes = await adminApi.getSeasonPlayerStatistics(leagueId);
@@ -260,13 +270,13 @@ export default function AdminDashboard() {
         setError(`Cannot advance day:\n${errorMsg}${warningMsg}`);
         return;
       }
-      
+
       // Parse new_date string (format: "2025-1-12") into object
       if (res.new_date) {
         const [year, month, day] = res.new_date.split('-').map(Number);
         setSystemDate({ day, month, year });
       }
-      
+
       setSuccess(`Day advanced to ${res.new_date}`);
     } catch (err: any) {
       const data = err.response?.data;
@@ -309,17 +319,17 @@ export default function AdminDashboard() {
       setSuccess('League created successfully!');
       setNewLeagueName('');
       setNewLeagueCountry('');
-      
+
       // Reload data and auto-select new league
       await loadData();
-      
+
       // Find and select the newly created league
       const leaguesRes = await adminApi.getLeagues();
       const newLeague = leaguesRes.leagues?.find((l: League) => l.name === result.league.name);
       if (newLeague) {
         setSelectedLeague(newLeague);
       }
-      
+
       // Switch to overview tab
       setActiveTab('overview');
     } catch (err: any) {
@@ -347,13 +357,13 @@ export default function AdminDashboard() {
       setNewTeamStadiumCapacity('50000');
       setNewTeamLeague('');
       setNewTeamBudget('10000000');
-      
+
       // Reload data and refresh
       await loadData();
       if (selectedLeague) {
         await loadLeagueData(selectedLeague.league_ID);
       }
-      
+
       // Switch to teams tab
       setActiveTab('teams');
     } catch (err: any) {
@@ -506,7 +516,7 @@ export default function AdminDashboard() {
                       </div>
                     </div>
                   </div>
-                  
+
                   {!seasonCheck.can_start && (
                     <div className="p-4 bg-yellow-50 rounded-lg">
                       <p className="font-medium text-yellow-800">Cannot start season:</p>
