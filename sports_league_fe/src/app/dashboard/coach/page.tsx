@@ -127,7 +127,7 @@ export default function CoachDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState<'overview' | 'squad' | 'matches' | 'market' | 'training'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'squad' | 'matches' | 'market' | 'training' | 'clearance'>('overview');
 
   // Training state
   const [trainings, setTrainings] = useState<Training[]>([]);
@@ -171,6 +171,14 @@ export default function CoachDashboard() {
 
   // Transfer window status
   const [transferWindowStatus, setTransferWindowStatus] = useState<any>(null);
+
+  // Clearance requests state
+  const [injuredPlayersForClearance, setInjuredPlayersForClearance] = useState<any[]>([]);
+  const [matchesForClearance, setMatchesForClearance] = useState<any[]>([]);
+  const [myClearanceRequests, setMyClearanceRequests] = useState<any[]>([]);
+  const [clearancePlayerId, setClearancePlayerId] = useState('');
+  const [clearanceMatchId, setClearanceMatchId] = useState('');
+  const [clearanceReason, setClearanceReason] = useState('');
 
   // Modal error state (for displaying errors inside modals)
   const [modalError, setModalError] = useState<string>('');
@@ -281,6 +289,41 @@ export default function CoachDashboard() {
       setError(err.response?.data?.error || 'Failed to load data');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Clearance request handlers
+  const loadClearanceData = async () => {
+    try {
+      const [injuredRes, matchesRes, requestsRes] = await Promise.all([
+        coachApi.getInjuredPlayersForClearance(),
+        coachApi.getMatchesForClearance(),
+        coachApi.getMyClearanceRequests(),
+      ]);
+      setInjuredPlayersForClearance(injuredRes.players || []);
+      setMatchesForClearance(matchesRes.matches || []);
+      setMyClearanceRequests(requestsRes.requests || []);
+    } catch (err) {
+      console.error('Failed to load clearance data:', err);
+    }
+  };
+
+  const handleRequestClearance = async () => {
+    if (!clearancePlayerId || !clearanceMatchId) {
+      setError('Please select a player and a match');
+      return;
+    }
+    setError('');
+    setSuccess('');
+    try {
+      await coachApi.requestClearance(clearancePlayerId, clearanceMatchId, clearanceReason);
+      setSuccess('Clearance request submitted successfully');
+      setClearancePlayerId('');
+      setClearanceMatchId('');
+      setClearanceReason('');
+      await loadClearanceData();
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Failed to submit clearance request');
     }
   };
 
@@ -606,6 +649,43 @@ export default function CoachDashboard() {
   const allMatches = matches; // Keep reference to all matches for the matches tab
   const myPosition = standings.findIndex(s => s.team_name === user?.role_data?.team_name) + 1;
 
+  // Find the next match allowed for lineup submission
+  // Rule: Coach can only submit lineup for the immediate next match after the last finalized (completed) match
+  // If no matches completed, only the first upcoming match is allowed
+  const getNextAllowedMatchId = (): string | null => {
+    // Sort all matches by date
+    const sortedMatches = [...matches].sort((a, b) => {
+      const dateA = new Date(a.match_year, a.match_month - 1, a.match_day);
+      const dateB = new Date(b.match_year, b.match_month - 1, b.match_day);
+      return dateA.getTime() - dateB.getTime();
+    });
+    
+    // Find the last completed match
+    let lastCompletedIndex = -1;
+    for (let i = sortedMatches.length - 1; i >= 0; i--) {
+      if (sortedMatches[i].status === 'completed') {
+        lastCompletedIndex = i;
+        break;
+      }
+    }
+    
+    // The next match after the last completed one is the allowed one
+    // If no match is completed, the first match is allowed
+    const nextMatchIndex = lastCompletedIndex + 1;
+    if (nextMatchIndex < sortedMatches.length && sortedMatches[nextMatchIndex].status !== 'completed') {
+      return sortedMatches[nextMatchIndex].match_ID;
+    }
+    
+    return null;
+  };
+  
+  const nextAllowedMatchId = getNextAllowedMatchId();
+  
+  // Helper to check if lineup submission is allowed for a match
+  const isLineupSubmissionAllowed = (matchId: string): boolean => {
+    return matchId === nextAllowedMatchId;
+  };
+
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white shadow">
@@ -657,6 +737,12 @@ export default function CoachDashboard() {
           <Button variant={activeTab === 'matches' ? 'default' : 'outline'} onClick={() => setActiveTab('matches')}>Matches</Button>
           <Button variant={activeTab === 'market' ? 'default' : 'outline'} onClick={() => setActiveTab('market')}>Transfer Market</Button>
           <Button variant={activeTab === 'training' ? 'default' : 'outline'} onClick={() => setActiveTab('training')}>Training</Button>
+          <Button variant={activeTab === 'clearance' ? 'default' : 'outline'} onClick={() => { setActiveTab('clearance'); loadClearanceData(); }}>
+            Injury Clearance
+            {squad.filter(p => p.is_injured).length > 0 && (
+              <Badge variant="destructive" className="ml-2">{squad.filter(p => p.is_injured).length}</Badge>
+            )}
+          </Button>
         </div>
 
         {activeTab === 'overview' && (
@@ -773,6 +859,7 @@ export default function CoachDashboard() {
                         const needsLineup = (match.is_home && !match.home_lineup_submitted) ||
                           (!match.is_home && !match.away_lineup_submitted);
                         const isCurrentlySelected = selectedMatch?.match_ID === match.match_ID;
+                        const canSubmitLineup = isLineupSubmissionAllowed(match.match_ID);
 
                         return (
                           <div
@@ -789,7 +876,7 @@ export default function CoachDashboard() {
                               {match.match_day}/{match.match_month}/{match.match_year}
                               {match.stadium_name && ` • ${match.stadium_name}`}
                             </div>
-                            {needsLineup && (
+                            {needsLineup && canSubmitLineup && (
                               <Button
                                 size="sm"
                                 variant={isCurrentlySelected ? 'default' : 'outline'}
@@ -797,6 +884,11 @@ export default function CoachDashboard() {
                               >
                                 {isCurrentlySelected ? 'Selecting Lineup...' : 'Submit Lineup'}
                               </Button>
+                            )}
+                            {needsLineup && !canSubmitLineup && (
+                              <Badge variant="outline" className="text-gray-500">
+                                <AlertCircle className="h-3 w-3 mr-1" /> Awaiting previous match finalization
+                              </Badge>
                             )}
                             {!needsLineup && (
                               <Badge variant="default" className="bg-green-500">
@@ -1072,38 +1164,46 @@ export default function CoachDashboard() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {matches.map((match) => (
-                      <TableRow key={match.match_ID}>
-                        <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
-                        <TableCell className="font-medium">{match.home_team_name}</TableCell>
-                        <TableCell className="font-medium">{match.away_team_name}</TableCell>
-                        <TableCell>
-                          <Badge variant={match.status === 'completed' ? 'default' : 'secondary'}>
-                            {match.status || 'scheduled'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {(match.status === 'scheduled' || match.status === 'lineup_pending' || !match.status) && (
-                            (!match.home_lineup_submitted && match.is_home) ||
-                            (!match.away_lineup_submitted && !match.is_home)
-                          ) && (
+                    {matches.map((match) => {
+                      const needsLineup = (match.status === 'scheduled' || match.status === 'lineup_pending' || !match.status) && (
+                        (!match.home_lineup_submitted && match.is_home) ||
+                        (!match.away_lineup_submitted && !match.is_home)
+                      );
+                      const canSubmitLineup = isLineupSubmissionAllowed(match.match_ID);
+                      
+                      return (
+                        <TableRow key={match.match_ID}>
+                          <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
+                          <TableCell className="font-medium">{match.home_team_name}</TableCell>
+                          <TableCell className="font-medium">{match.away_team_name}</TableCell>
+                          <TableCell>
+                            <Badge variant={match.status === 'completed' ? 'default' : 'secondary'}>
+                              {match.status || 'scheduled'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            {needsLineup && canSubmitLineup && (
                               <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
                                 Submit Lineup
                               </Button>
                             )}
-                          {((match.home_lineup_submitted && match.is_home) || (match.away_lineup_submitted && !match.is_home)) && (
-                            <Button size="sm" variant="outline" onClick={() => handleViewLineup(match)}>
-                              View Lineup
-                            </Button>
-                          )}
-                          {match.status === 'completed' && (
-                            <span className="text-sm text-gray-500">
-                              {match.home_score ?? 0} - {match.away_score ?? 0}
-                            </span>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                            {needsLineup && !canSubmitLineup && (
+                              <span className="text-xs text-gray-400">Awaiting finalization</span>
+                            )}
+                            {((match.home_lineup_submitted && match.is_home) || (match.away_lineup_submitted && !match.is_home)) && (
+                              <Button size="sm" variant="outline" onClick={() => handleViewLineup(match)}>
+                                View Lineup
+                              </Button>
+                            )}
+                            {match.status === 'completed' && (
+                              <span className="text-sm text-gray-500">
+                                {match.home_score ?? 0} - {match.away_score ?? 0}
+                              </span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               ) : (
@@ -1686,6 +1786,158 @@ export default function CoachDashboard() {
                 ))
               )}
             </div>
+          </div>
+        )}
+
+        {/* Clearance Tab */}
+        {activeTab === 'clearance' && (
+          <div className="space-y-6">
+            {/* Request Clearance Form */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <AlertCircle className="h-5 w-5 text-orange-500" />
+                  Request Clearance for Injured Player
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {injuredPlayersForClearance.length === 0 ? (
+                  <p className="text-gray-500 text-center py-4">No injured players in your squad/No further requests can be sent</p>
+                ) : (
+                  <div className="grid md:grid-cols-2 gap-4">
+                    <div>
+                      <Label>Select Injured Player</Label>
+                      <select
+                        className="w-full p-2 border rounded-md mt-1"
+                        value={clearancePlayerId}
+                        onChange={(e) => setClearancePlayerId(e.target.value)}
+                      >
+                        <option value="">Select player...</option>
+                        {injuredPlayersForClearance.map((player) => (
+                          <option key={player.player_ID} value={player.player_ID}>
+                            {player.name} ({player.position}) - {player.injury_type || player.injury_description || 'Injured'}
+                            {player.injury_recovery_day && ` (recovers ${player.injury_recovery_day}/${player.injury_recovery_month}/${player.injury_recovery_year})`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <Label>Select Match</Label>
+                      <select
+                        className="w-full p-2 border rounded-md mt-1"
+                        value={clearanceMatchId}
+                        onChange={(e) => setClearanceMatchId(e.target.value)}
+                      >
+                        <option value="">Select match...</option>
+                        {matchesForClearance.map((match) => (
+                          <option key={match.match_ID} value={match.match_ID}>
+                            {match.home_team_name} vs {match.away_team_name} ({match.match_day}/{match.match_month}/{match.match_year})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="md:col-span-2">
+                      <Label>Reason (optional)</Label>
+                      <Input
+                        value={clearanceReason}
+                        onChange={(e) => setClearanceReason(e.target.value)}
+                        placeholder="Why do you need this player cleared for this match?"
+                        className="mt-1"
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <Button onClick={handleRequestClearance} className="w-full">
+                        <Send className="h-4 w-4 mr-2" />
+                        Submit Clearance Request
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* My Clearance Requests */}
+            <Card>
+              <CardHeader>
+                <CardTitle>My Clearance Requests</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {myClearanceRequests.length === 0 ? (
+                  <p className="text-gray-500 text-center py-4">No clearance requests submitted</p>
+                ) : (
+                  <div className="space-y-3">
+                    {myClearanceRequests.map((req) => (
+                      <div
+                        key={req.request_ID}
+                        className={`p-4 border rounded-lg ${
+                          req.status === 'pending' ? 'border-yellow-200 bg-yellow-50' :
+                          req.status === 'approved' ? 'border-green-200 bg-green-50' :
+                          'border-red-200 bg-red-50'
+                        }`}
+                      >
+                        <div className="flex justify-between items-start">
+                          <div>
+                            <h4 className="font-semibold">{req.player_name}</h4>
+                            <p className="text-sm text-gray-600">
+                              {req.player_position} • {req.injury_type || 'Injured'}
+                              {req.severity && <Badge variant="outline" className="ml-2">{req.severity}</Badge>}
+                            </p>
+                            <p className="text-sm text-gray-500 mt-1">
+                              Match: {req.home_team_name} vs {req.away_team_name} ({req.match_day}/{req.match_month}/{req.match_year})
+                            </p>
+                            {req.reason && (
+                              <p className="text-sm text-gray-600 mt-1 italic">&ldquo;{req.reason}&rdquo;</p>
+                            )}
+                            {req.response_notes && (
+                              <p className="text-sm mt-2 text-gray-700">
+                                <strong>Medical Response:</strong> {req.response_notes}
+                              </p>
+                            )}
+                          </div>
+                          <Badge
+                            variant={
+                              req.status === 'pending' ? 'secondary' :
+                              req.status === 'approved' ? 'default' :
+                              'destructive'
+                            }
+                          >
+                            {req.status === 'auto_denied' ? 'Expired' : req.status}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Injured Players Overview */}
+            <Card>
+              <CardHeader>
+                <CardTitle>Injured Players</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {squad.filter(p => p.is_injured).map((player) => (
+                    <div key={player.player_ID} className="p-4 border border-red-200 bg-red-50 rounded-lg">
+                      <h4 className="font-semibold">{player.user_name}</h4>
+                      <p className="text-sm text-gray-600">{player.position}</p>
+                      <p className="text-sm text-red-600 mt-1">
+                        {player.injury_description || 'Injured'}
+                      </p>
+                      {player.injury_recovery_day && (
+                        <p className="text-xs text-gray-500 mt-1">
+                          Expected recovery: {player.injury_recovery_day}/{player.injury_recovery_month}/{player.injury_recovery_year}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                  {squad.filter(p => p.is_injured).length === 0 && (
+                    <p className="text-gray-500 col-span-full text-center py-4">No injured players - all healthy!</p>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
           </div>
         )}
 

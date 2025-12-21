@@ -112,7 +112,7 @@ export default function LoginPage() {
       if (role === 'referee') dashboardPath = '/dashboard/referee';
       else if (role === 'coach') dashboardPath = '/dashboard/coach';
       else if (role === 'admin') dashboardPath = '/dashboard/admin';
-      else if (role === 'medical_staff') dashboardPath = '/dashboard/medical';
+      else if (role === 'medical_staff') dashboardPath = '/dashboard/medical-staff';
       else if (role === 'player') dashboardPath = '/dashboard/player';
       else dashboardPath = '/dashboard';
 

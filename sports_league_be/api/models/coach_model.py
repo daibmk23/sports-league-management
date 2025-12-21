@@ -593,7 +593,7 @@ class CoachModel(BaseModel):
         """
         Get players available for a match lineup.
         Excludes: suspended players, players listed for sale, 
-                  injured players without medical approval
+                  injured players without medical clearance (unless recovered by match date)
         """
         coach = CoachModel.get_coach_by_user_id(coach_user_id)
         if not coach:
@@ -608,15 +608,18 @@ class CoachModel(BaseModel):
         if match['home_team_ID'] != coach['team_ID'] and match['away_team_ID'] != coach['team_ID']:
             return None, "Your team is not in this match"
         
-        # Get all squad players
+        # Match date for comparisons
+        match_date = date(match['match_year'], match['match_month'], match['match_day'])
+        
+        # Get all squad players with clearance request status
         players = execute_query("""
             SELECT p.*, u.user_name,
                    (SELECT COUNT(*) FROM market_listing ml 
                     WHERE ml.player_ID = p.player_ID AND ml.is_active = TRUE 
                     AND ml.listing_type = 'team_sale') as is_listed_for_sale,
-                   (SELECT mar.status FROM medical_approval_request mar
-                    WHERE mar.player_ID = p.player_ID AND mar.match_ID = %s
-                    ORDER BY mar.created_at DESC LIMIT 1) as medical_approval_status,
+                   (SELECT cr.status FROM clearance_request cr
+                    WHERE cr.player_ID = p.player_ID AND cr.match_ID = %s
+                    ORDER BY cr.created_at DESC LIMIT 1) as clearance_status,
                    pc.end_day as contract_end_day,
                    pc.end_month as contract_end_month,
                    pc.end_year as contract_end_year
@@ -625,9 +628,6 @@ class CoachModel(BaseModel):
             LEFT JOIN player_contract pc ON p.player_ID = pc.player_ID AND pc.is_active = TRUE
             WHERE p.team_ID = %s
         """, [match_id, coach['team_ID']])
-        
-        # Match date for contract comparison
-        match_date = date(match['match_year'], match['match_month'], match['match_day'])
         
         available = []
         unavailable = []
@@ -656,21 +656,46 @@ class CoachModel(BaseModel):
             if player['is_listed_for_sale'] > 0:
                 reasons.append("Listed for sale")
             
-            # Check injury
+            # Check injury - but consider recovery date
             if player['is_injured']:
-                if player['medical_approval_status'] == 'approved':
-                    pass  # Can play with approval
-                elif player['medical_approval_status'] == 'pending':
-                    reasons.append("Injured - medical approval pending")
+                # Check if player will be recovered by match date
+                recovery_day = player.get('injury_recovery_day')
+                recovery_month = player.get('injury_recovery_month')
+                recovery_year = player.get('injury_recovery_year')
+                
+                will_be_recovered = False
+                if recovery_day and recovery_month and recovery_year:
+                    try:
+                        recovery_date = date(recovery_year, recovery_month, recovery_day)
+                        # Player is available if match is on or after recovery date
+                        if match_date >= recovery_date:
+                            will_be_recovered = True
+                    except (ValueError, TypeError):
+                        pass
+                
+                if will_be_recovered:
+                    # Player will be recovered by match day - available!
+                    pass
+                elif player['clearance_status'] == 'approved':
+                    # Has approved clearance - can play
+                    pass
+                elif player['clearance_status'] == 'pending':
+                    reasons.append("Injured - clearance request pending")
+                elif player['clearance_status'] == 'denied' or player['clearance_status'] == 'auto_denied':
+                    reasons.append("Injured - clearance denied")
                 else:
-                    reasons.append("Injured - needs medical approval")
+                    # No clearance request
+                    recovery_str = ""
+                    if recovery_day and recovery_month and recovery_year:
+                        recovery_str = f" (recovers {recovery_day}/{recovery_month}/{recovery_year})"
+                    reasons.append(f"Injured{recovery_str} - needs clearance request")
             
-            # Check contract expiry - player cannot play if contract ends on or before match day
+            # Check contract expiry - player cannot play if contract ends before match day
             if player.get('contract_end_year') and player.get('contract_end_month') and player.get('contract_end_day'):
                 try:
                     contract_end = date(player['contract_end_year'], player['contract_end_month'], player['contract_end_day'])
-                    if contract_end <= match_date:
-                        reasons.append("Contract expires on match day")
+                    if contract_end < match_date:
+                        reasons.append("Contract expires before match day")
                 except (ValueError, TypeError):
                     pass  # Invalid date, ignore
             
@@ -755,6 +780,44 @@ class CoachModel(BaseModel):
         if suspended_check:
             suspended_ids = [p['player_ID'] for p in suspended_check]
             return None, f"Cannot submit lineup: Players {suspended_ids} are suspended (red card ban) for this match"
+        
+        # Extra validation: Double-check injured players
+        # They can only play if: 1) match date >= recovery date, or 2) they have approved clearance
+        injured_check = execute_query("""
+            SELECT p.player_ID, u.user_name,
+                   p.injury_recovery_day, p.injury_recovery_month, p.injury_recovery_year,
+                   (SELECT cr.status FROM clearance_request cr 
+                    WHERE cr.player_ID = p.player_ID AND cr.match_ID = %s 
+                    ORDER BY cr.created_at DESC LIMIT 1) as clearance_status
+            FROM player p
+            JOIN user u ON p.user_ID = u.user_ID
+            WHERE p.player_ID IN %s AND p.is_injured = TRUE
+        """, [match_id, tuple(player_ids)])
+        
+        ineligible_injured = []
+        for player in (injured_check or []):
+            # Check if match date >= recovery date
+            recovery_day = player.get('injury_recovery_day')
+            recovery_month = player.get('injury_recovery_month')
+            recovery_year = player.get('injury_recovery_year')
+            
+            will_be_recovered = False
+            if recovery_day and recovery_month and recovery_year:
+                try:
+                    recovery_date = date(recovery_year, recovery_month, recovery_day)
+                    if match_date >= recovery_date:
+                        will_be_recovered = True
+                except (ValueError, TypeError):
+                    pass
+            
+            # Check clearance status
+            has_clearance = player.get('clearance_status') == 'approved'
+            
+            if not will_be_recovered and not has_clearance:
+                ineligible_injured.append(player['user_name'])
+        
+        if ineligible_injured:
+            return None, f"Cannot submit lineup: Injured players {ineligible_injured} are not cleared for this match"
         
         with connection.cursor() as cursor:
             # Remove existing lineup for this team in this match
@@ -1297,3 +1360,181 @@ class CoachModel(BaseModel):
             WHERE coach_user_ID = %s AND is_read = FALSE
         """, [coach_user_id])
         return True
+    # =====================================================
+    # CLEARANCE REQUESTS (for injured players)
+    # =====================================================
+    
+    @staticmethod
+    def _generate_clearance_request_id():
+        """Generate next clearance request ID."""
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT next_val FROM id_sequences WHERE name = 'clearance_request_ID' FOR UPDATE")
+            row = cursor.fetchone()
+            if row:
+                next_val = row[0]
+                cursor.execute("UPDATE id_sequences SET next_val = next_val + 1 WHERE name = 'clearance_request_ID'")
+            else:
+                next_val = 1
+                cursor.execute("INSERT INTO id_sequences (name, next_val) VALUES ('clearance_request_ID', 2)")
+            return f"CLR{str(next_val).zfill(5)}"
+    
+    @staticmethod
+    def get_injured_players_for_clearance(coach_user_id: str):
+        """Get injured players that coach can request clearance for.
+        Excludes players who already have any clearance request (pending/approved).
+        """
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        # Get injured players with their injury details
+        # Exclude players who already have any pending or approved clearance request
+        players = execute_query("""
+            SELECT p.player_ID, u.user_name as name, p.position,
+                   p.is_injured, p.injury_description,
+                   p.injury_recovery_day, p.injury_recovery_month, p.injury_recovery_year,
+                   i.injury_ID, i.injury_type, i.severity, i.recovery_days,
+                   i.injury_day, i.injury_month, i.injury_year
+            FROM player p
+            JOIN user u ON p.user_ID = u.user_ID
+            LEFT JOIN injury i ON p.player_ID = i.player_ID AND i.status = 'active'
+            WHERE p.team_ID = %s AND p.is_injured = TRUE
+              AND NOT EXISTS (
+                  SELECT 1 FROM clearance_request cr 
+                  WHERE cr.player_ID = p.player_ID 
+                    AND cr.status IN ('pending', 'approved')
+              )
+            ORDER BY p.injury_recovery_year, p.injury_recovery_month, p.injury_recovery_day
+        """, [coach['team_ID']])
+        
+        return players, None
+    
+    @staticmethod
+    def get_upcoming_matches_for_clearance(coach_user_id: str):
+        """Get upcoming matches for the team (for clearance request)."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        sys_date = CoachModel.get_system_date()
+        
+        matches = execute_query("""
+            SELECT m.match_ID, m.match_day, m.match_month, m.match_year,
+                   ht.name as home_team_name, at.name as away_team_name,
+                   m.home_team_ID, m.away_team_ID
+            FROM `match` m
+            JOIN team ht ON m.home_team_ID = ht.team_ID
+            JOIN team at ON m.away_team_ID = at.team_ID
+            WHERE (m.home_team_ID = %s OR m.away_team_ID = %s)
+              AND m.status IN ('scheduled', 'lineup_pending')
+              AND (m.match_year > %s 
+                   OR (m.match_year = %s AND m.match_month > %s)
+                   OR (m.match_year = %s AND m.match_month = %s AND m.match_day >= %s))
+            ORDER BY m.match_year, m.match_month, m.match_day
+            LIMIT 10
+        """, [coach['team_ID'], coach['team_ID'], 
+              sys_date['year'], sys_date['year'], sys_date['month'],
+              sys_date['year'], sys_date['month'], sys_date['day']])
+        
+        return matches, None
+    
+    @staticmethod
+    def request_clearance(coach_user_id: str, player_id: str, match_id: str, reason: str = None):
+        """Request clearance for an injured player to play in a specific match."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        # Check player is in team and injured
+        player = execute_query("""
+            SELECT p.*, u.user_name FROM player p
+            JOIN user u ON p.user_ID = u.user_ID
+            WHERE p.player_ID = %s AND p.team_ID = %s
+        """, [player_id, coach['team_ID']], fetch_one=True)
+        
+        if not player:
+            return None, "Player not found in your team"
+        
+        if not player['is_injured']:
+            return None, "Player is not injured, no clearance needed"
+        
+        # Check match exists and team is playing
+        match = execute_query("""
+            SELECT * FROM `match` WHERE match_ID = %s
+        """, [match_id], fetch_one=True)
+        
+        if not match:
+            return None, "Match not found"
+        
+        if match['home_team_ID'] != coach['team_ID'] and match['away_team_ID'] != coach['team_ID']:
+            return None, "Your team is not playing in this match"
+        
+        # Check match is in the future
+        sys_date = CoachModel.get_system_date()
+        match_date = date(match['match_year'], match['match_month'], match['match_day'])
+        current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
+        
+        if match_date < current_date:
+            return None, "Cannot request clearance for past matches"
+        
+        # Check if request already exists for this player/match
+        existing = execute_query("""
+            SELECT * FROM clearance_request 
+            WHERE player_ID = %s AND match_ID = %s
+        """, [player_id, match_id], fetch_one=True)
+        
+        if existing:
+            return None, f"Clearance request already exists for this player/match (status: {existing['status']})"
+        
+        # Get active injury for reference
+        injury = execute_query("""
+            SELECT injury_ID FROM injury 
+            WHERE player_ID = %s AND status = 'active'
+            ORDER BY created_at DESC LIMIT 1
+        """, [player_id], fetch_one=True)
+        
+        # Create clearance request
+        request_id = CoachModel._generate_clearance_request_id()
+        
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO clearance_request (
+                    request_ID, coach_ID, team_ID, player_ID, match_ID,
+                    injury_ID, reason, request_day, request_month, request_year, status
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending')
+            """, [
+                request_id, coach['coach_ID'], coach['team_ID'], player_id, match_id,
+                injury['injury_ID'] if injury else None, reason,
+                sys_date['day'], sys_date['month'], sys_date['year']
+            ])
+        
+        return {
+            'success': True,
+            'request_ID': request_id,
+            'message': f"Clearance request submitted for {player['user_name']}"
+        }, None
+    
+    @staticmethod
+    def get_my_clearance_requests(coach_user_id: str):
+        """Get all clearance requests made by this coach."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        requests = execute_query("""
+            SELECT cr.*, u.user_name as player_name, p.position as player_position,
+                   m.match_day, m.match_month, m.match_year,
+                   ht.name as home_team_name, at.name as away_team_name,
+                   i.injury_type, i.severity
+            FROM clearance_request cr
+            JOIN player p ON cr.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN `match` m ON cr.match_ID = m.match_ID
+            JOIN team ht ON m.home_team_ID = ht.team_ID
+            JOIN team at ON m.away_team_ID = at.team_ID
+            LEFT JOIN injury i ON cr.injury_ID = i.injury_ID
+            WHERE cr.team_ID = %s
+            ORDER BY cr.created_at DESC
+        """, [coach['team_ID']])
+        
+        return requests, None

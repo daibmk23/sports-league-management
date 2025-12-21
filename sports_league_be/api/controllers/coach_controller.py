@@ -730,3 +730,102 @@ def get_standings(request):
         
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+# =====================================================
+# CLEARANCE REQUESTS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_injured_players_for_clearance(request):
+    """
+    Get injured players that can have clearance requested.
+    GET /api/coach/clearance/injured-players
+    """
+    try:
+        user = request.user
+        players, error = CoachModel.get_injured_players_for_clearance(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'players': players or []})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_matches_for_clearance(request):
+    """
+    Get upcoming matches for clearance request.
+    GET /api/coach/clearance/matches
+    """
+    try:
+        user = request.user
+        matches, error = CoachModel.get_upcoming_matches_for_clearance(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'matches': matches or []})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['coach'])
+def request_clearance(request):
+    """
+    Request clearance for an injured player for a specific match.
+    POST /api/coach/clearance/request
+    Body: { player_id, match_id, reason? }
+    """
+    try:
+        user = request.user
+        data = json.loads(request.body)
+        
+        player_id = data.get('player_id')
+        match_id = data.get('match_id')
+        reason = data.get('reason', '')
+        
+        if not player_id or not match_id:
+            return JsonResponse({'error': 'player_id and match_id are required'}, status=400)
+        
+        result, error = CoachModel.request_clearance(user['user_ID'], player_id, match_id, reason)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_my_clearance_requests(request):
+    """
+    Get all clearance requests made by this coach.
+    GET /api/coach/clearance/requests
+    """
+    try:
+        user = request.user
+        requests, error = CoachModel.get_my_clearance_requests(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'requests': requests or []})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)

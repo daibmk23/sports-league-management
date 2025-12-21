@@ -408,6 +408,28 @@ export const coachApi = {
     const response = await api.get('/coach/transfer-status');
     return response.data;
   },
+
+  // Clearance Requests (for injured players)
+  getInjuredPlayersForClearance: async () => {
+    const response = await api.get('/coach/clearance/injured-players');
+    return response.data;
+  },
+  getMatchesForClearance: async () => {
+    const response = await api.get('/coach/clearance/matches');
+    return response.data;
+  },
+  requestClearance: async (playerId: string, matchId: string, reason?: string) => {
+    const response = await api.post('/coach/clearance/request', {
+      player_id: playerId,
+      match_id: matchId,
+      reason,
+    });
+    return response.data;
+  },
+  getMyClearanceRequests: async () => {
+    const response = await api.get('/coach/clearance/requests');
+    return response.data;
+  },
 };
 
 // ============================================
@@ -583,8 +605,8 @@ export const medicalApi = {
     return response.data;
   },
   getInjuries: async () => {
-    // Alias for get injured players
-    const response = await api.get('/medical/injured');
+    // Get all injury records from the new injuries endpoint
+    const response = await api.get('/medical/injuries');
     return response.data;
   },
   reportInjury: async (data: {
@@ -612,18 +634,21 @@ export const medicalApi = {
     estimated_recovery_days: number;
     medical_notes?: string;
   }) => {
-    // Estimate recovery date by adding days to the start date.
-    const start = new Date(data.start_year, data.start_month - 1, data.start_day);
-    const recovery = new Date(start);
-    recovery.setDate(recovery.getDate() + (data.estimated_recovery_days || 0));
+    // Send directly to new injuries endpoint
     const body = {
-      injury_description: data.injury_type,
-      recovery_day: recovery.getDate(),
-      recovery_month: recovery.getMonth() + 1,
-      recovery_year: recovery.getFullYear(),
-      notes: data.medical_notes,
+      player_id: data.player_id,
+      injury_type: data.injury_type,
+      injury_day: data.start_day,
+      injury_month: data.start_month,
+      injury_year: data.start_year,
+      recovery_days: data.estimated_recovery_days,
+      medical_notes: data.medical_notes,
     };
-    const response = await api.put(`/medical/players/${data.player_id}/injury`, body);
+    const response = await api.post('/medical/injuries/add', body);
+    return response.data;
+  },
+  markInjuryRecovered: async (injuryId: string) => {
+    const response = await api.post(`/medical/injuries/${injuryId}/recover`);
     return response.data;
   },
 
@@ -663,6 +688,29 @@ export const medicalApi = {
   },
   getStandings: async () => {
     const response = await api.get('/medical/standings');
+    return response.data;
+  },
+
+  // Clearance Requests (from coaches)
+  getClearanceRequests: async () => {
+    const response = await api.get('/medical/clearance-requests');
+    return response.data;
+  },
+  processClearanceRequest: async (requestId: string, approve: boolean, notes?: string) => {
+    const response = await api.post(`/medical/clearance-requests/${requestId}/process`, {
+      approve,
+      notes,
+    });
+    return response.data;
+  },
+  
+  // Update recovery date (can only shorten, not extend)
+  updateRecoveryDate: async (playerId: string, day: number, month: number, year: number) => {
+    const response = await api.post(`/medical/players/${playerId}/recovery-date`, {
+      day,
+      month,
+      year,
+    });
     return response.data;
   },
 };

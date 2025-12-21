@@ -280,6 +280,37 @@ class RefereeModel(BaseModel):
             """, [secondary_player_id], fetch_one=True)
             if sub_status and sub_status['is_suspended']:
                 return None, "Substitute player is suspended for this match (red card)"
+            
+            # Check if substitute player is injured and not cleared for this match
+            sub_injury = execute_query("""
+                SELECT p.is_injured, p.injury_recovery_day, p.injury_recovery_month, p.injury_recovery_year,
+                       (SELECT cr.status FROM clearance_request cr 
+                        WHERE cr.player_ID = p.player_ID AND cr.match_ID = %s 
+                        ORDER BY cr.created_at DESC LIMIT 1) as clearance_status
+                FROM player p
+                WHERE p.player_ID = %s
+            """, [match_id, secondary_player_id], fetch_one=True)
+            
+            if sub_injury and sub_injury['is_injured']:
+                # Check if match date >= recovery date
+                recovery_day = sub_injury.get('injury_recovery_day')
+                recovery_month = sub_injury.get('injury_recovery_month')
+                recovery_year = sub_injury.get('injury_recovery_year')
+                
+                will_be_recovered = False
+                if recovery_day and recovery_month and recovery_year:
+                    try:
+                        recovery_date = date(recovery_year, recovery_month, recovery_day)
+                        if match_date >= recovery_date:
+                            will_be_recovered = True
+                    except (ValueError, TypeError):
+                        pass
+                
+                # Check clearance status
+                has_clearance = sub_injury.get('clearance_status') == 'approved'
+                
+                if not will_be_recovered and not has_clearance:
+                    return None, "Substitute player is injured and not cleared for this match"
         
         # Validate cards
         if event_type in ['yellow_card', 'red_card']:

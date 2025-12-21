@@ -38,11 +38,15 @@ def dashboard(request):
         # Get match injuries to process
         match_injuries, _ = MedicalModel.get_match_injuries_to_process(user['user_ID'])
         
+        # Also get all injuries for stats
+        injuries, _ = MedicalModel.get_all_injuries(user['user_ID'])
+        
         return JsonResponse({
             'medical_staff': medical,
             'injured_players': injured or [],
             'pending_approvals': pending or [],
-            'match_injuries_to_process': match_injuries or []
+            'match_injuries_to_process': match_injuries or [],
+            'injuries': injuries or []
         })
         
     except Exception as e:
@@ -90,6 +94,93 @@ def get_injured_players(request):
             return JsonResponse({'error': error}, status=400)
         
         return JsonResponse({'players': players})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['medical_staff'])
+def get_injuries(request):
+    """
+    Get all injury records (active and recovered).
+    GET /api/medical/injuries
+    """
+    try:
+        user = request.user
+        injuries, error = MedicalModel.get_all_injuries(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'injuries': injuries})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['medical_staff'])
+def add_injury(request):
+    """
+    Add a new injury record for a player.
+    POST /api/medical/injuries
+    Body: {
+        "player_id": string,
+        "injury_type": string,
+        "injury_day": int,
+        "injury_month": int,
+        "injury_year": int,
+        "recovery_days": int,
+        "medical_notes": string (optional),
+        "match_id": string (optional)
+    }
+    """
+    try:
+        data = json.loads(request.body)
+        user = request.user
+        
+        result, error = MedicalModel.add_injury(
+            user['user_ID'],
+            player_id=data.get('player_id'),
+            injury_type=data.get('injury_type'),
+            injury_day=data.get('injury_day'),
+            injury_month=data.get('injury_month'),
+            injury_year=data.get('injury_year'),
+            recovery_days=data.get('recovery_days'),
+            medical_notes=data.get('medical_notes'),
+            match_id=data.get('match_id')
+        )
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['medical_staff'])
+def mark_injury_recovered(request, injury_id):
+    """
+    Mark a specific injury as recovered.
+    POST /api/medical/injuries/<injury_id>/recover
+    """
+    try:
+        user = request.user
+        result, error = MedicalModel.mark_injury_recovered(user['user_ID'], injury_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
         
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
@@ -332,5 +423,91 @@ def get_match_injuries(request):
         
         return JsonResponse({'injuries': injuries})
         
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+# =====================================================
+# CLEARANCE REQUESTS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['medical_staff'])
+def get_clearance_requests(request):
+    """
+    Get all clearance requests from coaches.
+    GET /api/medical/clearance-requests
+    """
+    try:
+        user = request.user
+        requests, error = MedicalModel.get_clearance_requests(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'requests': requests or []})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['medical_staff'])
+def process_clearance_request(request, request_id: str):
+    """
+    Approve or deny a clearance request.
+    POST /api/medical/clearance-requests/<request_id>/process
+    Body: { approve: bool, notes?: string }
+    """
+    try:
+        user = request.user
+        data = json.loads(request.body)
+        
+        approve = data.get('approve', False)
+        notes = data.get('notes', '')
+        
+        result, error = MedicalModel.process_clearance_request(user['user_ID'], request_id, approve, notes)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['medical_staff'])
+def update_recovery_date(request, player_id: str):
+    """
+    Shorten a player's recovery date. Can only reduce (move earlier), not extend.
+    POST /api/medical/players/<player_id>/recovery-date
+    Body: { day: int, month: int, year: int }
+    """
+    try:
+        user = request.user
+        data = json.loads(request.body)
+        
+        day = data.get('day')
+        month = data.get('month')
+        year = data.get('year')
+        
+        if not all([day, month, year]):
+            return JsonResponse({'error': 'day, month, and year are required'}, status=400)
+        
+        result, error = MedicalModel.update_recovery_date(user['user_ID'], player_id, day, month, year)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
