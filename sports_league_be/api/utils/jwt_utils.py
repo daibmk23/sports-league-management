@@ -2,10 +2,10 @@ import jwt
 from django.conf import settings
 from datetime import datetime, timedelta
 
-def generate_token(payload, expiry_hours=24):
+def generate_token(payload, expiry_hours=0.5):
     """
     Generates a JWT token.
-    Default expiry is 24 hours.
+    Default expiry is 0.5 hours - 30 mins.
     """
     exp = datetime.utcnow() + timedelta(hours=expiry_hours)
     payload['exp'] = exp

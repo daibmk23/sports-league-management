@@ -142,6 +142,7 @@ export default function DashboardLayout({
     null
   );
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -181,16 +182,48 @@ export default function DashboardLayout({
           role: normalizedRole,
           id: parsed.id || parsed.user_id,
         });
+        setIsLoading(false);
       } catch (e) {
         console.error("Error parsing user json", e);
+        localStorage.removeItem("sport_league_user");
+        router.push("/login");
       }
     } else {
-      // DEV fallback user
-      setUser({ name: "Emiralp İlgen", role: "player" });
+      // No user found - redirect to login
+      router.push("/login");
     }
-  }, []);
+  }, [router]);
 
+  // Role-based route protection - redirect to appropriate dashboard if accessing unauthorized page
+  useEffect(() => {
+    if (!user || isLoading) return;
 
+    const roleRouteMap: Record<UserRole, string[]> = {
+      admin: ["/dashboard/admin", "/dashboard/admin/matches", "/dashboard/admin/match-stats", "/dashboard/admin/player-stats", "/dashboard/admin/standings"],
+      coach: ["/dashboard/coach", "/dashboard/standings"],
+      player: ["/dashboard/player", "/dashboard/standings"],
+      referee: ["/dashboard/referee", "/dashboard/standings"],
+      medical_staff: ["/dashboard/medical-staff", "/dashboard/standings"],
+    };
+
+    const roleDashboardMap: Record<UserRole, string> = {
+      admin: "/dashboard/admin",
+      coach: "/dashboard/coach",
+      player: "/dashboard/player",
+      referee: "/dashboard/referee",
+      medical_staff: "/dashboard/medical-staff",
+    };
+
+    const allowedRoutes = roleRouteMap[user.role] || [];
+    const isAllowed = allowedRoutes.some(route => pathname === route || pathname.startsWith(route + "/"));
+
+    // Also allow the base dashboard page
+    if (pathname === "/dashboard") return;
+
+    if (!isAllowed) {
+      router.push(roleDashboardMap[user.role]);
+    }
+  }, [user, isLoading, pathname, router]);
 
 
   const handleSignOut = () => {
@@ -288,6 +321,18 @@ export default function DashboardLayout({
     user && roleLabelMap[user.role as UserRole]
       ? roleLabelMap[user.role as UserRole]
       : "Visitor";
+
+  // Show loading state while checking authentication
+  if (isLoading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
+          <p className="mt-4 text-gray-600">Loading...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-slate-50">
