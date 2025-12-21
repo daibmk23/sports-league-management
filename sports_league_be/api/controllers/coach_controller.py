@@ -228,12 +228,24 @@ def make_offer(request):
 @require_role(['coach'])
 def accept_offer(request, offer_id):
     """
-    Accept a transfer offer (as seller).
-    POST /api/coach/offers/<offer_id>/accept
+    Accept or reject a transfer offer (as seller).
+    POST /api/coach/offers/<offer_id>/accept or /respond
+    Body: { "accept": boolean }
     """
     try:
         user = request.user
-        result, error = CoachModel.accept_offer_as_seller(user['user_ID'], offer_id)
+        
+        # Parse the request body to check if accepting or rejecting
+        try:
+            data = json.loads(request.body)
+            accept = data.get('accept', True)  # Default to True for backward compatibility
+        except (json.JSONDecodeError, TypeError):
+            accept = True  # Default to accept if no body provided
+        
+        if accept:
+            result, error = CoachModel.accept_offer_as_seller(user['user_ID'], offer_id)
+        else:
+            result, error = CoachModel.reject_offer_as_seller(user['user_ID'], offer_id)
         
         if error:
             return JsonResponse({'error': error}, status=400)

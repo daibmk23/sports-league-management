@@ -337,6 +337,66 @@ class CoachModel(BaseModel):
         return season is None
     
     @staticmethod
+    def reject_offer_as_seller(coach_user_id: str, offer_id: str):
+        """Reject an offer for a player you're selling (team sale) - do NOT complete the transfer."""
+        coach = CoachModel.get_coach_by_user_id(coach_user_id)
+        if not coach:
+            return None, "Coach not found"
+        
+        offer = execute_query("""
+            SELECT o.*, ml.listed_by_team_ID, p.player_ID
+            FROM transfer_offer o
+            JOIN market_listing ml ON o.listing_ID = ml.listing_ID
+            JOIN player p ON o.player_ID = p.player_ID
+            WHERE o.offer_ID = %s AND o.status = 'pending'
+        """, [offer_id], fetch_one=True)
+        
+        if not offer:
+            return None, "Offer not found or not pending"
+        
+        if offer['listed_by_team_ID'] != coach['team_ID']:
+            return None, "You don't own this listing"
+        
+        # Get player info for activity logging
+        player_info = execute_query("""
+            SELECT p.*, u.user_name as player_name
+            FROM player p JOIN user u ON p.user_ID = u.user_ID
+            WHERE p.player_ID = %s
+        """, [offer['player_ID']], fetch_one=True)
+        
+        # Get buyer team/coach info for activity logging
+        buyer_team = execute_query("""
+            SELECT t.*, c.user_ID as coach_user_id, u.user_name as coach_name
+            FROM team t
+            JOIN coach c ON t.team_ID = c.team_ID
+            JOIN user u ON c.user_ID = u.user_ID
+            WHERE t.team_ID = %s
+        """, [offer['offering_team_ID']], fetch_one=True)
+        
+        # Update offer status to rejected
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                UPDATE transfer_offer SET status = 'rejected' WHERE offer_ID = %s
+            """, [offer_id])
+        
+        # Log activity for the buyer whose offer was rejected
+        if buyer_team:
+            CoachModel.log_transfer_activity(
+                coach_user_id=buyer_team['coach_user_id'],
+                team_id=buyer_team['team_ID'],
+                activity_type='offer_rejected',
+                player_id=offer['player_ID'],
+                player_name=player_info['player_name'] if player_info else 'Unknown',
+                message=f"[REJECTED] Your offer for {player_info['player_name'] if player_info else 'Player'} (${offer['offered_price']:,.0f}) was declined by the seller.",
+                other_team_id=coach['team_ID'],
+                other_team_name=coach['team_name'],
+                other_coach_name=None,  # Could add if needed
+                transfer_price=offer['offered_price']
+            )
+        
+        return {'success': True, 'message': 'Offer rejected'}, None
+    
+    @staticmethod
     def get_transfer_window_status(coach_user_id: str):
         """Get transfer window status for coach's team."""
         coach = CoachModel.get_coach_by_user_id(coach_user_id)

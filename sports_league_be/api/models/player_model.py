@@ -63,22 +63,49 @@ class PlayerModel(BaseModel):
     
     @staticmethod
     def get_my_statistics(user_id: str, season_id: str = None):
-        """Get player's match statistics."""
+        """Get player's match statistics with season rating (same algorithm as admin page)."""
         player = PlayerModel.get_player_by_user_id(user_id)
         if not player:
             return None, "Player not found"
         
-        # Get stats from match events
+        # Determine which season to use
+        if not season_id:
+            # Get current active season for player's team's league
+            current_season = execute_query("""
+                SELECT s.season_ID 
+                FROM season s
+                JOIN team t ON s.league_ID = t.league_ID
+                WHERE t.team_ID = %s AND s.is_started = TRUE
+                ORDER BY s.season_number DESC LIMIT 1
+            """, [player['team_ID']], fetch_one=True)
+            
+            if current_season:
+                season_id = current_season['season_ID']
+        
+        # Get total matches in season for consistency calculation
+        total_matches_result = execute_query("""
+            SELECT COUNT(*) as total FROM `match` 
+            WHERE season_ID = %s AND status = 'completed'
+        """, [season_id], fetch_one=True) if season_id else {'total': 1}
+        
+        total_season_matches = total_matches_result['total'] if total_matches_result else 1
+        total_season_matches = max(total_season_matches, 1)  # Avoid division by zero
+        
+        # Get stats from match events and lineup
         sql = """
             SELECT 
-                COUNT(DISTINCT me.match_ID) as matches_played,
-                SUM(CASE WHEN me.event_type = 'goal' THEN 1 ELSE 0 END) as goals,
-                SUM(CASE WHEN me.event_type = 'assist' THEN 1 ELSE 0 END) as assists,
-                SUM(CASE WHEN me.event_type = 'yellow_card' THEN 1 ELSE 0 END) as yellow_cards,
-                SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END) as red_cards
-            FROM match_event me
-            JOIN `match` m ON me.match_ID = m.match_ID
-            WHERE me.player_ID = %s
+                COUNT(DISTINCT ml.match_ID) as matches_played,
+                SUM(CASE WHEN ml.is_starter = 1 THEN 1 ELSE 0 END) as matches_started,
+                COALESCE(SUM(CASE WHEN me.event_type = 'goal' THEN 1 ELSE 0 END), 0) as goals,
+                COALESCE(SUM(CASE WHEN me.event_type = 'assist' THEN 1 ELSE 0 END), 0) as assists,
+                COALESCE(SUM(CASE WHEN me.event_type = 'yellow_card' THEN 1 ELSE 0 END), 0) as yellow_cards,
+                COALESCE(SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END), 0) as red_cards,
+                COALESCE(SUM(CASE WHEN me.event_type = 'corner' THEN 1 ELSE 0 END), 0) as corners,
+                COALESCE(SUM(CASE WHEN me.event_type = 'throw_in' THEN 1 ELSE 0 END), 0) as throw_ins
+            FROM match_lineup ml
+            JOIN `match` m ON ml.match_ID = m.match_ID
+            LEFT JOIN match_event me ON ml.match_ID = me.match_ID AND ml.player_ID = me.player_ID
+            WHERE ml.player_ID = %s AND m.status = 'completed'
         """
         params = [player['player_ID']]
         
@@ -87,6 +114,80 @@ class PlayerModel(BaseModel):
             params.append(season_id)
         
         stats = execute_query(sql, params, fetch_one=True)
+        
+        # If no stats found (player never played), create empty stats dictionary
+        if not stats:
+            stats = {
+                'matches_played': 0,
+                'goals': 0,
+                'assists': 0,
+                'yellow_cards': 0,
+                'red_cards': 0,
+                'corners': 0,
+                'throw_ins': 0,
+                'avg_rating': 0.0
+            }
+        else:
+            # Convert Decimal to int for JSON serialization
+            matches_played = int(stats['matches_played'] or 0)
+            matches_started = int(stats['matches_started'] or 0)
+            total_goals = int(stats['goals'] or 0)
+            total_assists = int(stats['assists'] or 0)
+            yellow_cards = int(stats['yellow_cards'] or 0)
+            red_cards = int(stats['red_cards'] or 0)
+            corners = int(stats['corners'] or 0)
+            throw_ins = int(stats['throw_ins'] or 0)
+            
+            # Calculate season rating using same algorithm as admin page
+            # Algorithm: Base 5.0 + Performance + Consistency + Discipline (scale 1-10)
+            avg_rating = 0.0
+            if matches_played > 0:
+                matches = max(matches_played, 1)  # Avoid division by zero
+                
+                # Base rating
+                rating = 5.0
+                
+                # Performance Score (max +3.0)
+                # Goals per match contribution (max +2.0)
+                goals_per_match = total_goals / matches
+                rating += min(goals_per_match * 2.0, 2.0)
+                
+                # Assists per match contribution (max +1.0)
+                assists_per_match = total_assists / matches
+                rating += min(assists_per_match * 1.5, 1.0)
+                
+                # Consistency Score (max +1.5)
+                # Based on appearances relative to total season matches
+                appearance_ratio = matches_played / total_season_matches
+                rating += min(appearance_ratio * 1.5, 1.5)
+                
+                # Starter Bonus (max +0.5)
+                # Reward players who are regularly starting
+                if matches_played > 0:
+                    starter_ratio = matches_started / matches_played
+                    rating += starter_ratio * 0.5
+                
+                # Discipline Score (starts at +1.0, can reduce)
+                discipline = 1.0
+                discipline -= (yellow_cards / matches) * 0.3
+                discipline -= (red_cards / matches) * 1.0
+                discipline = max(discipline, -1.0)  # Floor at -1.0
+                rating += discipline
+                
+                # Cap rating between 1.0 and 10.0
+                rating = max(1.0, min(10.0, rating))
+                avg_rating = round(rating, 2)
+            
+            stats = {
+                'matches_played': matches_played,
+                'goals': total_goals,
+                'assists': total_assists,
+                'yellow_cards': yellow_cards,
+                'red_cards': red_cards,
+                'corners': corners,
+                'throw_ins': throw_ins,
+                'avg_rating': avg_rating
+            }
         
         return {
             'player_ID': player['player_ID'],

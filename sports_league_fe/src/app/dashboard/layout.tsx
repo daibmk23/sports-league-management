@@ -18,6 +18,12 @@ import {
   BarChart2,
   LayoutDashboard,
   Calendar,
+  ShoppingCart,
+  Dumbbell,
+  Briefcase,
+  Heart,
+  CheckCircle,
+  Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -200,10 +206,10 @@ export default function DashboardLayout({
 
     const roleRouteMap: Record<UserRole, string[]> = {
       admin: ["/dashboard/admin", "/dashboard/admin/matches", "/dashboard/admin/match-stats", "/dashboard/admin/player-stats", "/dashboard/admin/standings"],
-      coach: ["/dashboard/coach", "/dashboard/standings"],
-      player: ["/dashboard/player", "/dashboard/standings"],
+      coach: ["/dashboard/coach", "/dashboard/coach/squad", "/dashboard/coach/matches", "/dashboard/coach/transfer-market", "/dashboard/coach/training", "/dashboard/coach/injury-clearance", "/dashboard/standings"],
+      player: ["/dashboard/player", "/dashboard/player/statistics", "/dashboard/player/trainings", "/dashboard/player/matches", "/dashboard/player/transfer-offers", "/dashboard/standings"],
       referee: ["/dashboard/referee", "/dashboard/standings"],
-      medical_staff: ["/dashboard/medical-staff", "/dashboard/standings"],
+      medical_staff: ["/dashboard/medical-staff", "/dashboard/medical-staff/injuries", "/dashboard/medical-staff/clearance-requests", "/dashboard/medical-staff/add-injury", "/dashboard/standings"],
     };
 
     const roleDashboardMap: Record<UserRole, string> = {
@@ -283,6 +289,36 @@ export default function DashboardLayout({
         icon: ClipboardList,
         roles: ["coach"],
       },
+      {
+        text: "My Squad",
+        href: "/dashboard/coach/squad",
+        icon: Users,
+        roles: ["coach"],
+      },
+      {
+        text: "Matches",
+        href: "/dashboard/coach/matches",
+        icon: Calendar,
+        roles: ["coach"],
+      },
+      {
+        text: "Transfer Market",
+        href: "/dashboard/coach/transfer-market",
+        icon: ShoppingCart,
+        roles: ["coach"],
+      },
+      {
+        text: "Training",
+        href: "/dashboard/coach/training",
+        icon: Dumbbell,
+        roles: ["coach"],
+      },
+      {
+        text: "Injury Clearance",
+        href: "/dashboard/coach/injury-clearance",
+        icon: Briefcase,
+        roles: ["coach"],
+      },
       // Player Links
       {
         text: "Player Dashboard",
@@ -290,11 +326,53 @@ export default function DashboardLayout({
         icon: LayoutDashboard,
         roles: ["player"],
       },
+      {
+        text: "Statistics",
+        href: "/dashboard/player/statistics",
+        icon: BarChart2,
+        roles: ["player"],
+      },
+      {
+        text: "Trainings",
+        href: "/dashboard/player/trainings",
+        icon: ClipboardList,
+        roles: ["player"],
+      },
+      {
+        text: "Matches",
+        href: "/dashboard/player/matches",
+        icon: Calendar,
+        roles: ["player"],
+      },
+      {
+        text: "Transfer Offers",
+        href: "/dashboard/player/transfer-offers",
+        icon: Users,
+        roles: ["player"],
+      },
       // Medical Staff Links
       {
         text: "Medical Dashboard",
         href: "/dashboard/medical-staff",
         icon: User,
+        roles: ["medical_staff"],
+      },
+      {
+        text: "Injuries",
+        href: "/dashboard/medical-staff/injuries",
+        icon: Heart,
+        roles: ["medical_staff"],
+      },
+      {
+        text: "Clearance Requests",
+        href: "/dashboard/medical-staff/clearance-requests",
+        icon: CheckCircle,
+        roles: ["medical_staff"],
+      },
+      {
+        text: "Add Injury",
+        href: "/dashboard/medical-staff/add-injury",
+        icon: Plus,
         roles: ["medical_staff"],
       },
       // Referee Links
@@ -352,7 +430,7 @@ export default function DashboardLayout({
               <Trophy className="w-5 h-5" />
             </div>
             <span className="font-bold text-lg text-slate-800 tracking-tight whitespace-nowrap">
-              LeagueManager
+              League Manager
             </span>
           </div>
           <Button
