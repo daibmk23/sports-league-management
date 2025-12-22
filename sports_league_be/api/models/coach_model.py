@@ -206,7 +206,7 @@ class CoachModel(BaseModel):
                            max_wage: float = None, contract_expiry_year: int = None):
         """Get all active market listings with optional filters."""
         sql = """
-            SELECT ml.*, p.position, p.age, p.nationality, p.market_value as player_value,
+            SELECT ml.*, p.position, p.age, p.nationality, p.market_value,
                    u.user_name as player_name,
                    t.name as current_team_name, t.league_ID,
                    l.name as league_name,
