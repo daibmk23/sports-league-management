@@ -116,12 +116,62 @@ def release_player(request, player_id):
 @require_role(['coach'])
 def get_market(request):
     """
-    Get market listings.
-    GET /api/coach/market?league_id=xxx
+    Get market listings with optional filters.
+    GET /api/coach/market?league_id=xxx&position=xxx&min_age=18&max_age=35&nationality=xxx&min_wage=0&max_wage=100000&contract_expiry_year=2026
     """
     try:
+        # Parse query parameters
         league_id = request.GET.get('league_id')
-        listings = CoachModel.get_market_listings(league_id)
+        position = request.GET.get('position')
+        nationality = request.GET.get('nationality')
+        
+        # Parse numeric parameters
+        min_age = None
+        max_age = None
+        min_wage = None
+        max_wage = None
+        contract_expiry_year = None
+        
+        if request.GET.get('min_age'):
+            try:
+                min_age = int(request.GET.get('min_age'))
+            except ValueError:
+                pass
+        
+        if request.GET.get('max_age'):
+            try:
+                max_age = int(request.GET.get('max_age'))
+            except ValueError:
+                pass
+        
+        if request.GET.get('min_wage'):
+            try:
+                min_wage = float(request.GET.get('min_wage'))
+            except ValueError:
+                pass
+        
+        if request.GET.get('max_wage'):
+            try:
+                max_wage = float(request.GET.get('max_wage'))
+            except ValueError:
+                pass
+        
+        if request.GET.get('contract_expiry_year'):
+            try:
+                contract_expiry_year = int(request.GET.get('contract_expiry_year'))
+            except ValueError:
+                pass
+        
+        listings = CoachModel.get_market_listings(
+            league_id=league_id,
+            position=position,
+            min_age=min_age,
+            max_age=max_age,
+            nationality=nationality,
+            min_wage=min_wage,
+            max_wage=max_wage,
+            contract_expiry_year=contract_expiry_year
+        )
         
         return JsonResponse({'listings': listings})
         
@@ -228,12 +278,24 @@ def make_offer(request):
 @require_role(['coach'])
 def accept_offer(request, offer_id):
     """
-    Accept a transfer offer (as seller).
-    POST /api/coach/offers/<offer_id>/accept
+    Accept or reject a transfer offer (as seller).
+    POST /api/coach/offers/<offer_id>/accept or /respond
+    Body: { "accept": boolean }
     """
     try:
         user = request.user
-        result, error = CoachModel.accept_offer_as_seller(user['user_ID'], offer_id)
+        
+        # Parse the request body to check if accepting or rejecting
+        try:
+            data = json.loads(request.body)
+            accept = data.get('accept', True)  # Default to True for backward compatibility
+        except (json.JSONDecodeError, TypeError):
+            accept = True  # Default to accept if no body provided
+        
+        if accept:
+            result, error = CoachModel.accept_offer_as_seller(user['user_ID'], offer_id)
+        else:
+            result, error = CoachModel.reject_offer_as_seller(user['user_ID'], offer_id)
         
         if error:
             return JsonResponse({'error': error}, status=400)
@@ -727,6 +789,105 @@ def get_standings(request):
             return JsonResponse({'error': error}, status=400)
         
         return JsonResponse({'standings': standings})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+# =====================================================
+# CLEARANCE REQUESTS
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_injured_players_for_clearance(request):
+    """
+    Get injured players that can have clearance requested.
+    GET /api/coach/clearance/injured-players
+    """
+    try:
+        user = request.user
+        players, error = CoachModel.get_injured_players_for_clearance(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'players': players or []})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_matches_for_clearance(request):
+    """
+    Get upcoming matches for clearance request.
+    GET /api/coach/clearance/matches
+    """
+    try:
+        user = request.user
+        matches, error = CoachModel.get_upcoming_matches_for_clearance(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'matches': matches or []})
+        
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['coach'])
+def request_clearance(request):
+    """
+    Request clearance for an injured player for a specific match.
+    POST /api/coach/clearance/request
+    Body: { player_id, match_id, reason? }
+    """
+    try:
+        user = request.user
+        data = json.loads(request.body)
+        
+        player_id = data.get('player_id')
+        match_id = data.get('match_id')
+        reason = data.get('reason', '')
+        
+        if not player_id or not match_id:
+            return JsonResponse({'error': 'player_id and match_id are required'}, status=400)
+        
+        result, error = CoachModel.request_clearance(user['user_ID'], player_id, match_id, reason)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['coach'])
+def get_my_clearance_requests(request):
+    """
+    Get all clearance requests made by this coach.
+    GET /api/coach/clearance/requests
+    """
+    try:
+        user = request.user
+        requests, error = CoachModel.get_my_clearance_requests(user['user_ID'])
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'requests': requests or []})
         
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)

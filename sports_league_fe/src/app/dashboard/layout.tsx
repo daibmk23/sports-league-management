@@ -18,9 +18,16 @@ import {
   BarChart2,
   LayoutDashboard,
   Calendar,
+  ShoppingCart,
+  Dumbbell,
+  Briefcase,
+  Heart,
+  CheckCircle,
+  Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { adminApi } from "@/lib/api-helpers";
 
 type UserRole = "player" | "coach" | "referee" | "admin" | "medical_staff";
 
@@ -141,6 +148,7 @@ export default function DashboardLayout({
     null
   );
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -180,14 +188,48 @@ export default function DashboardLayout({
           role: normalizedRole,
           id: parsed.id || parsed.user_id,
         });
+        setIsLoading(false);
       } catch (e) {
         console.error("Error parsing user json", e);
+        localStorage.removeItem("sport_league_user");
+        router.push("/login");
       }
     } else {
-      // DEV fallback user
-      setUser({ name: "Emiralp İlgen", role: "player" });
+      // No user found - redirect to login
+      router.push("/login");
     }
-  }, []);
+  }, [router]);
+
+  // Role-based route protection - redirect to appropriate dashboard if accessing unauthorized page
+  useEffect(() => {
+    if (!user || isLoading) return;
+
+    const roleRouteMap: Record<UserRole, string[]> = {
+      admin: ["/dashboard/admin", "/dashboard/admin/matches", "/dashboard/admin/match-stats", "/dashboard/admin/player-stats", "/dashboard/admin/standings"],
+      coach: ["/dashboard/coach", "/dashboard/coach/squad", "/dashboard/coach/matches", "/dashboard/coach/transfer-market", "/dashboard/coach/training", "/dashboard/coach/injury-clearance", "/dashboard/standings"],
+      player: ["/dashboard/player", "/dashboard/player/statistics", "/dashboard/player/trainings", "/dashboard/player/matches", "/dashboard/player/transfer-offers", "/dashboard/standings"],
+      referee: ["/dashboard/referee", "/dashboard/standings"],
+      medical_staff: ["/dashboard/medical-staff", "/dashboard/medical-staff/injuries", "/dashboard/medical-staff/clearance-requests", "/dashboard/standings"],
+    };
+
+    const roleDashboardMap: Record<UserRole, string> = {
+      admin: "/dashboard/admin",
+      coach: "/dashboard/coach",
+      player: "/dashboard/player",
+      referee: "/dashboard/referee",
+      medical_staff: "/dashboard/medical-staff",
+    };
+
+    const allowedRoutes = roleRouteMap[user.role] || [];
+    const isAllowed = allowedRoutes.some(route => pathname === route || pathname.startsWith(route + "/"));
+
+    // Also allow the base dashboard page
+    if (pathname === "/dashboard") return;
+
+    if (!isAllowed) {
+      router.push(roleDashboardMap[user.role]);
+    }
+  }, [user, isLoading, pathname, router]);
 
 
   const handleSignOut = () => {
@@ -247,6 +289,36 @@ export default function DashboardLayout({
         icon: ClipboardList,
         roles: ["coach"],
       },
+      {
+        text: "My Squad",
+        href: "/dashboard/coach/squad",
+        icon: Users,
+        roles: ["coach"],
+      },
+      {
+        text: "Matches",
+        href: "/dashboard/coach/matches",
+        icon: Calendar,
+        roles: ["coach"],
+      },
+      {
+        text: "Transfer Market",
+        href: "/dashboard/coach/transfer-market",
+        icon: ShoppingCart,
+        roles: ["coach"],
+      },
+      {
+        text: "Training",
+        href: "/dashboard/coach/training",
+        icon: Dumbbell,
+        roles: ["coach"],
+      },
+      {
+        text: "Injury Clearance",
+        href: "/dashboard/coach/injury-clearance",
+        icon: Briefcase,
+        roles: ["coach"],
+      },
       // Player Links
       {
         text: "Player Dashboard",
@@ -254,11 +326,47 @@ export default function DashboardLayout({
         icon: LayoutDashboard,
         roles: ["player"],
       },
+      {
+        text: "Statistics",
+        href: "/dashboard/player/statistics",
+        icon: BarChart2,
+        roles: ["player"],
+      },
+      {
+        text: "Trainings",
+        href: "/dashboard/player/trainings",
+        icon: ClipboardList,
+        roles: ["player"],
+      },
+      {
+        text: "Matches",
+        href: "/dashboard/player/matches",
+        icon: Calendar,
+        roles: ["player"],
+      },
+      {
+        text: "Transfer Offers",
+        href: "/dashboard/player/transfer-offers",
+        icon: Users,
+        roles: ["player"],
+      },
       // Medical Staff Links
       {
         text: "Medical Dashboard",
         href: "/dashboard/medical-staff",
         icon: User,
+        roles: ["medical_staff"],
+      },
+      {
+        text: "Injuries",
+        href: "/dashboard/medical-staff/injuries",
+        icon: Heart,
+        roles: ["medical_staff"],
+      },
+      {
+        text: "Clearance Requests",
+        href: "/dashboard/medical-staff/clearance-requests",
+        icon: CheckCircle,
         roles: ["medical_staff"],
       },
       // Referee Links
@@ -286,6 +394,18 @@ export default function DashboardLayout({
       ? roleLabelMap[user.role as UserRole]
       : "Visitor";
 
+  // Show loading state while checking authentication
+  if (isLoading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
+          <p className="mt-4 text-gray-600">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-slate-50">
       {/* Sidebar */}
@@ -304,7 +424,7 @@ export default function DashboardLayout({
               <Trophy className="w-5 h-5" />
             </div>
             <span className="font-bold text-lg text-slate-800 tracking-tight whitespace-nowrap">
-              LeagueManager
+              League Manager
             </span>
           </div>
           <Button
@@ -348,11 +468,7 @@ export default function DashboardLayout({
           <h1 className="text-xl font-bold text-gray-800">
             {sidebarLinks.find((l) => l.href === pathname)?.text || "Dashboard"}
           </h1>
-          <div className="flex items-center gap-4">
-            <Badge variant="outline" className="px-3 py-1 bg-slate-50">
-              Season 2025/26
-            </Badge>
-          </div>
+
         </header>
 
         <div className="flex-1 overflow-y-auto p-8">

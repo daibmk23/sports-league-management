@@ -104,6 +104,22 @@ class AdminModel(BaseModel):
                         errors.append(f"{league_name}: {match['home_team_name']} has not submitted lineup for tomorrow's match")
                     if not match['away_lineup_submitted']:
                         errors.append(f"{league_name}: {match['away_team_name']} has not submitted lineup for tomorrow's match")
+            
+            # Check 4: All active injuries must have medical details filled
+            injuries_without_details = execute_query("""
+                SELECT i.injury_ID, u.user_name as player_name, t.name as team_name
+                FROM injury i
+                JOIN player p ON i.player_ID = p.player_ID
+                JOIN user u ON p.user_ID = u.user_ID
+                JOIN team t ON i.team_ID = t.team_ID
+                JOIN season s ON t.league_ID = s.league_ID
+                WHERE i.status = 'active' 
+                  AND i.medical_details_filled = FALSE
+                  AND s.season_ID = %s
+            """, [season_id]) or []
+            
+            for injury in injuries_without_details:
+                errors.append(f"{league_name}: Injured player \"{injury['player_name']}\" ({injury['team_name']}) does not have medical records from medics")
         
         if errors and not force:
             return {'success': False, 'errors': errors, 'warnings': warnings, 'can_force': True}, None
@@ -201,7 +217,17 @@ class AdminModel(BaseModel):
                     AND m.match_day = %s AND m.match_month = %s AND m.match_year = %s
                     AND m.status = 'completed'
               )
-        """, [match_date.day, match_date.month, match_date.year])
+              AND p.player_ID NOT IN (
+                  SELECT DISTINCT me.player_ID
+                  FROM sports_league.match m
+                  JOIN match_event me ON me.match_ID = m.match_ID
+                  WHERE m.match_day = %s AND m.match_month = %s AND m.match_year = %s
+                    AND m.status = 'completed'
+                    AND me.event_type = 'red_card'
+                    AND me.player_ID IS NOT NULL
+              )
+        """, [match_date.day, match_date.month, match_date.year,
+              match_date.day, match_date.month, match_date.year])
     
     @staticmethod
     def _auto_finish_seasons(cursor, current_date):
@@ -509,6 +535,8 @@ class AdminModel(BaseModel):
             # range. We keep the assignment simple: for the i-th match in a week,
             # place it on (start_date + (week-1)*7 + (i % 7)) so multiple matches
             # may share the same calendar day if more than 7 matches in a week.
+            # IMPORTANT: start_date is day 1 (today/system day), no matches on day 1
+            # Week 1 matches: days 2-8, Week 2 matches: days 9-15, and so on
             for week_num in sorted(weeks_map.keys()):
                 week_list = weeks_map[week_num]
                 # For each match in the week, choose a random day within the week's 0..6 range.
@@ -516,7 +544,9 @@ class AdminModel(BaseModel):
                 for i, match in enumerate(week_list):
                     # Zero-based day offset within season from start_date
                     day_within_week = random.randint(0, 6)
-                    absolute_day_offset = (week_num - 1) * 7 + day_within_week
+                    # Add 1 to ensure matches start from day 2 (tomorrow) onwards
+                    # Week 1: days 2-8, Week 2: days 9-15, etc.
+                    absolute_day_offset = (week_num - 1) * 7 + day_within_week + 1
                     match_date = start_date + timedelta(days=absolute_day_offset)
                     match_id = f"MAT{uuid.uuid4().hex[:8].upper()}"
 
@@ -530,7 +560,8 @@ class AdminModel(BaseModel):
             # Calculate and store end date based on total weeks
             total_weeks = max(weeks_map.keys()) if weeks_map else 1
             # End date is the last day of the last week
-            end_date = start_date + timedelta(days=(total_weeks * 7) - 1)
+            # Since matches start from day 2, the last week ends at: start_date + total_weeks * 7
+            end_date = start_date + timedelta(days=(total_weeks * 7))
             cursor.execute("""
                 UPDATE season 
                 SET end_day = %s, end_month = %s, end_year = %s
@@ -1042,7 +1073,6 @@ class AdminModel(BaseModel):
         if not match:
             return None, "Match not found"
         
-        # Check if season has started (allow assignment on start day, but not after)
         season = execute_query("""
             SELECT season_ID, start_day, start_month, start_year, league_ID
             FROM season
@@ -1230,19 +1260,92 @@ class AdminModel(BaseModel):
             ORDER BY me.event_minute
         """, [match_id])
         
-        # Get player statistics from statistic_v2 table
-        player_stats = execute_query("""
-            SELECT s.*, 
-                   p.player_ID,
-                   u.user_name as player_name,
-                   t.name as team_name,
-                   t.team_ID
-            FROM statistic_v2 s
-            JOIN player p ON s.player_ID = p.player_ID
+        # Get player statistics aggregated from match_event and match_lineup tables
+        # This computes stats for all players who participated in this match
+        player_stats_raw = execute_query("""
+            SELECT 
+                p.player_ID,
+                p.position,
+                u.user_name as player_name,
+                t.name as team_name,
+                t.team_ID,
+                ml.is_starter,
+                COALESCE(SUM(CASE WHEN me.event_type = 'goal' THEN 1 ELSE 0 END), 0) as goals,
+                COALESCE(SUM(CASE WHEN me.event_type = 'assist' THEN 1 ELSE 0 END), 0) as assists,
+                COALESCE(SUM(CASE WHEN me.event_type = 'yellow_card' THEN 1 ELSE 0 END), 0) as yellow_card,
+                COALESCE(SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END), 0) as red_card,
+                COALESCE(SUM(CASE WHEN me.event_type = 'corner' THEN 1 ELSE 0 END), 0) as corners,
+                COALESCE(SUM(CASE WHEN me.event_type = 'throw_in' THEN 1 ELSE 0 END), 0) as throw_ins,
+                COALESCE(SUM(CASE WHEN me.event_type = 'substitution_out' THEN 1 ELSE 0 END), 0) as subbed_out
+            FROM match_lineup ml
+            JOIN player p ON ml.player_ID = p.player_ID
             JOIN user u ON p.user_ID = u.user_ID
-            JOIN team t ON p.team_ID = t.team_ID
-            WHERE s.match_ID = %s
+            JOIN team t ON ml.team_ID = t.team_ID
+            LEFT JOIN match_event me ON me.player_ID = p.player_ID AND me.match_ID = ml.match_ID
+            WHERE ml.match_ID = %s
+            GROUP BY p.player_ID, p.position, u.user_name, t.name, t.team_ID, ml.is_starter
+            ORDER BY goals DESC, assists DESC
         """, [match_id])
+        
+        # Calculate match rating for each player
+        # Algorithm: Base 6.0 + bonuses - penalties (scale 1-10)
+        player_stats = []
+        for stat in player_stats_raw:
+            rating = 6.0  # Base rating (average performance)
+            
+            # Convert Decimal values to int to avoid type errors
+            goals = int(stat['goals'] or 0)
+            assists = int(stat['assists'] or 0)
+            corners = int(stat['corners'] or 0)
+            throw_ins = int(stat['throw_ins'] or 0)
+            yellow_card = int(stat['yellow_card'] or 0)
+            red_card = int(stat['red_card'] or 0)
+            subbed_out = int(stat['subbed_out'] or 0)
+            
+            # Positive contributions
+            rating += goals * 1.5        # +1.5 per goal
+            rating += assists * 1.0      # +1.0 per assist
+            rating += corners * 0.3      # +0.3 per corner
+            rating += throw_ins * 0.2    # +0.2 per throw-in
+            
+            # Starter bonus
+            if stat['is_starter']:
+                rating += 0.5                    # +0.5 for starting
+            
+            # Negative impacts
+            rating -= yellow_card * 0.5  # -0.5 per yellow card
+            rating -= red_card * 2.0     # -2.0 per red card
+            rating -= subbed_out * 0.3   # -0.3 if substituted out
+            
+            # Clean sheet bonus for defenders/goalkeepers
+            position = (stat.get('position') or '').lower()
+            team_id = stat['team_ID']
+            is_defender_or_gk = position in ['goalkeeper', 'defender', 'gk', 'cb', 'lb', 'rb', 'def']
+            
+            if is_defender_or_gk:
+                # Check if their team kept a clean sheet
+                if team_id == match['home_team_ID'] and match['away_score'] == 0:
+                    rating += 0.5  # Clean sheet bonus
+                elif team_id == match['away_team_ID'] and match['home_score'] == 0:
+                    rating += 0.5  # Clean sheet bonus
+            
+            # Cap rating between 1.0 and 10.0
+            rating = max(1.0, min(10.0, rating))
+            
+            player_stats.append({
+                'player_ID': stat['player_ID'],
+                'player_name': stat['player_name'],
+                'team_name': stat['team_name'],
+                'team_ID': stat['team_ID'],
+                'goals': goals,
+                'assists': assists,
+                'yellow_card': yellow_card,
+                'red_card': red_card,
+                'rating': round(rating, 1)
+            })
+        
+        # Sort by rating descending
+        player_stats.sort(key=lambda x: x['rating'], reverse=True)
         
         return {
             'match': match,
@@ -1263,28 +1366,29 @@ class AdminModel(BaseModel):
         if not season:
             return [], "No active season found"
         
-        # Aggregate statistics from match events and statistic_v2
+        # Aggregate statistics from match_event and match_lineup tables
         stats = execute_query("""
             SELECT 
                 p.player_ID,
                 u.user_name as player_name,
                 t.name as team_name,
                 p.position,
-                COUNT(DISTINCT s.match_ID) as matches_played,
-                COALESCE(SUM(s.goals), 0) as total_goals,
-                COALESCE(SUM(s.assists), 0) as total_assists,
-                COALESCE(SUM(s.yellow_card), 0) as yellow_cards,
-                COALESCE(SUM(s.red_card), 0) as red_cards,
-                COALESCE(AVG(s.rating), 0) as avg_rating
+                COUNT(DISTINCT ml.match_ID) as matches_played,
+                COALESCE(SUM(CASE WHEN me.event_type = 'goal' THEN 1 ELSE 0 END), 0) as total_goals,
+                COALESCE(SUM(CASE WHEN me.event_type = 'assist' THEN 1 ELSE 0 END), 0) as total_assists,
+                COALESCE(SUM(CASE WHEN me.event_type = 'yellow_card' THEN 1 ELSE 0 END), 0) as yellow_cards,
+                COALESCE(SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END), 0) as red_cards,
+                0 as avg_rating
             FROM player p
             JOIN user u ON p.user_ID = u.user_ID
             LEFT JOIN team t ON p.team_ID = t.team_ID
-            LEFT JOIN statistic_v2 s ON p.player_ID = s.player_ID
-            LEFT JOIN `match` m ON s.match_ID = m.match_ID AND m.season_ID = %s
+            LEFT JOIN match_lineup ml ON p.player_ID = ml.player_ID
+            LEFT JOIN `match` m ON ml.match_ID = m.match_ID AND m.season_ID = %s AND m.status = 'completed'
+            LEFT JOIN match_event me ON p.player_ID = me.player_ID AND me.match_ID = m.match_ID
             WHERE t.league_ID = %s
             GROUP BY p.player_ID, u.user_name, t.name, p.position
             HAVING matches_played > 0
-            ORDER BY total_goals DESC, total_assists DESC, avg_rating DESC
+            ORDER BY total_goals DESC, total_assists DESC
         """, [season['season_ID'], league_id])
         
         return stats, None
@@ -1427,19 +1531,28 @@ class AdminModel(BaseModel):
         if not season:
             return [], "No season found"
         
+        # Get total matches in season for consistency calculation
+        total_matches_result = execute_query("""
+            SELECT COUNT(*) as total FROM `match` 
+            WHERE season_ID = %s AND status = 'completed'
+        """, [season['season_ID']], fetch_one=True)
+        total_season_matches = total_matches_result['total'] if total_matches_result else 1
+        # Avoid division by zero
+        total_season_matches = max(total_season_matches, 1)
+        
         # Aggregate statistics from match_event and match_lineup tables
-        stats = execute_query("""
+        stats_raw = execute_query("""
             SELECT 
                 p.player_ID,
                 u.user_name as player_name,
                 t.name as team_name,
                 p.position,
                 COUNT(DISTINCT ml.match_ID) as matches_played,
+                SUM(CASE WHEN ml.is_starter = 1 THEN 1 ELSE 0 END) as matches_started,
                 COALESCE(SUM(CASE WHEN me.event_type = 'goal' THEN 1 ELSE 0 END), 0) as total_goals,
                 COALESCE(SUM(CASE WHEN me.event_type = 'assist' THEN 1 ELSE 0 END), 0) as total_assists,
                 COALESCE(SUM(CASE WHEN me.event_type = 'yellow_card' THEN 1 ELSE 0 END), 0) as yellow_cards,
-                COALESCE(SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END), 0) as red_cards,
-                0 as avg_rating
+                COALESCE(SUM(CASE WHEN me.event_type = 'red_card' THEN 1 ELSE 0 END), 0) as red_cards
             FROM player p
             JOIN user u ON p.user_ID = u.user_ID
             LEFT JOIN team t ON p.team_ID = t.team_ID
@@ -1452,5 +1565,67 @@ class AdminModel(BaseModel):
             ORDER BY total_goals DESC, total_assists DESC
         """, [season['season_ID'], league_id])
         
+        # Calculate season rating for each player
+        # Algorithm: Base 5.0 + Performance + Consistency + Discipline (scale 1-10)
+        stats = []
+        for stat in stats_raw:
+            # Convert Decimal values to int/float to avoid type errors
+            matches_played = int(stat['matches_played'] or 0)
+            matches_started = int(stat['matches_started'] or 0)
+            total_goals = int(stat['total_goals'] or 0)
+            total_assists = int(stat['total_assists'] or 0)
+            yellow_cards = int(stat['yellow_cards'] or 0)
+            red_cards = int(stat['red_cards'] or 0)
+            
+            matches = max(matches_played, 1)  # Avoid division by zero
+            
+            # Base rating
+            rating = 5.0
+            
+            # Performance Score (max +3.0)
+            # Goals per match contribution (max +2.0)
+            goals_per_match = total_goals / matches
+            rating += min(goals_per_match * 2.0, 2.0)
+            
+            # Assists per match contribution (max +1.0)
+            assists_per_match = total_assists / matches
+            rating += min(assists_per_match * 1.5, 1.0)
+            
+            # Consistency Score (max +1.5)
+            # Based on appearances relative to total season matches
+            appearance_ratio = matches_played / total_season_matches
+            rating += min(appearance_ratio * 1.5, 1.5)
+            
+            # Starter Bonus (max +0.5)
+            # Reward players who are regularly starting
+            if matches_played > 0:
+                starter_ratio = matches_started / matches_played
+                rating += starter_ratio * 0.5
+            
+            # Discipline Score (starts at +1.0, can reduce)
+            discipline = 1.0
+            discipline -= (yellow_cards / matches) * 0.3
+            discipline -= (red_cards / matches) * 1.0
+            discipline = max(discipline, -1.0)  # Floor at -1.0
+            rating += discipline
+            
+            # Cap rating between 1.0 and 10.0
+            rating = max(1.0, min(10.0, rating))
+            
+            stats.append({
+                'player_ID': stat['player_ID'],
+                'player_name': stat['player_name'],
+                'team_name': stat['team_name'],
+                'position': stat['position'],
+                'matches_played': matches_played,
+                'total_goals': total_goals,
+                'total_assists': total_assists,
+                'yellow_cards': yellow_cards,
+                'red_cards': red_cards,
+                'avg_rating': round(rating, 2)
+            })
+        
+        # Sort by rating descending
+        stats.sort(key=lambda x: x['avg_rating'], reverse=True)
+        
         return stats, None
-

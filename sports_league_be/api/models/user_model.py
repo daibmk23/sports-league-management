@@ -6,7 +6,7 @@ import uuid
 import hashlib
 from .db_utils import execute_query
 from .base_model import BaseModel
-from django.db import connection
+from django.db import connection, transaction
 
 
 class UserModel:
@@ -16,6 +16,74 @@ class UserModel:
     def generate_id(prefix: str) -> str:
         """Generate a unique ID with given prefix."""
         return f"{prefix}{uuid.uuid4().hex[:8].upper()}"
+    
+    @staticmethod
+    def get_next_user_id(role: str) -> str:
+        """
+        Generate the next sequential user ID (role-aware) using id_sequences table.
+        Format examples:
+        - coach -> USR_COA001
+        - player -> USR_PLY001
+        - referee -> USR_REF001
+        - medical_staff -> USR_MED001
+        """
+        role_prefix_map = {
+            'coach': 'USR_COA',
+            'player': 'USR_PLY',
+            'referee': 'USR_REF',
+            'medical_staff': 'USR_MED',
+            'admin': 'USR_ADM',
+        }
+        prefix = role_prefix_map.get(role or '')
+        if not prefix:
+            raise ValueError("Role is required for ID generation")
+        sequence_name = f"user_{role}"
+        prefix_len = len(prefix)
+        next_val = None
+        candidate = None
+
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                # Lock sequence row if exists
+                cursor.execute(
+                    "SELECT next_val FROM id_sequences WHERE name = %s FOR UPDATE",
+                    [sequence_name]
+                )
+                row = cursor.fetchone()
+
+                if row is None:
+                    # Initialize sequence based on current max in user table for this prefix
+                    cursor.execute(
+                        f"SELECT MAX(CAST(SUBSTRING(user_ID, %s) AS UNSIGNED)) FROM user WHERE user_ID LIKE %s",
+                        [prefix_len + 1, f"{prefix}%"]
+                    )
+                    max_existing = cursor.fetchone()[0] or 0
+                    next_val = max_existing + 1
+                    cursor.execute(
+                        "INSERT INTO id_sequences (name, next_val) VALUES (%s, %s)",
+                        [sequence_name, next_val]
+                    )
+                else:
+                    next_val = row[0]
+
+                # Find the next unused ID to avoid collisions with existing rows
+                while True:
+                    candidate = f"{prefix}{next_val:03d}"
+                    cursor.execute(
+                        "SELECT 1 FROM user WHERE user_ID = %s FOR UPDATE",
+                        [candidate]
+                    )
+                    exists = cursor.fetchone()
+                    if not exists:
+                        # Reserve next number
+                        cursor.execute(
+                            "UPDATE id_sequences SET next_val = %s WHERE name = %s",
+                            [next_val + 1, sequence_name]
+                        )
+                        break
+                    next_val += 1
+
+        return candidate
     
     @staticmethod
     def hash_password(password: str) -> str:
@@ -139,142 +207,193 @@ class UserModel:
     @staticmethod
     def register(data: dict):
         """
-        Register a new user with role-specific data.
-        
-        Rules:
-        - player: Cannot select team or league (starts as free agent)
-        - referee: Must select a league
-        - coach: Must select a team (and team must not have a coach)
-        - medical_staff: Must select a team (and team must not have medical staff)
+        Register a new user with role-specific data inside a transaction.
+        Enforces:
+        - Unique user_id and email
+        - Role eligibility constraints at the DB level
+        - Player starts as free agent (team_ID NULL)
+        - Coach/medical: team must exist and not already have that role
+        - Referee: league must exist
         """
+        allowed_roles = ['player', 'coach', 'referee', 'medical_staff']
         role = data.get('role')
+        if role not in allowed_roles:
+            return None, "Invalid role or admin registration not allowed", 400
+        
         email = data.get('email')
         password = data.get('password')
         user_name = data.get('user_name')
+        user_id = data.get('user_id') or data.get('user_ID') or UserModel.get_next_user_id(role)
         
-        # Check if email already exists
-        existing = UserModel.get_user_by_email(email)
-        if existing:
-            return None, "Email already registered"
+        if not email or not password or not user_name:
+            return None, "Missing required fields", 400
         
-        # Validate role-specific requirements
-        if role == 'referee':
-            league_id = data.get('league_id')
-            if not league_id:
-                return None, "Referee must select a league"
-            # Check league exists
-            league = execute_query("SELECT * FROM league WHERE league_ID = %s", [league_id], fetch_one=True)
-            if not league:
-                return None, "League not found"
-        
-        elif role == 'coach':
-            team_id = data.get('team_id')
-            if not team_id:
-                return None, "Coach must select a team"
-            # Check team exists and has no coach
-            team = execute_query("SELECT * FROM team WHERE team_ID = %s", [team_id], fetch_one=True)
-            if not team:
-                return None, "Team not found"
-            existing_coach = execute_query("SELECT * FROM coach WHERE team_ID = %s", [team_id], fetch_one=True)
-            if existing_coach:
-                return None, "Team already has a coach"
-        
-        elif role == 'medical_staff':
-            team_id = data.get('team_id')
-            if not team_id:
-                return None, "Medical staff must select a team"
-            # Check team exists and has no medical staff
-            team = execute_query("SELECT * FROM team WHERE team_ID = %s", [team_id], fetch_one=True)
-            if not team:
-                return None, "Team not found"
-            existing_med = execute_query("SELECT * FROM medical_staff WHERE team_ID = %s", [team_id], fetch_one=True)
-            if existing_med:
-                return None, "Team already has medical staff"
-        
-        elif role == 'player':
-            # Players cannot select team - they start as free agents
-            if data.get('team_id'):
-                return None, "Players cannot select a team during registration. They start as free agents."
-        
-        # Create user and role-specific record
-        user_id = UserModel.generate_id('USR_')
-        password_hash = UserModel.hash_password(password)
-        
-        with connection.cursor() as cursor:
-            # Insert user
-            cursor.execute("""
-                INSERT INTO user (user_ID, email, password_hash, user_name, role)
-                VALUES (%s, %s, %s, %s, %s)
-            """, [user_id, email, password_hash, user_name, role])
-            
-            # Create role-specific record
-            if role == 'player':
-                player_id = UserModel.generate_id('PLY')
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                # Ensure user_id is unused
+                cursor.execute(
+                    "SELECT 1 FROM user WHERE user_ID = %s FOR UPDATE",
+                    [user_id]
+                )
+                if cursor.fetchone():
+                    return None, "User ID already exists", 409
+                
+                # Ensure email is unused
+                cursor.execute(
+                    "SELECT 1 FROM user WHERE email = %s FOR UPDATE",
+                    [email]
+                )
+                if cursor.fetchone():
+                    return None, "Email already registered", 409
+                
+                team_id = data.get('team_id')
+                league_id = data.get('league_id')
+                
+                if role == 'coach':
+                    if not team_id:
+                        return None, "Coach must select a team", 400
+                    if not league_id:
+                        return None, "Coach must select a league", 400
+                    cursor.execute("SELECT team_ID, league_ID FROM team WHERE team_ID = %s FOR UPDATE", [team_id])
+                    if cursor.fetchone() is None:
+                        return None, "Team not found", 404
+                    cursor.execute("SELECT league_ID FROM team WHERE team_ID = %s", [team_id])
+                    team_row = cursor.fetchone()
+                    if team_row and team_row[0] != league_id:
+                        return None, "Selected team does not belong to chosen league", 400
+                    cursor.execute("SELECT 1 FROM coach WHERE team_ID = %s FOR UPDATE", [team_id])
+                    if cursor.fetchone():
+                        return None, "Team already has a coach", 409
+                
+                elif role == 'medical_staff':
+                    if not team_id:
+                        return None, "Medical staff must select a team", 400
+                    if not league_id:
+                        return None, "Medical staff must select a league", 400
+                    cursor.execute("SELECT team_ID, league_ID FROM team WHERE team_ID = %s FOR UPDATE", [team_id])
+                    if cursor.fetchone() is None:
+                        return None, "Team not found", 404
+                    cursor.execute("SELECT league_ID FROM team WHERE team_ID = %s", [team_id])
+                    team_row = cursor.fetchone()
+                    if team_row and team_row[0] != league_id:
+                        return None, "Selected team does not belong to chosen league", 400
+                    cursor.execute("SELECT 1 FROM medical_staff WHERE team_ID = %s FOR UPDATE", [team_id])
+                    if cursor.fetchone():
+                        return None, "Team already has medical staff", 409
+                
+                elif role == 'referee':
+                    if not league_id:
+                        return None, "Referee must select a league", 400
+                    cursor.execute("SELECT league_ID FROM league WHERE league_ID = %s FOR UPDATE", [league_id])
+                    if cursor.fetchone() is None:
+                        return None, "League not found", 404
+                
+                elif role == 'player':
+                    # Players must be free agents; preferred league is optional
+                    team_id = None
+                    if league_id:
+                        cursor.execute("SELECT league_ID FROM league WHERE league_ID = %s FOR UPDATE", [league_id])
+                        if cursor.fetchone() is None:
+                            return None, "League not found", 404
+                    else:
+                        league_id = None
+                
+                password_hash = UserModel.hash_password(password)
+                
                 cursor.execute("""
-                    INSERT INTO player (player_ID, user_ID, team_ID, position, nationality, age, market_value)
-                    VALUES (%s, %s, NULL, %s, %s, %s, %s)
-                """, [
-                    player_id, user_id,
-                    data.get('position'),
-                    data.get('nationality'),
-                    data.get('age'),
-                    data.get('market_value', 1000000.00)
-                ])
-            
-            elif role == 'referee':
-                referee_id = UserModel.generate_id('REF')
-                cursor.execute("""
-                    INSERT INTO referee (referee_ID, user_ID, league_ID, licence_no, years_of_experience)
+                    INSERT INTO user (user_ID, email, password_hash, user_name, role)
                     VALUES (%s, %s, %s, %s, %s)
-                """, [
-                    referee_id, user_id, data.get('league_id'),
-                    data.get('licence_no'),
-                    data.get('years_of_experience', 0)
-                ])
-            
-            elif role == 'coach':
-                coach_id = UserModel.generate_id('COA')
-                cursor.execute("""
-                    INSERT INTO coach (coach_ID, user_ID, team_ID, years_of_experience)
-                    VALUES (%s, %s, %s, %s)
-                """, [
-                    coach_id, user_id, data.get('team_id'),
-                    data.get('years_of_experience', 0)
-                ])
-            
-            elif role == 'medical_staff':
-                med_id = UserModel.generate_id('MED')
-                cursor.execute("""
-                    INSERT INTO medical_staff (medical_staff_ID, user_ID, team_ID, specialization, years_of_experience)
-                    VALUES (%s, %s, %s, %s, %s)
-                """, [
-                    med_id, user_id, data.get('team_id'),
-                    data.get('specialization'),
-                    data.get('years_of_experience', 0)
-                ])
+                """, [user_id, email, password_hash, user_name, role])
+                
+                if role == 'player':
+                    player_id = UserModel.generate_id('PLY')
+                    market_value = data.get('market_value', 1000000.00)
+                    cursor.execute("""
+                        INSERT INTO player (player_ID, user_ID, team_ID, position, nationality, age, market_value, preferred_league_ID)
+                        VALUES (%s, %s, NULL, %s, %s, %s, %s, %s)
+                    """, [
+                        player_id, user_id,
+                        data.get('position'),
+                        data.get('nationality'),
+                        data.get('age'),
+                        market_value,
+                        league_id
+                    ])
+                    
+                    # Auto-list player on market as free agent
+                    sys_date = BaseModel.get_system_date()
+                    listing_id = UserModel.generate_id('LST')
+                    cursor.execute("""
+                        INSERT INTO market_listing (listing_ID, player_ID, listing_type, asking_price, 
+                                                   is_active, listed_day, listed_month, listed_year)
+                        VALUES (%s, %s, 'free_agent', %s, TRUE, %s, %s, %s)
+                    """, [listing_id, player_id, market_value, sys_date['day'], sys_date['month'], sys_date['year']])
+                
+                elif role == 'referee':
+                    referee_id = UserModel.generate_id('REF')
+                    cursor.execute("""
+                        INSERT INTO referee (referee_ID, user_ID, league_ID, licence_no, years_of_experience)
+                        VALUES (%s, %s, %s, %s, %s)
+                    """, [
+                        referee_id, user_id, league_id,
+                        data.get('licence_no'),
+                        data.get('years_of_experience', 0)
+                    ])
+                
+                elif role == 'coach':
+                    coach_id = UserModel.generate_id('COA')
+                    cursor.execute("""
+                        INSERT INTO coach (coach_ID, user_ID, team_ID, years_of_experience)
+                        VALUES (%s, %s, %s, %s)
+                    """, [
+                        coach_id, user_id, team_id,
+                        data.get('years_of_experience', 0)
+                    ])
+                
+                elif role == 'medical_staff':
+                    med_id = UserModel.generate_id('MED')
+                    cursor.execute("""
+                        INSERT INTO medical_staff (medical_staff_ID, user_ID, team_ID, specialization, years_of_experience)
+                        VALUES (%s, %s, %s, %s, %s)
+                    """, [
+                        med_id, user_id, team_id,
+                        data.get('specialization'),
+                        data.get('years_of_experience', 0)
+                    ])
         
-        return {'user_ID': user_id, 'role': role}, None
+        return {
+            'user_ID': user_id,
+            'email': email,
+            'user_name': user_name,
+            'role': role,
+            'team_id': team_id,
+            'league_id': league_id
+        }, None, 201
     
     @staticmethod
-    def get_available_teams_for_registration():
-        """Get teams that need coach or medical staff."""
-        # Teams without coach
-        teams_need_coach = execute_query("""
+    def get_available_teams_for_registration(league_id: str = None):
+        """Get teams that need coach or medical staff. If league_id provided, filter by league."""
+        league_filter = ""
+        params = []
+        if league_id:
+            league_filter = " AND t.league_ID = %s"
+            params.append(league_id)
+        
+        teams_need_coach = execute_query(f"""
             SELECT t.team_ID, t.name, t.league_ID, l.name as league_name, 'coach' as needed_role
             FROM team t
             JOIN league l ON t.league_ID = l.league_ID
             LEFT JOIN coach c ON t.team_ID = c.team_ID
-            WHERE c.coach_ID IS NULL
-        """)
+            WHERE c.coach_ID IS NULL {league_filter}
+        """, params if league_id else None)
         
-        # Teams without medical staff
-        teams_need_medical = execute_query("""
+        teams_need_medical = execute_query(f"""
             SELECT t.team_ID, t.name, t.league_ID, l.name as league_name, 'medical_staff' as needed_role
             FROM team t
             JOIN league l ON t.league_ID = l.league_ID
             LEFT JOIN medical_staff m ON t.team_ID = m.team_ID
-            WHERE m.medical_staff_ID IS NULL
-        """)
+            WHERE m.medical_staff_ID IS NULL {league_filter}
+        """, params if league_id else None)
         
         return {
             'teams_need_coach': teams_need_coach,

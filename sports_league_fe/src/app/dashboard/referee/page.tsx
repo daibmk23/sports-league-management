@@ -61,12 +61,11 @@ export default function RefereeDashboard() {
   const [seasons, setSeasons] = useState<any[]>([]);
   const [currentSeason, setCurrentSeason] = useState<any>(null);
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
-  
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [activeTab, setActiveTab] = useState<'overview' | 'matches' | 'control' | 'standings'>('overview');
-  const [standings, setStandings] = useState<any[]>([]);
+  const [activeTab, setActiveTab] = useState<'overview' | 'matches' | 'control'>('overview');
 
   // Event form state
   const [eventType, setEventType] = useState('');
@@ -76,7 +75,19 @@ export default function RefereeDashboard() {
   const [eventDescription, setEventDescription] = useState('');
   const [availablePlayers, setAvailablePlayers] = useState<any[]>([]);
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    // Check if user is a referee before loading data
+    const storedUser = localStorage.getItem('sport_league_user');
+    if (storedUser) {
+      const u = JSON.parse(storedUser);
+      const role = (u.role || '').toString().toLowerCase();
+      if (role !== 'referee') {
+        // Not a referee - don't load data, layout will redirect
+        return;
+      }
+    }
+    loadData();
+  }, []);
 
   const loadData = async () => {
     setLoading(true);
@@ -101,7 +112,7 @@ export default function RefereeDashboard() {
         const allMatchesRes = await refereeApi.getAssignedMatches();
         setMatches(allMatchesRes.matches || []);
       }
-      
+
       // Get system date from admin API
       const sysDate = await adminApi.getAppState();
       setSystemDate(sysDate);
@@ -216,7 +227,7 @@ export default function RefereeDashboard() {
 
     // Check if player is active (in lineup or substituted in, not substituted out/red carded/injured)
     const { activePlayerIds, inactivePlayers } = getActivePlayers();
-    
+
     if (!activePlayerIds.has(eventPlayerId)) {
       setError('This player is not currently active in the match');
       return;
@@ -249,7 +260,7 @@ export default function RefereeDashboard() {
 
     setError('');
     setSuccess('');
-    
+
     // Add event to pending list (not saved to DB yet)
     const newEvent = {
       event_type: eventType,
@@ -259,11 +270,11 @@ export default function RefereeDashboard() {
       description: eventDescription,
       player_name: availablePlayers.find(p => p.player_ID === eventPlayerId)?.user_name || 'Unknown',
       team_name: availablePlayers.find(p => p.player_ID === eventPlayerId)?.team_name || '',
-      secondary_player_name: secondaryPlayerId 
-        ? availablePlayers.find(p => p.player_ID === secondaryPlayerId)?.user_name 
+      secondary_player_name: secondaryPlayerId
+        ? availablePlayers.find(p => p.player_ID === secondaryPlayerId)?.user_name
         : null
     };
-    
+
     setPendingEvents([...pendingEvents, newEvent]);
     setSuccess('Event added (pending finalization)');
     setEventType('');
@@ -271,21 +282,6 @@ export default function RefereeDashboard() {
     setSecondaryPlayerId('');
     setEventMinute('');
     setEventDescription('');
-  };
-
-  const loadStandings = async () => {
-    setActiveTab('standings');
-    setError('');
-    setLoading(true);
-    try {
-      const standingsRes = await refereeApi.getStandings();
-      setStandings(standingsRes.standings || []);
-    } catch (err: any) {
-      console.error('Load standings error:', err);
-      setError(err.response?.data?.error || 'Failed to load standings');
-    } finally {
-      setLoading(false);
-    }
   };
 
   const handleFinalizeMatch = async () => {
@@ -306,7 +302,7 @@ export default function RefereeDashboard() {
           });
         }
       }
-      
+
       // Then finalize the match
       await refereeApi.finalizeMatch(selectedMatch.match_ID);
       setSuccess('Match finalized successfully. Standings will be updated.');
@@ -334,9 +330,9 @@ export default function RefereeDashboard() {
 
   const isToday = (match: Match) => {
     if (!systemDate) return false;
-    return match.match_day === systemDate.day && 
-           match.match_month === systemDate.month && 
-           match.match_year === systemDate.year;
+    return match.match_day === systemDate.day &&
+      match.match_month === systemDate.month &&
+      match.match_year === systemDate.year;
   };
 
   const todayMatches = matches.filter(isToday);
@@ -349,6 +345,11 @@ export default function RefereeDashboard() {
         <div className="max-w-7xl mx-auto px-4 py-4 flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Referee Dashboard</h1>
+            {systemDate && (
+              <p className="text-sm text-gray-500">
+                System Date: {systemDate.day}/{systemDate.month}/{systemDate.year}
+              </p>
+            )}
             {profile && (
               <div className="flex items-center gap-4 text-sm text-gray-600 mt-1">
                 <span className="font-medium">{profile.user_name}</span>
@@ -385,9 +386,6 @@ export default function RefereeDashboard() {
           </Button>
           <Button variant={activeTab === 'matches' ? 'default' : 'outline'} onClick={() => setActiveTab('matches')}>
             All Matches
-          </Button>
-          <Button variant={activeTab === 'standings' ? 'default' : 'outline'} onClick={loadStandings}>
-            Standings
           </Button>
           {selectedMatch && (
             <Button variant={activeTab === 'control' ? 'default' : 'outline'} onClick={() => setActiveTab('control')}>
@@ -463,7 +461,7 @@ export default function RefereeDashboard() {
                           <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
                           <TableCell className="font-medium">{match.home_team_name}</TableCell>
                           <TableCell className="text-center font-bold">
-                            {match.status === 'completed' 
+                            {match.status === 'completed'
                               ? `${match.home_score} - ${match.away_score}`
                               : 'vs'
                             }
@@ -569,7 +567,7 @@ export default function RefereeDashboard() {
                       {(Array.isArray(matches) ? matches.filter(m => m.status === 'completed') : []).map((match, idx) => {
                         if (!match || typeof match !== 'object') return null;
                         const rowKey = match.match_ID || `${match.home_team_name}-${match.away_team_name}-${match.match_day}-${idx}`;
-                        
+
                         return (
                           <TableRow key={rowKey}>
                             <TableCell>
@@ -584,8 +582,8 @@ export default function RefereeDashboard() {
                               <Badge variant="default">Completed</Badge>
                             </TableCell>
                             <TableCell>
-                              <Button 
-                                size="sm" 
+                              <Button
+                                size="sm"
                                 variant="outline"
                                 onClick={() => loadMatchDetails(match)}
                               >
@@ -611,66 +609,6 @@ export default function RefereeDashboard() {
             </CardContent>
           </Card>
         )}
-
-        {activeTab === 'standings' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center">
-                <Award className="h-5 w-5 mr-2" />
-                League Standings
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <div className="text-center py-8">Loading standings...</div>
-              ) : standings.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Position</TableHead>
-                      <TableHead>Team</TableHead>
-                      <TableHead className="text-center">Played</TableHead>
-                      <TableHead className="text-center">W</TableHead>
-                      <TableHead className="text-center">D</TableHead>
-                      <TableHead className="text-center">L</TableHead>
-                      <TableHead className="text-center">GF</TableHead>
-                      <TableHead className="text-center">GA</TableHead>
-                      <TableHead className="text-center">GD</TableHead>
-                      <TableHead className="text-center">Points</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {standings.map((team, index) => (
-                      <TableRow key={team.team_ID}>
-                        <TableCell className="font-bold">{index + 1}</TableCell>
-                        <TableCell className="font-medium">{team.name}</TableCell>
-                        <TableCell className="text-center">
-                          {(team.wins || 0) + (team.draws || 0) + (team.losses || 0)}
-                        </TableCell>
-                        <TableCell className="text-center text-green-600">{team.wins || 0}</TableCell>
-                        <TableCell className="text-center text-gray-600">{team.draws || 0}</TableCell>
-                        <TableCell className="text-center text-red-600">{team.losses || 0}</TableCell>
-                        <TableCell className="text-center">{team.goals_for || 0}</TableCell>
-                        <TableCell className="text-center">{team.goals_against || 0}</TableCell>
-                        <TableCell className="text-center font-bold">
-                          {team.goal_difference || 0}
-                        </TableCell>
-                        <TableCell className="text-center font-bold text-blue-600">
-                          {team.points || 0}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <div className="text-center py-8 text-gray-500">
-                  No standings data available
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
         {activeTab === 'control' && selectedMatch && (
           <div className="space-y-6">
             <Card>
@@ -701,91 +639,64 @@ export default function RefereeDashboard() {
 
             {/* Inline Event Recording Form - Only for non-completed matches */}
             {selectedMatch.status !== 'completed' && (
-            <Card className="border-blue-300 bg-blue-50">
-              <CardHeader>
-                <CardTitle className="flex items-center">
-                  <Plus className="h-5 w-5 mr-2" />
-                  Record Event
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <Label>Event Type</Label>
-                    <select
-                      className="w-full p-2 border rounded"
-                      value={eventType}
-                      onChange={(e) => {
-                        setEventType(e.target.value);
-                        setEventPlayerId('');
-                        setSecondaryPlayerId('');
-                      }}
-                    >
-                      <option value="">Select Event Type</option>
-                      <option value="goal">Goal ⚽</option>
-                      <option value="assist">Assist 🎯</option>
-                      <option value="yellow_card">Yellow Card 🟨</option>
-                      <option value="red_card">Red Card 🟥</option>
-                      <option value="corner">Corner 🚩</option>
-                      <option value="throw_in">Throw In 🤾</option>
-                      <option value="injury">Injury 🚑</option>
-                      <option value="substitution">Substitution 🔄</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <Label>Minute (0-90)</Label>
-                    <Input
-                      type="number"
-                      value={eventMinute}
-                      onChange={(e) => setEventMinute(e.target.value)}
-                      placeholder="0-90"
-                      min="0"
-                      max="90"
-                    />
-                  </div>
-
-                  {eventType && eventType !== 'substitution' && (
-                    <div className="md:col-span-2">
-                      <Label>
-                        Player (Active in Match)
-                        <span className="text-xs text-gray-500 ml-2">
-                          Showing only players currently on field
-                        </span>
-                      </Label>
+              <Card className="border-blue-300 bg-blue-50">
+                <CardHeader>
+                  <CardTitle className="flex items-center">
+                    <Plus className="h-5 w-5 mr-2" />
+                    Record Event
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <Label>Event Type</Label>
                       <select
                         className="w-full p-2 border rounded"
-                        value={eventPlayerId}
-                        onChange={(e) => setEventPlayerId(e.target.value)}
+                        value={eventType}
+                        onChange={(e) => {
+                          setEventType(e.target.value);
+                          setEventPlayerId('');
+                          setSecondaryPlayerId('');
+                        }}
                       >
-                        <option value="">Select Active Player</option>
-                        {(() => {
-                          const { activePlayerIds } = getActivePlayers();
-                          return availablePlayers
-                            .filter(p => activePlayerIds.has(p.player_ID))
-                            .map((player: any) => (
-                              <option key={player.player_ID} value={player.player_ID}>
-                                #{player.jersey_number} - {player.user_name} ({player.team_name})
-                              </option>
-                            ));
-                        })()}
+                        <option value="">Select Event Type</option>
+                        <option value="goal">Goal ⚽</option>
+                        <option value="assist">Assist 🎯</option>
+                        <option value="yellow_card">Yellow Card 🟨</option>
+                        <option value="red_card">Red Card 🟥</option>
+                        <option value="corner">Corner 🚩</option>
+                        <option value="throw_in">Throw In 🤾</option>
+                        <option value="injury">Injury 🚑</option>
+                        <option value="substitution">Substitution 🔄</option>
                       </select>
                     </div>
-                  )}
 
-                  {eventType === 'substitution' && (
-                    <>
-                      <div>
+                    <div>
+                      <Label>Minute (0-90)</Label>
+                      <Input
+                        type="number"
+                        value={eventMinute}
+                        onChange={(e) => setEventMinute(e.target.value)}
+                        placeholder="0-90"
+                        min="0"
+                        max="90"
+                      />
+                    </div>
+
+                    {eventType && eventType !== 'substitution' && (
+                      <div className="md:col-span-2">
                         <Label>
-                          Player OUT
-                          <span className="text-xs text-gray-500 ml-2">Currently playing</span>
+                          Player (Active in Match)
+                          <span className="text-xs text-gray-500 ml-2">
+                            Showing only players currently on field
+                          </span>
                         </Label>
                         <select
                           className="w-full p-2 border rounded"
                           value={eventPlayerId}
                           onChange={(e) => setEventPlayerId(e.target.value)}
                         >
-                          <option value="">Select Player Out</option>
+                          <option value="">Select Active Player</option>
                           {(() => {
                             const { activePlayerIds } = getActivePlayers();
                             return availablePlayers
@@ -798,63 +709,90 @@ export default function RefereeDashboard() {
                           })()}
                         </select>
                       </div>
+                    )}
 
-                      <div>
-                        <Label>
-                          Player IN
-                          <span className="text-xs text-gray-500 ml-2">Same team, not playing</span>
-                        </Label>
-                        <select
-                          className="w-full p-2 border rounded"
-                          value={secondaryPlayerId}
-                          onChange={(e) => setSecondaryPlayerId(e.target.value)}
-                        >
-                          <option value="">Select Player In</option>
-                          {(() => {
-                            const { activePlayerIds, inactivePlayers } = getActivePlayers();
-                            const playerOut = availablePlayers.find((p: any) => p.player_ID === eventPlayerId);
-                            return availablePlayers
-                              .filter((player: any) => {
-                                return playerOut && 
-                                  player.team_name === playerOut.team_name && 
-                                  !activePlayerIds.has(player.player_ID) &&
-                                  !inactivePlayers.has(player.player_ID) &&
-                                  !player.is_suspended; // Cannot substitute in suspended players
-                              })
-                              .map((player: any) => (
-                                <option key={player.player_ID} value={player.player_ID}>
-                                  #{player.jersey_number} - {player.user_name}
-                                  {player.is_suspended && ' (SUSPENDED)'}
-                                </option>
-                              ));
-                          })()}
-                        </select>
-                      </div>
-                    </>
-                  )}
+                    {eventType === 'substitution' && (
+                      <>
+                        <div>
+                          <Label>
+                            Player OUT
+                            <span className="text-xs text-gray-500 ml-2">Currently playing</span>
+                          </Label>
+                          <select
+                            className="w-full p-2 border rounded"
+                            value={eventPlayerId}
+                            onChange={(e) => setEventPlayerId(e.target.value)}
+                          >
+                            <option value="">Select Player Out</option>
+                            {(() => {
+                              const { activePlayerIds } = getActivePlayers();
+                              return availablePlayers
+                                .filter(p => activePlayerIds.has(p.player_ID))
+                                .map((player: any) => (
+                                  <option key={player.player_ID} value={player.player_ID}>
+                                    #{player.jersey_number} - {player.user_name} ({player.team_name})
+                                  </option>
+                                ));
+                            })()}
+                          </select>
+                        </div>
 
-                  <div className="md:col-span-2">
-                    <Label>Description (Optional)</Label>
-                    <Input
-                      value={eventDescription}
-                      onChange={(e) => setEventDescription(e.target.value)}
-                      placeholder="Additional notes..."
-                    />
+                        <div>
+                          <Label>
+                            Player IN
+                            <span className="text-xs text-gray-500 ml-2">Same team, not playing</span>
+                          </Label>
+                          <select
+                            className="w-full p-2 border rounded"
+                            value={secondaryPlayerId}
+                            onChange={(e) => setSecondaryPlayerId(e.target.value)}
+                          >
+                            <option value="">Select Player In</option>
+                            {(() => {
+                              const { activePlayerIds, inactivePlayers } = getActivePlayers();
+                              const playerOut = availablePlayers.find((p: any) => p.player_ID === eventPlayerId);
+                              return availablePlayers
+                                .filter((player: any) => {
+                                  return playerOut &&
+                                    player.team_name === playerOut.team_name &&
+                                    !activePlayerIds.has(player.player_ID) &&
+                                    !inactivePlayers.has(player.player_ID) &&
+                                    !player.is_suspended; // Cannot substitute in suspended players
+                                })
+                                .map((player: any) => (
+                                  <option key={player.player_ID} value={player.player_ID}>
+                                    #{player.jersey_number} - {player.user_name}
+                                    {player.is_suspended && ' (SUSPENDED)'}
+                                  </option>
+                                ));
+                            })()}
+                          </select>
+                        </div>
+                      </>
+                    )}
+
+                    <div className="md:col-span-2">
+                      <Label>Description (Optional)</Label>
+                      <Input
+                        value={eventDescription}
+                        onChange={(e) => setEventDescription(e.target.value)}
+                        placeholder="Additional notes..."
+                      />
+                    </div>
+
+                    <div className="md:col-span-2 flex gap-2">
+                      <Button
+                        onClick={handleAddEvent}
+                        className="flex-1"
+                        disabled={!eventType || !eventMinute}
+                      >
+                        <Plus className="h-4 w-4 mr-2" />
+                        Add to Pending Events
+                      </Button>
+                    </div>
                   </div>
-
-                  <div className="md:col-span-2 flex gap-2">
-                    <Button 
-                      onClick={handleAddEvent}
-                      className="flex-1"
-                      disabled={!eventType || !eventMinute}
-                    >
-                      <Plus className="h-4 w-4 mr-2" />
-                      Add to Pending Events
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
             )}
 
             {/* Saved Events Card */}
@@ -881,9 +819,9 @@ export default function RefereeDashboard() {
                           <TableCell>
                             <Badge variant={
                               event.event_type === 'goal' ? 'default' :
-                              event.event_type === 'yellow_card' ? 'outline' :
-                              event.event_type === 'red_card' ? 'destructive' :
-                              'secondary'
+                                event.event_type === 'yellow_card' ? 'outline' :
+                                  event.event_type === 'red_card' ? 'destructive' :
+                                    'secondary'
                             }>
                               {event.event_type}
                             </Badge>
@@ -922,49 +860,50 @@ export default function RefereeDashboard() {
                       {pendingEvents.map((event, index) => {
                         const isLastEvent = index === pendingEvents.length - 1;
                         return (
-                        <TableRow key={index}>
-                          <TableCell className="font-bold">{event.event_minute}'</TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className="border-yellow-600 text-yellow-800">
-                              {event.event_type}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="font-medium">
-                            {event.player_name}
-                            {event.event_type === 'substitution' && event.secondary_player_name && (
-                              <span className="text-sm text-gray-600">
-                                <br />→ {event.secondary_player_name}
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {event.team_name}
-                            {event.description && (
-                              <div className="text-sm text-gray-600">{event.description}</div>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {isLastEvent ? (
-                              <Button 
-                                variant="destructive" 
-                                size="sm"
-                                onClick={() => setPendingEvents(pendingEvents.filter((_, i) => i !== index))}
-                              >
-                                Remove
-                              </Button>
-                            ) : (
-                              <Button 
-                                variant="outline" 
-                                size="sm"
-                                disabled
-                                title="Can only delete the last event"
-                              >
-                                Locked
-                              </Button>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );})}
+                          <TableRow key={index}>
+                            <TableCell className="font-bold">{event.event_minute}'</TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className="border-yellow-600 text-yellow-800">
+                                {event.event_type}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="font-medium">
+                              {event.player_name}
+                              {event.event_type === 'substitution' && event.secondary_player_name && (
+                                <span className="text-sm text-gray-600">
+                                  <br />→ {event.secondary_player_name}
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {event.team_name}
+                              {event.description && (
+                                <div className="text-sm text-gray-600">{event.description}</div>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {isLastEvent ? (
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => setPendingEvents(pendingEvents.filter((_, i) => i !== index))}
+                                >
+                                  Remove
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled
+                                  title="Can only delete the last event"
+                                >
+                                  Locked
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
                     </TableBody>
                   </Table>
                   <div className="mt-4 p-3 bg-yellow-100 border border-yellow-300 rounded">
@@ -986,13 +925,13 @@ export default function RefereeDashboard() {
                         {pendingEvents.length > 0 ? 'Ready to Finalize' : 'Finalize Match'}
                       </h3>
                       <p className={`text-sm ${pendingEvents.length > 0 ? 'text-green-700' : 'text-blue-700'}`}>
-                        {pendingEvents.length > 0 
+                        {pendingEvents.length > 0
                           ? `${pendingEvents.length} pending event(s) will be saved and match will be finalized`
                           : 'Click to finalize this match (you can finalize without events if needed)'
                         }
                       </p>
                     </div>
-                    <Button 
+                    <Button
                       onClick={handleFinalizeMatch}
                       className={`${pendingEvents.length > 0 ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700'} text-white px-8 py-6 text-lg`}
                       size="lg"

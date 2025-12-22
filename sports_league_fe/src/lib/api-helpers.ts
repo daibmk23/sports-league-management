@@ -408,6 +408,28 @@ export const coachApi = {
     const response = await api.get('/coach/transfer-status');
     return response.data;
   },
+
+  // Clearance Requests (for injured players)
+  getInjuredPlayersForClearance: async () => {
+    const response = await api.get('/coach/clearance/injured-players');
+    return response.data;
+  },
+  getMatchesForClearance: async () => {
+    const response = await api.get('/coach/clearance/matches');
+    return response.data;
+  },
+  requestClearance: async (playerId: string, matchId: string, reason?: string) => {
+    const response = await api.post('/coach/clearance/request', {
+      player_id: playerId,
+      match_id: matchId,
+      reason,
+    });
+    return response.data;
+  },
+  getMyClearanceRequests: async () => {
+    const response = await api.get('/coach/clearance/requests');
+    return response.data;
+  },
 };
 
 // ============================================
@@ -562,6 +584,16 @@ export const medicalApi = {
     const response = await api.get('/medical/dashboard');
     return response.data;
   },
+  getTeamInfo: async () => {
+    const response = await api.get('/medical/dashboard');
+    const medical = response.data?.medical_staff || {};
+    return {
+      team: medical.team_ID
+        ? { team_ID: medical.team_ID, name: medical.team_name || medical.team }
+        : null,
+      raw: response.data,
+    };
+  },
 
   // Players & Injuries
   getPlayers: async () => {
@@ -573,8 +605,8 @@ export const medicalApi = {
     return response.data;
   },
   getInjuries: async () => {
-    // Alias for get injured players
-    const response = await api.get('/medical/injured');
+    // Get all injury records from the new injuries endpoint
+    const response = await api.get('/medical/injuries');
     return response.data;
   },
   reportInjury: async (data: {
@@ -589,17 +621,80 @@ export const medicalApi = {
     const response = await api.post(`/medical/players/${playerId}/clear-injury`);
     return response.data;
   },
+  getTeamPlayers: async () => {
+    const response = await api.get('/medical/players');
+    return response.data;
+  },
+  addInjury: async (data: {
+    player_id: string;
+    injury_type: string;
+    start_day: number;
+    start_month: number;
+    start_year: number;
+    estimated_recovery_days: number;
+    medical_notes?: string;
+  }) => {
+    // Send directly to new injuries endpoint
+    const body = {
+      player_id: data.player_id,
+      injury_type: data.injury_type,
+      injury_day: data.start_day,
+      injury_month: data.start_month,
+      injury_year: data.start_year,
+      recovery_days: data.estimated_recovery_days,
+      medical_notes: data.medical_notes,
+    };
+    const response = await api.post('/medical/injuries/add', body);
+    return response.data;
+  },
+  markInjuryRecovered: async (injuryId: string) => {
+    const response = await api.post(`/medical/injuries/${injuryId}/recover`);
+    return response.data;
+  },
+
+  // Add injury details (used when referee has already reported the injury)
+  addInjuryDetails: async (data: {
+    player_id: string;
+    injury_type: string;
+    estimated_recovery_days: number;
+    medical_notes?: string;
+  }) => {
+    const body = {
+      player_id: data.player_id,
+      injury_type: data.injury_type,
+      recovery_days: data.estimated_recovery_days,
+      medical_notes: data.medical_notes,
+    };
+    const response = await api.post('/medical/injuries/add-details', body);
+    return response.data;
+  },
 
   // Approvals
   getPendingApprovals: async () => {
     const response = await api.get('/medical/approvals');
     return response.data;
   },
+  getApprovalRequests: async () => {
+    const response = await api.get('/medical/approvals');
+    const approvals = response.data?.approvals ?? response.data?.requests ?? [];
+    return { requests: approvals };
+  },
   respondToApproval: async (approvalId: string, approved: boolean, notes?: string) => {
     const response = await api.post(`/medical/approvals/${approvalId}/respond`, {
       approved: approved,
       notes: notes,
     });
+    return response.data;
+  },
+  processApproval: async (approvalId: string, approve: boolean, notes?: string) => {
+    const response = await api.post(`/medical/approvals/${approvalId}/respond`, {
+      approve,
+      notes,
+    });
+    return response.data;
+  },
+  markRecovered: async (playerId: string) => {
+    const response = await api.post(`/medical/players/${playerId}/clear-injury`);
     return response.data;
   },
 
@@ -610,6 +705,29 @@ export const medicalApi = {
   },
   getStandings: async () => {
     const response = await api.get('/medical/standings');
+    return response.data;
+  },
+
+  // Clearance Requests (from coaches)
+  getClearanceRequests: async () => {
+    const response = await api.get('/medical/clearance-requests');
+    return response.data;
+  },
+  processClearanceRequest: async (requestId: string, approve: boolean, notes?: string) => {
+    const response = await api.post(`/medical/clearance-requests/${requestId}/process`, {
+      approve,
+      notes,
+    });
+    return response.data;
+  },
+  
+  // Update recovery date (can only shorten, not extend)
+  updateRecoveryDate: async (playerId: string, day: number, month: number, year: number) => {
+    const response = await api.post(`/medical/players/${playerId}/recovery-date`, {
+      day,
+      month,
+      year,
+    });
     return response.data;
   },
 };

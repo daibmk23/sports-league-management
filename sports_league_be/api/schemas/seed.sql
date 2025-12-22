@@ -9,6 +9,11 @@
 INSERT INTO user (user_ID, email, password_hash, user_name, role) VALUES
 ('USR_ADM001', 'admin@league.com', '123456', 'System Admin', 'admin');
 
+-- Seed ID sequence for user IDs (auto-increment style)
+INSERT INTO id_sequences (name, next_val)
+VALUES ('user', 1)
+ON DUPLICATE KEY UPDATE next_val = id_sequences.next_val;
+
 -- =====================================================
 -- LEAGUES (2 leagues for testing)
 -- =====================================================

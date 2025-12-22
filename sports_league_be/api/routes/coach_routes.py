@@ -52,4 +52,10 @@ urlpatterns = [
     path('activities', coach_controller.get_my_activities, name='get_my_activities'),
     path('activities/read', coach_controller.mark_activities_read, name='mark_activities_read'),
     path('transfer-status', coach_controller.get_transfer_window_status, name='get_transfer_window_status'),
+    
+    # Clearance Requests (for injured players)
+    path('clearance/injured-players', coach_controller.get_injured_players_for_clearance, name='get_injured_players_for_clearance'),
+    path('clearance/matches', coach_controller.get_matches_for_clearance, name='get_matches_for_clearance'),
+    path('clearance/request', coach_controller.request_clearance, name='request_clearance'),
+    path('clearance/requests', coach_controller.get_my_clearance_requests, name='get_my_clearance_requests'),
 ]

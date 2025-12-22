@@ -112,7 +112,7 @@ export default function LoginPage() {
       if (role === 'referee') dashboardPath = '/dashboard/referee';
       else if (role === 'coach') dashboardPath = '/dashboard/coach';
       else if (role === 'admin') dashboardPath = '/dashboard/admin';
-      else if (role === 'medical_staff') dashboardPath = '/dashboard/medical';
+      else if (role === 'medical_staff') dashboardPath = '/dashboard/medical-staff';
       else if (role === 'player') dashboardPath = '/dashboard/player';
       else dashboardPath = '/dashboard';
 
@@ -163,15 +163,6 @@ export default function LoginPage() {
               IconComponent={Lock}
             />
             {error && <p className="text-sm text-red-600 font-medium">{error}</p>}
-
-            <div className="text-xs text-gray-500 bg-gray-50 p-3 rounded-md">
-              <p className="font-medium mb-1">Test Accounts (password: 123456):</p>
-              <p>Admin: admin@league.com</p>
-              <p>Coach: coach.manu@league.com</p>
-              <p>Medical: med.manu@league.com</p>
-              <p>Referee: ref.oliver@league.com</p>
-              <p>Player: rashford@league.com</p>
-            </div>
 
             <Button type="submit" className="w-full mt-6 bg-blue-600 hover:bg-blue-700">
               <ShieldCheck className="h-4 w-4 mr-2" /> Sign In
