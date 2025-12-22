@@ -307,6 +307,7 @@ class UserModel:
                 
                 if role == 'player':
                     player_id = UserModel.generate_id('PLY')
+                    market_value = data.get('market_value', 1000000.00)
                     cursor.execute("""
                         INSERT INTO player (player_ID, user_ID, team_ID, position, nationality, age, market_value, preferred_league_ID)
                         VALUES (%s, %s, NULL, %s, %s, %s, %s, %s)
@@ -315,9 +316,18 @@ class UserModel:
                         data.get('position'),
                         data.get('nationality'),
                         data.get('age'),
-                        data.get('market_value', 1000000.00),
+                        market_value,
                         league_id
                     ])
+                    
+                    # Auto-list player on market as free agent
+                    sys_date = BaseModel.get_system_date()
+                    listing_id = UserModel.generate_id('LST')
+                    cursor.execute("""
+                        INSERT INTO market_listing (listing_ID, player_ID, listing_type, asking_price, 
+                                                   is_active, listed_day, listed_month, listed_year)
+                        VALUES (%s, %s, 'free_agent', %s, TRUE, %s, %s, %s)
+                    """, [listing_id, player_id, market_value, sys_date['day'], sys_date['month'], sys_date['year']])
                 
                 elif role == 'referee':
                     referee_id = UserModel.generate_id('REF')
