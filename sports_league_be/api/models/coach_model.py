@@ -200,18 +200,26 @@ class CoachModel(BaseModel):
         return {'success': True}, None
     
     @staticmethod
-    def get_market_listings(league_id: str = None):
-        """Get all active market listings."""
+    def get_market_listings(league_id: str = None, position: str = None, 
+                           min_age: int = None, max_age: int = None,
+                           nationality: str = None, min_wage: float = None, 
+                           max_wage: float = None, contract_expiry_year: int = None):
+        """Get all active market listings with optional filters."""
         sql = """
             SELECT ml.*, p.position, p.age, p.nationality, p.market_value as player_value,
                    u.user_name as player_name,
                    t.name as current_team_name, t.league_ID,
-                   l.name as league_name
+                   l.name as league_name,
+                   pc.wage as current_wage,
+                   pc.end_day as contract_end_day,
+                   pc.end_month as contract_end_month,
+                   pc.end_year as contract_end_year
             FROM market_listing ml
             JOIN player p ON ml.player_ID = p.player_ID
             JOIN user u ON p.user_ID = u.user_ID
             LEFT JOIN team t ON p.team_ID = t.team_ID
             LEFT JOIN league l ON t.league_ID = l.league_ID
+            LEFT JOIN player_contract pc ON p.player_ID = pc.player_ID AND pc.is_active = TRUE
             WHERE ml.is_active = TRUE
         """
         params = []
@@ -219,6 +227,34 @@ class CoachModel(BaseModel):
         if league_id:
             sql += " AND (t.league_ID = %s OR t.team_ID IS NULL)"
             params.append(league_id)
+        
+        if position:
+            sql += " AND p.position = %s"
+            params.append(position)
+        
+        if min_age is not None:
+            sql += " AND p.age >= %s"
+            params.append(min_age)
+        
+        if max_age is not None:
+            sql += " AND p.age <= %s"
+            params.append(max_age)
+        
+        if nationality:
+            sql += " AND p.nationality LIKE %s"
+            params.append(f"%{nationality}%")
+        
+        if min_wage is not None:
+            sql += " AND (pc.wage >= %s OR pc.wage IS NULL)"
+            params.append(min_wage)
+        
+        if max_wage is not None:
+            sql += " AND (pc.wage <= %s OR pc.wage IS NULL)"
+            params.append(max_wage)
+        
+        if contract_expiry_year is not None:
+            sql += " AND (pc.end_year = %s OR pc.end_year IS NULL)"
+            params.append(contract_expiry_year)
         
         sql += " ORDER BY ml.asking_price DESC"
         
@@ -276,6 +312,14 @@ class CoachModel(BaseModel):
         # Check budget
         if offered_price > coach['budget']:
             return None, "Insufficient budget"
+        
+        # Check team size limit (maximum 10 players)
+        current_player_count = execute_query("""
+            SELECT COUNT(*) as player_count FROM player WHERE team_ID = %s
+        """, [coach['team_ID']], fetch_one=True)
+        
+        if current_player_count and current_player_count['player_count'] >= 10:
+            return None, "Team player limit reached (maximum 10 players). Release a player before making new offers."
         
         # Create offer
         offer_id = f"OFR{uuid.uuid4().hex[:8].upper()}"

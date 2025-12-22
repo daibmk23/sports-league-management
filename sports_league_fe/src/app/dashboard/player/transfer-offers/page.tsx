@@ -12,7 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Trophy, AlertCircle, CheckCircle } from 'lucide-react';
+import { Trophy, AlertCircle, CheckCircle, Info } from 'lucide-react';
 import { playerApi } from '@/lib/api-helpers';
 
 interface Offer {
@@ -24,8 +24,18 @@ interface Offer {
   status: string;
 }
 
+interface MarketplaceStatus {
+  has_team: boolean;
+  can_access_marketplace: boolean;
+  message: string;
+  has_pending_offers?: boolean;
+  team_name?: string;
+  offers: any[];
+}
+
 export default function PlayerTransferOffers() {
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [marketplaceStatus, setMarketplaceStatus] = useState<MarketplaceStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -38,21 +48,27 @@ export default function PlayerTransferOffers() {
     setLoading(true);
     setError('');
     try {
-      // Transfer offers
-      try {
-        const offerRes = await playerApi.getTransferOffers();
-        const rawOffers = offerRes.offers || [];
-        setOffers(rawOffers.map((o: any) => ({
-          offer_ID: o.offer_ID,
-          from_team_name: o.offering_team_name,
-          offered_price: o.offered_price,
-          offered_wage: o.offered_wage,
-          contract_years: calculateContractYears(o),
-          status: o.status,
-        })));
-      } catch (e) {
-        console.warn('Offers not available:', e);
-        setOffers([]);
+      // First get marketplace status to check if player has a team
+      const marketStatus = await playerApi.getMarketplace();
+      setMarketplaceStatus(marketStatus);
+
+      // Only load offers if player can access marketplace (is a free agent)
+      if (marketStatus.can_access_marketplace) {
+        try {
+          const offerRes = await playerApi.getTransferOffers();
+          const rawOffers = offerRes.offers || [];
+          setOffers(rawOffers.map((o: any) => ({
+            offer_ID: o.offer_ID,
+            from_team_name: o.offering_team_name,
+            offered_price: o.offered_price,
+            offered_wage: o.offered_wage,
+            contract_years: calculateContractYears(o),
+            status: o.status,
+          })));
+        } catch (e) {
+          console.warn('Offers not available:', e);
+          setOffers([]);
+        }
       }
     } catch (err: any) {
       console.error('Load data error:', err);
@@ -85,6 +101,40 @@ export default function PlayerTransferOffers() {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-lg">Loading...</div>
+      </div>
+    );
+  }
+
+  // If player has a team, show informational message
+  if (marketplaceStatus?.has_team) {
+    return (
+      <div className="space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center">
+              <Trophy className="h-5 w-5 mr-2" />
+              Transfer Offers
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-6">
+              <div className="flex items-start">
+                <Info className="h-6 w-6 text-blue-500 mr-3 mt-0.5 flex-shrink-0" />
+                <div>
+                  <h3 className="font-semibold text-blue-900 mb-2">Team Player Notice</h3>
+                  <p className="text-blue-800">
+                    {marketplaceStatus.message}
+                  </p>
+                  {marketplaceStatus.team_name && (
+                    <p className="text-blue-700 mt-2 text-sm">
+                      Current Team: <span className="font-semibold">{marketplaceStatus.team_name}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -164,3 +214,4 @@ export default function PlayerTransferOffers() {
     </div>
   );
 }
+

@@ -30,6 +30,10 @@ interface MarketPlayer {
   asking_price: number;
   current_team_name: string;
   nationality: string;
+  current_wage?: number;
+  contract_end_day?: number;
+  contract_end_month?: number;
+  contract_end_year?: number;
 }
 
 export default function TransferMarketPage() {
@@ -55,6 +59,13 @@ export default function TransferMarketPage() {
 
   // System date
   const [systemDate, setSystemDate] = useState<any>(null);
+
+  // Filter state
+  const [filterPosition, setFilterPosition] = useState('');
+  const [filterMinAge, setFilterMinAge] = useState('');
+  const [filterMaxAge, setFilterMaxAge] = useState('');
+  const [filterNationality, setFilterNationality] = useState('');
+  const [filterContractExpiryYear, setFilterContractExpiryYear] = useState('');
 
   useEffect(() => {
     const storedUser = localStorage.getItem('sport_league_user');
@@ -337,87 +348,191 @@ export default function TransferMarketPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {marketPlayers.filter(p => p.listed_by_team_ID !== user?.team_ID).length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Player</TableHead>
-                      <TableHead>Position</TableHead>
-                      <TableHead>Age</TableHead>
-                      <TableHead>Nationality</TableHead>
-                      <TableHead>Current Team</TableHead>
-                      <TableHead>Market Value</TableHead>
-                      <TableHead>Asking Price</TableHead>
-                      <TableHead>Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {marketPlayers.filter(p => p.listed_by_team_ID !== user?.team_ID).map((player) => (
-                      <TableRow key={player.player_ID}>
-                        <TableCell className="font-medium">{player.player_name}</TableCell>
-                        <TableCell>{player.position}</TableCell>
-                        <TableCell>{player.age}</TableCell>
-                        <TableCell>{player.nationality}</TableCell>
-                        <TableCell>{player.current_team_name || 'Free Agent'}</TableCell>
-                        <TableCell>${player.market_value?.toLocaleString() || 0}</TableCell>
-                        <TableCell className="font-bold">${player.asking_price?.toLocaleString() || 0}</TableCell>
-                        <TableCell>
-                          {(() => {
-                            const existingOffer = outgoingOffers.find(o => o.player_ID === player.player_ID);
-                            if (existingOffer) {
-                              return (
-                                <div className="flex flex-col gap-1">
-                                  <Button
-                                    size="sm"
-                                    className="bg-green-600 hover:bg-green-700"
-                                    onClick={() => setViewOfferPlayer({ ...player, offer: existingOffer })}
-                                  >
-                                    <CheckCircle className="h-3 w-3 mr-1" />
-                                    Offer Made
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => {
-                                      setBuyModalPlayer(player);
-                                      setOfferPrice(player.asking_price?.toString() || '');
-                                      setOfferWage('50000');
-                                      const futureDate = new Date();
-                                      futureDate.setFullYear(futureDate.getFullYear() + 2);
-                                      setContractEndDate(futureDate.toISOString().split('T')[0]);
-                                    }}
-                                  >
-                                    <UserPlus className="h-3 w-3 mr-1" />
-                                    New Offer
-                                  </Button>
-                                </div>
-                              );
-                            }
-                            return (
-                              <Button
-                                size="sm"
-                                onClick={() => {
-                                  setBuyModalPlayer(player);
-                                  setOfferPrice(player.asking_price?.toString() || '');
-                                  setOfferWage('50000');
-                                  const futureDate = new Date();
-                                  futureDate.setFullYear(futureDate.getFullYear() + 2);
-                                  setContractEndDate(futureDate.toISOString().split('T')[0]);
-                                }}
-                              >
-                                <UserPlus className="h-3 w-3 mr-1" />
-                                Make Offer
-                              </Button>
-                            );
-                          })()}
-                        </TableCell>
+              {/* Filter Controls */}
+              <div className="mb-4 p-4 bg-gray-50 rounded-lg">
+                <h4 className="font-semibold mb-3 text-gray-700">Filters</h4>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                  <div>
+                    <Label htmlFor="filterPosition" className="text-xs">Position</Label>
+                    <select
+                      id="filterPosition"
+                      value={filterPosition}
+                      onChange={(e) => setFilterPosition(e.target.value)}
+                      className="w-full h-9 px-3 py-1 text-sm border rounded-md bg-white"
+                    >
+                      <option value="">All Positions</option>
+                      <option value="Midfielder">Midfielder</option>
+                      <option value="Defender">Defender</option>
+                      <option value="Forward">Forward</option>
+                      <option value="Goalkeeper">Goalkeeper</option>
+                    </select>
+                  </div>
+                  <div>
+                    <Label htmlFor="filterMinAge" className="text-xs">Min Age</Label>
+                    <Input
+                      id="filterMinAge"
+                      type="number"
+                      value={filterMinAge}
+                      onChange={(e) => setFilterMinAge(e.target.value)}
+                      placeholder="18"
+                      className="h-9"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="filterMaxAge" className="text-xs">Max Age</Label>
+                    <Input
+                      id="filterMaxAge"
+                      type="number"
+                      value={filterMaxAge}
+                      onChange={(e) => setFilterMaxAge(e.target.value)}
+                      placeholder="40"
+                      className="h-9"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="filterNationality" className="text-xs">Nationality</Label>
+                    <Input
+                      id="filterNationality"
+                      type="text"
+                      value={filterNationality}
+                      onChange={(e) => setFilterNationality(e.target.value)}
+                      placeholder="e.g. USA"
+                      className="h-9"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="filterContractExpiry" className="text-xs">Contract Expiry Year</Label>
+                    <Input
+                      id="filterContractExpiry"
+                      type="number"
+                      value={filterContractExpiryYear}
+                      onChange={(e) => setFilterContractExpiryYear(e.target.value)}
+                      placeholder="e.g. 2026"
+                      className="h-9"
+                    />
+                  </div>
+                </div>
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setFilterPosition('');
+                      setFilterMinAge('');
+                      setFilterMaxAge('');
+                      setFilterNationality('');
+                      setFilterContractExpiryYear('');
+                    }}
+                  >
+                    Clear Filters
+                  </Button>
+                </div>
+              </div>
+
+              {(() => {
+                // Apply client-side filters
+                const filteredPlayers = marketPlayers
+                  .filter(p => p.listed_by_team_ID !== user?.team_ID)
+                  .filter(p => !filterPosition || p.position === filterPosition)
+                  .filter(p => !filterMinAge || (p.age && p.age >= parseInt(filterMinAge)))
+                  .filter(p => !filterMaxAge || (p.age && p.age <= parseInt(filterMaxAge)))
+                  .filter(p => !filterNationality || (p.nationality && p.nationality.toLowerCase().includes(filterNationality.toLowerCase())))
+                  .filter(p => !filterContractExpiryYear || (p.contract_end_year && p.contract_end_year === parseInt(filterContractExpiryYear)));
+
+                return filteredPlayers.length > 0 ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Player</TableHead>
+                        <TableHead>Position</TableHead>
+                        <TableHead>Age</TableHead>
+                        <TableHead>Nationality</TableHead>
+                        <TableHead>Current Team</TableHead>
+                        <TableHead>Wage</TableHead>
+                        <TableHead>Contract Expiry</TableHead>
+                        <TableHead>Market Value</TableHead>
+                        <TableHead>Asking Price</TableHead>
+                        <TableHead>Actions</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              ) : (
-                <p className="text-center text-gray-500 py-4">No players available on market</p>
-              )}
+                    </TableHeader>
+                    <TableBody>
+                      {filteredPlayers.map((player) => (
+                        <TableRow key={player.player_ID}>
+                          <TableCell className="font-medium">{player.player_name}</TableCell>
+                          <TableCell>{player.position}</TableCell>
+                          <TableCell>{player.age}</TableCell>
+                          <TableCell>{player.nationality}</TableCell>
+                          <TableCell>{player.current_team_name || 'Free Agent'}</TableCell>
+                          <TableCell>
+                            {player.current_wage
+                              ? `$${player.current_wage.toLocaleString()}/yr`
+                              : <span className="text-gray-400">N/A</span>}
+                          </TableCell>
+                          <TableCell>
+                            {player.contract_end_year
+                              ? `${player.contract_end_month}/${player.contract_end_year}`
+                              : <span className="text-gray-400">Free Agent</span>}
+                          </TableCell>
+                          <TableCell>${player.market_value?.toLocaleString() || 0}</TableCell>
+                          <TableCell className="font-bold">${player.asking_price?.toLocaleString() || 0}</TableCell>
+                          <TableCell>
+                            {(() => {
+                              const existingOffer = outgoingOffers.find(o => o.player_ID === player.player_ID);
+                              if (existingOffer) {
+                                return (
+                                  <div className="flex flex-col gap-1">
+                                    <Button
+                                      size="sm"
+                                      className="bg-green-600 hover:bg-green-700"
+                                      onClick={() => setViewOfferPlayer({ ...player, offer: existingOffer })}
+                                    >
+                                      <CheckCircle className="h-3 w-3 mr-1" />
+                                      Offer Made
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setBuyModalPlayer(player);
+                                        setOfferPrice(player.asking_price?.toString() || '');
+                                        setOfferWage('50000');
+                                        const futureDate = new Date();
+                                        futureDate.setFullYear(futureDate.getFullYear() + 2);
+                                        setContractEndDate(futureDate.toISOString().split('T')[0]);
+                                      }}
+                                    >
+                                      <UserPlus className="h-3 w-3 mr-1" />
+                                      New Offer
+                                    </Button>
+                                  </div>
+                                );
+                              }
+                              return (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setBuyModalPlayer(player);
+                                    setOfferPrice(player.asking_price?.toString() || '');
+                                    setOfferWage('50000');
+                                    const futureDate = new Date();
+                                    futureDate.setFullYear(futureDate.getFullYear() + 2);
+                                    setContractEndDate(futureDate.toISOString().split('T')[0]);
+                                  }}
+                                >
+                                  <UserPlus className="h-3 w-3 mr-1" />
+                                  Make Offer
+                                </Button>
+                              );
+                            })()}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : (
+                  <p className="text-center text-gray-500 py-4">No players match your filters</p>
+                );
+              })()}
             </CardContent>
           </Card>
 

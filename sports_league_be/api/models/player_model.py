@@ -463,10 +463,19 @@ class PlayerModel(BaseModel):
         
         # Contracted player - no marketplace access
         if player['team_ID']:
+            # Check if there are any pending offers for this player (even if contracted)
+            pending_offers_count = execute_query("""
+                SELECT COUNT(*) as count FROM transfer_offer
+                WHERE player_ID = %s AND status = 'pending'
+            """, [player['player_ID']], fetch_one=True)
+            
+            has_pending_offers = pending_offers_count and pending_offers_count['count'] > 0
+            
             return {
                 'has_team': True,
                 'can_access_marketplace': False,
-                'message': "You are under contract. Your coach manages marketplace access. Consult your coach for market value and transfer offers.",
+                'message': "Incoming offers for transferring you are directed to your coach. Contact your coach to see offer details.",
+                'has_pending_offers': has_pending_offers,
                 'team_name': player['team_name'],
                 'listing': None,
                 'offers': []

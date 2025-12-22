@@ -116,12 +116,62 @@ def release_player(request, player_id):
 @require_role(['coach'])
 def get_market(request):
     """
-    Get market listings.
-    GET /api/coach/market?league_id=xxx
+    Get market listings with optional filters.
+    GET /api/coach/market?league_id=xxx&position=xxx&min_age=18&max_age=35&nationality=xxx&min_wage=0&max_wage=100000&contract_expiry_year=2026
     """
     try:
+        # Parse query parameters
         league_id = request.GET.get('league_id')
-        listings = CoachModel.get_market_listings(league_id)
+        position = request.GET.get('position')
+        nationality = request.GET.get('nationality')
+        
+        # Parse numeric parameters
+        min_age = None
+        max_age = None
+        min_wage = None
+        max_wage = None
+        contract_expiry_year = None
+        
+        if request.GET.get('min_age'):
+            try:
+                min_age = int(request.GET.get('min_age'))
+            except ValueError:
+                pass
+        
+        if request.GET.get('max_age'):
+            try:
+                max_age = int(request.GET.get('max_age'))
+            except ValueError:
+                pass
+        
+        if request.GET.get('min_wage'):
+            try:
+                min_wage = float(request.GET.get('min_wage'))
+            except ValueError:
+                pass
+        
+        if request.GET.get('max_wage'):
+            try:
+                max_wage = float(request.GET.get('max_wage'))
+            except ValueError:
+                pass
+        
+        if request.GET.get('contract_expiry_year'):
+            try:
+                contract_expiry_year = int(request.GET.get('contract_expiry_year'))
+            except ValueError:
+                pass
+        
+        listings = CoachModel.get_market_listings(
+            league_id=league_id,
+            position=position,
+            min_age=min_age,
+            max_age=max_age,
+            nationality=nationality,
+            min_wage=min_wage,
+            max_wage=max_wage,
+            contract_expiry_year=contract_expiry_year
+        )
         
         return JsonResponse({'listings': listings})
         
