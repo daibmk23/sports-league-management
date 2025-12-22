@@ -7,9 +7,9 @@ CREATE TABLE IF NOT EXISTS injury (
     team_ID VARCHAR(20) NOT NULL,
     
     -- Injury details
-    injury_type VARCHAR(100) NOT NULL COMMENT 'Type of injury: Muscle Strain, Fracture, etc.',
+    injury_type VARCHAR(100) NULL COMMENT 'Type of injury: Muscle Strain, Fracture, etc. NULL until medical staff fills it.',
     injury_description TEXT COMMENT 'Additional notes about the injury',
-    severity ENUM('minor', 'moderate', 'serious', 'severe', 'critical') NOT NULL 
+    severity ENUM('minor', 'moderate', 'serious', 'severe', 'critical') NULL 
         COMMENT 'minor=1-3 days, moderate=4-7 days, serious=8-14 days, severe=15-30 days, critical=30+ days',
     
     -- Injury date (when injury occurred)
@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS injury (
     
     -- Status
     status ENUM('active', 'recovered') DEFAULT 'active' COMMENT 'active = still injured, recovered = healed',
+    
+    -- Track if medical staff has filled in details
+    medical_details_filled BOOLEAN NOT NULL DEFAULT FALSE COMMENT 'TRUE when medical staff has filled in injury_type and recovery details',
     
     -- Actual recovery date (set when player is marked as recovered)
     actual_recovery_day INT NULL,

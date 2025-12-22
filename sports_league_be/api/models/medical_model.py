@@ -147,6 +147,7 @@ class MedicalModel(BaseModel):
                 'status': inj['status'],
                 'medical_notes': inj['injury_description'],
                 'estimated_recovery': inj['recovery_days'],
+                'medical_details_filled': inj.get('medical_details_filled', False),
             })
         
         return result, None
@@ -226,6 +227,130 @@ class MedicalModel(BaseModel):
             'recovery_date': f"{recovery_day}/{recovery_month}/{recovery_year}"
         }, None
     
+    @staticmethod
+    def add_injury_details(user_id: str, player_id: str, injury_type: str,
+                           recovery_days: int, medical_notes: str = None):
+        """
+        Add/update injury details for an existing injury record.
+        Used when referee has already reported the injury and medical staff needs to fill in details.
+        The injury date comes from the referee's report (match date), not from medical staff.
+        """
+        medical = MedicalModel.get_medical_by_user_id(user_id)
+        if not medical:
+            return None, "Medical staff not found"
+        
+        # Check player is in team
+        player = execute_query("""
+            SELECT * FROM player WHERE player_ID = %s AND team_ID = %s
+        """, [player_id, medical['team_ID']], fetch_one=True)
+        
+        if not player:
+            return None, "Player not found in your team"
+        
+        if not player['is_injured']:
+            return None, "Player is not currently injured"
+        
+        # Get existing injury record (created by referee)
+        existing_injury = execute_query("""
+            SELECT * FROM injury WHERE player_ID = %s AND status = 'active'
+        """, [player_id], fetch_one=True)
+        
+        sys_date = MedicalModel.get_system_date()
+        
+        # Calculate severity
+        severity = MedicalModel._calculate_severity(recovery_days)
+        
+        if existing_injury:
+            # Update existing injury record with medical details
+            # Use the injury date from the referee's report
+            injury_day = existing_injury['injury_day']
+            injury_month = existing_injury['injury_month']
+            injury_year = existing_injury['injury_year']
+            
+            # Calculate recovery date from the original injury date
+            recovery_day, recovery_month, recovery_year = MedicalModel._add_days_to_date(
+                injury_day, injury_month, injury_year, recovery_days
+            )
+            
+            with connection.cursor() as cursor:
+                # Update injury record with medical details
+                cursor.execute("""
+                    UPDATE injury 
+                    SET injury_type = %s, 
+                        injury_description = %s,
+                        severity = %s,
+                        recovery_day = %s, recovery_month = %s, recovery_year = %s,
+                        recovery_days = %s,
+                        medical_staff_ID = %s,
+                        medical_details_filled = TRUE
+                    WHERE injury_ID = %s
+                """, [
+                    injury_type, medical_notes, severity,
+                    recovery_day, recovery_month, recovery_year, recovery_days,
+                    medical['medical_staff_ID'], existing_injury['injury_ID']
+                ])
+                
+                # Update player status with recovery date
+                cursor.execute("""
+                    UPDATE player 
+                    SET injury_description = %s,
+                        injury_recovery_day = %s, injury_recovery_month = %s, injury_recovery_year = %s
+                    WHERE player_ID = %s
+                """, [injury_type, recovery_day, recovery_month, recovery_year, player_id])
+            
+            return {
+                'success': True, 
+                'injury_ID': existing_injury['injury_ID'],
+                'severity': severity,
+                'recovery_date': f"{recovery_day}/{recovery_month}/{recovery_year}",
+                'updated': True
+            }, None
+        else:
+            # No existing injury record - create a new one with current date as injury date
+            injury_day = sys_date['day']
+            injury_month = sys_date['month']
+            injury_year = sys_date['year']
+            
+            # Calculate recovery date
+            recovery_day, recovery_month, recovery_year = MedicalModel._add_days_to_date(
+                injury_day, injury_month, injury_year, recovery_days
+            )
+            
+            # Generate injury ID
+            injury_id = MedicalModel._generate_injury_id()
+            
+            with connection.cursor() as cursor:
+                # Insert new injury record
+                cursor.execute("""
+                    INSERT INTO injury (
+                        injury_ID, player_ID, team_ID, injury_type, injury_description,
+                        severity, injury_day, injury_month, injury_year,
+                        recovery_day, recovery_month, recovery_year, recovery_days,
+                        medical_staff_ID, status, medical_details_filled
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'active', TRUE)
+                """, [
+                    injury_id, player_id, medical['team_ID'], injury_type, medical_notes,
+                    severity, injury_day, injury_month, injury_year,
+                    recovery_day, recovery_month, recovery_year, recovery_days,
+                    medical['medical_staff_ID']
+                ])
+                
+                # Update player status with recovery date
+                cursor.execute("""
+                    UPDATE player 
+                    SET injury_description = %s,
+                        injury_recovery_day = %s, injury_recovery_month = %s, injury_recovery_year = %s
+                    WHERE player_ID = %s
+                """, [injury_type, recovery_day, recovery_month, recovery_year, player_id])
+            
+            return {
+                'success': True, 
+                'injury_ID': injury_id,
+                'severity': severity,
+                'recovery_date': f"{recovery_day}/{recovery_month}/{recovery_year}",
+                'created': True
+            }, None
+
     @staticmethod
     def update_injury(user_id: str, player_id: str, injury_type: str = None,
                      recovery_day: int = None, recovery_month: int = None, recovery_year: int = None):

@@ -20,6 +20,7 @@ urlpatterns = [
     # Injury records (new)
     path('injuries', medical_controller.get_injuries, name='get_injuries'),
     path('injuries/add', medical_controller.add_injury, name='add_injury'),
+    path('injuries/add-details', medical_controller.add_injury_details, name='add_injury_details'),
     path('injuries/<str:injury_id>/recover', medical_controller.mark_injury_recovered, name='mark_injury_recovered'),
     
     # Approvals

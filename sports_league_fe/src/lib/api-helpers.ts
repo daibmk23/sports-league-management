@@ -652,6 +652,23 @@ export const medicalApi = {
     return response.data;
   },
 
+  // Add injury details (used when referee has already reported the injury)
+  addInjuryDetails: async (data: {
+    player_id: string;
+    injury_type: string;
+    estimated_recovery_days: number;
+    medical_notes?: string;
+  }) => {
+    const body = {
+      player_id: data.player_id,
+      injury_type: data.injury_type,
+      recovery_days: data.estimated_recovery_days,
+      medical_notes: data.medical_notes,
+    };
+    const response = await api.post('/medical/injuries/add-details', body);
+    return response.data;
+  },
+
   // Approvals
   getPendingApprovals: async () => {
     const response = await api.get('/medical/approvals');

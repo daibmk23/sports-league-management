@@ -168,6 +168,57 @@ def add_injury(request):
 @csrf_exempt
 @require_http_methods(["POST"])
 @require_role(['medical_staff'])
+def add_injury_details(request):
+    """
+    Add/update injury details for an existing injury record.
+    Used when referee has already reported the injury.
+    POST /api/medical/injuries/add-details
+    Body: {
+        "player_id": string,
+        "injury_type": string,
+        "recovery_days": int,
+        "medical_notes": string (optional)
+    }
+    """
+    try:
+        data = json.loads(request.body)
+        user = request.user
+        
+        player_id = data.get('player_id')
+        injury_type = data.get('injury_type')
+        recovery_days = data.get('recovery_days')
+        medical_notes = data.get('medical_notes')
+        
+        print(f"[Medical] Adding/updating injury details for player {player_id}")
+        print(f"[Medical] Injury type: {injury_type}, Recovery days: {recovery_days}")
+        
+        result, error = MedicalModel.add_injury_details(
+            user['user_ID'],
+            player_id=player_id,
+            injury_type=injury_type,
+            recovery_days=recovery_days,
+            medical_notes=medical_notes
+        )
+        
+        if error:
+            print(f"[Medical] Error: {error}")
+            return JsonResponse({'error': error}, status=400)
+        
+        action = 'updated' if result.get('updated') else 'created'
+        print(f"[Medical] Injury details {action} successfully. Injury ID: {result.get('injury_ID')}, Severity: {result.get('severity')}")
+        
+        return JsonResponse(result)
+        
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+    except Exception as e:
+        print(f"[Medical] Exception: {str(e)}")
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@require_role(['medical_staff'])
 def mark_injury_recovered(request, injury_id):
     """
     Mark a specific injury as recovered.

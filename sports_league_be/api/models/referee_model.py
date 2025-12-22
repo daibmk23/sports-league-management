@@ -371,12 +371,39 @@ class RefereeModel(BaseModel):
                     else:
                         cursor.execute("UPDATE `match` SET away_score = away_score + 1 WHERE match_ID = %s", [match_id])
             
-            # Handle injury - mark player as injured (medical staff will set details)
+            # Handle injury - mark player as injured and create injury record
             if event_type == 'injury':
                 cursor.execute("""
                     UPDATE player SET is_injured = TRUE, injury_description = %s
                     WHERE player_ID = %s
                 """, [description, player_id])
+                
+                # Create injury record in injury table with NULL fields for medical staff to fill
+                # The injury date is the MATCH date (when the match took place), NOT system date
+                injury_id = f"INJ{uuid.uuid4().hex[:8].upper()}"
+                cursor.execute("""
+                    INSERT INTO injury (
+                        injury_ID, player_ID, team_ID, 
+                        injury_type, injury_description, severity,
+                        injury_day, injury_month, injury_year,
+                        recovery_day, recovery_month, recovery_year, recovery_days,
+                        match_ID, recorded_by_referee_ID,
+                        medical_staff_ID, status, medical_details_filled
+                    ) VALUES (
+                        %s, %s, %s,
+                        NULL, %s, NULL,
+                        %s, %s, %s,
+                        %s, %s, %s, 0,
+                        %s, %s,
+                        NULL, 'active', FALSE
+                    )
+                """, [
+                    injury_id, player_id, team_id,
+                    description,
+                    match['match_day'], match['match_month'], match['match_year'],
+                    match['match_day'], match['match_month'], match['match_year'],  # Placeholder recovery = injury date
+                    match_id, referee['referee_ID']
+                ])
             
             # Handle red card - create suspension record for player's next match
             if event_type == 'red_card' and player_id:
@@ -458,6 +485,12 @@ class RefereeModel(BaseModel):
                     UPDATE player SET is_injured = FALSE, injury_description = NULL
                     WHERE player_ID = %s
                 """, [event['player_ID']])
+                
+                # Delete the injury record created when the event was added
+                cursor.execute("""
+                    DELETE FROM injury 
+                    WHERE player_ID = %s AND match_ID = %s AND status = 'active'
+                """, [event['player_ID'], event['match_ID']])
             
             cursor.execute("DELETE FROM match_event WHERE event_ID = %s", [event_id])
         

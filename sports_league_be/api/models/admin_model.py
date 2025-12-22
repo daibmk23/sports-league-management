@@ -104,6 +104,22 @@ class AdminModel(BaseModel):
                         errors.append(f"{league_name}: {match['home_team_name']} has not submitted lineup for tomorrow's match")
                     if not match['away_lineup_submitted']:
                         errors.append(f"{league_name}: {match['away_team_name']} has not submitted lineup for tomorrow's match")
+            
+            # Check 4: All active injuries must have medical details filled
+            injuries_without_details = execute_query("""
+                SELECT i.injury_ID, u.user_name as player_name, t.name as team_name
+                FROM injury i
+                JOIN player p ON i.player_ID = p.player_ID
+                JOIN user u ON p.user_ID = u.user_ID
+                JOIN team t ON i.team_ID = t.team_ID
+                JOIN season s ON t.league_ID = s.league_ID
+                WHERE i.status = 'active' 
+                  AND i.medical_details_filled = FALSE
+                  AND s.season_ID = %s
+            """, [season_id]) or []
+            
+            for injury in injuries_without_details:
+                errors.append(f"{league_name}: Injured player \"{injury['player_name']}\" ({injury['team_name']}) does not have medical records from medics")
         
         if errors and not force:
             return {'success': False, 'errors': errors, 'warnings': warnings, 'can_force': True}, None

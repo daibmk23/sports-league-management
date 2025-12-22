@@ -170,15 +170,7 @@ export default function InjuriesPage() {
           </p>
           <div className="grid md:grid-cols-2 gap-2">
             {playersWithoutInjuryRecord.map((player) => (
-              <div key={player.player_ID} className="flex items-center justify-between p-2 bg-white rounded border border-yellow-100">
-                <span className="font-medium">{player.name} {player.surname}</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => router.push('/dashboard/medical-staff/add-injury')}
-                >
-                  Add Injury
-                </Button>
+              <div key={player.player_ID} className="flex items-center justify-between p-2 bg-white rounded border border-yellow-100">                
               </div>
             ))}
           </div>

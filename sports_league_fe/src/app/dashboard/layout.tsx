@@ -209,7 +209,7 @@ export default function DashboardLayout({
       coach: ["/dashboard/coach", "/dashboard/coach/squad", "/dashboard/coach/matches", "/dashboard/coach/transfer-market", "/dashboard/coach/training", "/dashboard/coach/injury-clearance", "/dashboard/standings"],
       player: ["/dashboard/player", "/dashboard/player/statistics", "/dashboard/player/trainings", "/dashboard/player/matches", "/dashboard/player/transfer-offers", "/dashboard/standings"],
       referee: ["/dashboard/referee", "/dashboard/standings"],
-      medical_staff: ["/dashboard/medical-staff", "/dashboard/medical-staff/injuries", "/dashboard/medical-staff/clearance-requests", "/dashboard/medical-staff/add-injury", "/dashboard/standings"],
+      medical_staff: ["/dashboard/medical-staff", "/dashboard/medical-staff/injuries", "/dashboard/medical-staff/clearance-requests", "/dashboard/standings"],
     };
 
     const roleDashboardMap: Record<UserRole, string> = {
@@ -367,12 +367,6 @@ export default function DashboardLayout({
         text: "Clearance Requests",
         href: "/dashboard/medical-staff/clearance-requests",
         icon: CheckCircle,
-        roles: ["medical_staff"],
-      },
-      {
-        text: "Add Injury",
-        href: "/dashboard/medical-staff/add-injury",
-        icon: Plus,
         roles: ["medical_staff"],
       },
       // Referee Links
