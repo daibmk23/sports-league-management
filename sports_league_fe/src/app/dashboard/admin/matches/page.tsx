@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Calendar, Clock, MapPin, User, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import { Calendar, Clock, MapPin, User, ChevronLeft, ChevronRight, Users, ChevronDown, ChevronUp, AlertTriangle, Ban, Zap } from 'lucide-react';
 import { adminApi } from '@/lib/api-helpers';
 
 interface Match {
@@ -25,6 +25,36 @@ interface Match {
   referee_name?: string;
   referee_id?: string;
   match_week: number;
+}
+
+interface LineupPlayer {
+  player_ID: string;
+  player_name: string;
+  position: string;
+  is_starter: boolean;
+  position_order: number;
+  is_injured: boolean;
+  is_suspended: boolean;
+  injury_description?: string;
+  has_red_card_this_match: boolean;
+  status_flags: {
+    injured: boolean;
+    suspended: boolean;
+    red_card: boolean;
+  };
+}
+
+interface TeamLineup {
+  team_ID: string;
+  name: string;
+  lineup_submitted: boolean;
+  players: LineupPlayer[];
+}
+
+interface MatchLineups {
+  match_ID: string;
+  home_team: TeamLineup;
+  away_team: TeamLineup;
 }
 
 type RawRef = {
@@ -69,6 +99,10 @@ export default function AdminMatchesPage() {
   const [loading, setLoading] = useState(true);
   const [assigningMatch, setAssigningMatch] = useState<string | null>(null);
   const [seasonStarted, setSeasonStarted] = useState(false);
+  
+  // Lineup expansion state
+  const [expandedLineups, setExpandedLineups] = useState<Record<string, MatchLineups | null>>({});
+  const [loadingLineups, setLoadingLineups] = useState<Record<string, boolean>>({});
 
   const checkSeasonStarted = React.useCallback(async () => {
     try {
@@ -193,6 +227,30 @@ export default function AdminMatchesPage() {
     } catch (err: unknown) {
       const error = err as { response?: { data?: { error?: string } } };
       alert(error.response?.data?.error || 'Failed to assign referee');
+    }
+  };
+
+  const handleToggleLineups = async (matchId: string) => {
+    // If already expanded, collapse it
+    if (expandedLineups[matchId] !== undefined) {
+      setExpandedLineups(prev => {
+        const newState = { ...prev };
+        delete newState[matchId];
+        return newState;
+      });
+      return;
+    }
+    
+    // Load lineups
+    setLoadingLineups(prev => ({ ...prev, [matchId]: true }));
+    try {
+      const data = await adminApi.getMatchLineups(matchId);
+      setExpandedLineups(prev => ({ ...prev, [matchId]: data }));
+    } catch (err) {
+      console.error('Failed to load lineups:', err);
+      setExpandedLineups(prev => ({ ...prev, [matchId]: null }));
+    } finally {
+      setLoadingLineups(prev => ({ ...prev, [matchId]: false }));
     }
   };
 
@@ -442,6 +500,126 @@ export default function AdminMatchesPage() {
                       </div>
                     )}
                   </div>
+                </div>
+
+                {/* Show Lineups Button */}
+                <div className="mt-4 pt-4 border-t">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => handleToggleLineups(match.match_ID)}
+                    disabled={loadingLineups[match.match_ID]}
+                    className="w-full flex items-center justify-center gap-2"
+                  >
+                    {loadingLineups[match.match_ID] ? (
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-600"></div>
+                    ) : expandedLineups[match.match_ID] !== undefined ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                    <Users className="w-4 h-4" />
+                    {expandedLineups[match.match_ID] !== undefined ? 'Hide Lineups' : 'Show Lineups'}
+                  </Button>
+
+                  {/* Expanded Lineups Section */}
+                  {expandedLineups[match.match_ID] !== undefined && (
+                    <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Home Team Lineup */}
+                      <div className="bg-blue-50 rounded-lg p-4">
+                        <div className="flex items-center justify-between mb-3">
+                          <h4 className="font-semibold text-blue-900">{match.home_team}</h4>
+                          {expandedLineups[match.match_ID]?.home_team.lineup_submitted ? (
+                            <Badge variant="default" className="bg-green-500">Lineup Submitted</Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-orange-600 border-orange-300">Not Submitted</Badge>
+                          )}
+                        </div>
+                        {expandedLineups[match.match_ID]?.home_team.players.length ? (
+                          <div className="space-y-2">
+                            {expandedLineups[match.match_ID]?.home_team.players.map((player) => (
+                              <div key={player.player_ID} className="flex items-center justify-between bg-white rounded px-3 py-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs text-gray-500 w-6">{player.position_order}</span>
+                                  <span className="font-medium text-sm">{player.player_name}</span>
+                                  <Badge variant="outline" className="text-xs">{player.position}</Badge>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  {player.status_flags.injured && (
+                                    <span title={player.injury_description || 'Injured'} className="flex items-center gap-1 px-2 py-0.5 bg-yellow-100 text-yellow-700 rounded text-xs">
+                                      <AlertTriangle className="w-3 h-3" />
+                                      Injured
+                                    </span>
+                                  )}
+                                  {player.status_flags.suspended && (
+                                    <span title="Suspended" className="flex items-center gap-1 px-2 py-0.5 bg-orange-100 text-orange-700 rounded text-xs">
+                                      <Ban className="w-3 h-3" />
+                                      Suspended
+                                    </span>
+                                  )}
+                                  {player.status_flags.red_card && (
+                                    <span title="Red Card (this match)" className="flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs">
+                                      <Zap className="w-3 h-3" />
+                                      Red Card
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-gray-500 italic">No lineup submitted yet</p>
+                        )}
+                      </div>
+
+                      {/* Away Team Lineup */}
+                      <div className="bg-red-50 rounded-lg p-4">
+                        <div className="flex items-center justify-between mb-3">
+                          <h4 className="font-semibold text-red-900">{match.away_team}</h4>
+                          {expandedLineups[match.match_ID]?.away_team.lineup_submitted ? (
+                            <Badge variant="default" className="bg-green-500">Lineup Submitted</Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-orange-600 border-orange-300">Not Submitted</Badge>
+                          )}
+                        </div>
+                        {expandedLineups[match.match_ID]?.away_team.players.length ? (
+                          <div className="space-y-2">
+                            {expandedLineups[match.match_ID]?.away_team.players.map((player) => (
+                              <div key={player.player_ID} className="flex items-center justify-between bg-white rounded px-3 py-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs text-gray-500 w-6">{player.position_order}</span>
+                                  <span className="font-medium text-sm">{player.player_name}</span>
+                                  <Badge variant="outline" className="text-xs">{player.position}</Badge>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  {player.status_flags.injured && (
+                                    <span title={player.injury_description || 'Injured'} className="flex items-center gap-1 px-2 py-0.5 bg-yellow-100 text-yellow-700 rounded text-xs">
+                                      <AlertTriangle className="w-3 h-3" />
+                                      Injured
+                                    </span>
+                                  )}
+                                  {player.status_flags.suspended && (
+                                    <span title="Suspended" className="flex items-center gap-1 px-2 py-0.5 bg-orange-100 text-orange-700 rounded text-xs">
+                                      <Ban className="w-3 h-3" />
+                                      Suspended
+                                    </span>
+                                  )}
+                                  {player.status_flags.red_card && (
+                                    <span title="Red Card (this match)" className="flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs">
+                                      <Zap className="w-3 h-3" />
+                                      Red Card
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-sm text-gray-500 italic">No lineup submitted yet</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

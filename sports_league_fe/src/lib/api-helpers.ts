@@ -211,6 +211,10 @@ export const adminApi = {
     const response = await api.get(`/admin/matches/${matchId}/statistics`);
     return response.data;
   },
+  getMatchLineups: async (matchId: string) => {
+    const response = await api.get(`/admin/matches/${matchId}/lineups`);
+    return response.data;
+  },
   getSeasonPlayerStatistics: async (leagueId: string, seasonId?: string) => {
     const url = seasonId
       ? `/admin/leagues/${leagueId}/player-statistics?season_id=${seasonId}`

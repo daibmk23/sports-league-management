@@ -1629,3 +1629,88 @@ class AdminModel(BaseModel):
         stats.sort(key=lambda x: x['avg_rating'], reverse=True)
         
         return stats, None
+
+    # =====================================================
+    # MATCH LINEUPS (for Admin view)
+    # =====================================================
+    
+    @staticmethod
+    def get_match_lineups(match_id: str):
+        """
+        Get both teams' submitted lineups for a match with player status indicators.
+        Returns home and away lineup with injury/suspension/red card info.
+        """
+        # Get match details
+        match = execute_query("""
+            SELECT m.*, 
+                   ht.name as home_team_name, 
+                   at.name as away_team_name,
+                   m.home_lineup_submitted,
+                   m.away_lineup_submitted
+            FROM `match` m
+            JOIN team ht ON m.home_team_ID = ht.team_ID
+            JOIN team at ON m.away_team_ID = at.team_ID
+            WHERE m.match_ID = %s
+        """, [match_id], fetch_one=True)
+        
+        if not match:
+            return None, "Match not found"
+        
+        # Get home team lineup
+        home_lineup = execute_query("""
+            SELECT ml.lineup_ID, ml.is_starter, ml.position_order,
+                   p.player_ID, p.position, p.is_injured, p.is_suspended, p.injury_description,
+                   u.user_name as player_name
+            FROM match_lineup ml
+            JOIN player p ON ml.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            WHERE ml.match_ID = %s AND ml.team_ID = %s
+            ORDER BY ml.position_order
+        """, [match_id, match['home_team_ID']]) or []
+        
+        # Get away team lineup
+        away_lineup = execute_query("""
+            SELECT ml.lineup_ID, ml.is_starter, ml.position_order,
+                   p.player_ID, p.position, p.is_injured, p.is_suspended, p.injury_description,
+                   u.user_name as player_name
+            FROM match_lineup ml
+            JOIN player p ON ml.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            WHERE ml.match_ID = %s AND ml.team_ID = %s
+            ORDER BY ml.position_order
+        """, [match_id, match['away_team_ID']]) or []
+        
+        # Get red cards from this match (players who got red card in this game)
+        red_cards_in_match = execute_query("""
+            SELECT player_ID FROM match_event
+            WHERE match_ID = %s AND event_type = 'red_card'
+        """, [match_id]) or []
+        red_card_player_ids = {rc['player_ID'] for rc in red_cards_in_match}
+        
+        # Enrich lineup data with status info
+        def enrich_player(player):
+            return {
+                **player,
+                'has_red_card_this_match': player['player_ID'] in red_card_player_ids,
+                'status_flags': {
+                    'injured': bool(player.get('is_injured')),
+                    'suspended': bool(player.get('is_suspended')),
+                    'red_card': player['player_ID'] in red_card_player_ids
+                }
+            }
+        
+        return {
+            'match_ID': match_id,
+            'home_team': {
+                'team_ID': match['home_team_ID'],
+                'name': match['home_team_name'],
+                'lineup_submitted': bool(match['home_lineup_submitted']),
+                'players': [enrich_player(p) for p in home_lineup]
+            },
+            'away_team': {
+                'team_ID': match['away_team_ID'],
+                'name': match['away_team_name'],
+                'lineup_submitted': bool(match['away_lineup_submitted']),
+                'players': [enrich_player(p) for p in away_lineup]
+            }
+        }, None

@@ -780,3 +780,21 @@ def get_free_agents(request):
         return JsonResponse({'free_agents': free_agents})
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["GET"])
+def get_match_lineups(request, match_id):
+    """
+    Get both teams' submitted lineups for a match with player status indicators.
+    GET /api/admin/matches/<match_id>/lineups
+    """
+    try:
+        result, error = AdminModel.get_match_lineups(match_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=404)
+        
+        return JsonResponse(result)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
