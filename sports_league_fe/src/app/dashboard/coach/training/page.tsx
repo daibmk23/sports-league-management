@@ -83,7 +83,7 @@ export default function TrainingPage() {
   const loadData = async () => {
     try {
       setLoading(true);
-      
+
       // Load squad
       const squadRes = await coachApi.getSquad();
       setSquad(squadRes.squad || []);
@@ -522,12 +522,13 @@ export default function TrainingPage() {
                         </Button>
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 max-h-60 overflow-y-auto">
-                        {squad.filter(p => !p.is_injured && !p.is_suspended).map((player) => {
+                        {squad.filter(p => !p.is_suspended).map((player) => {
                           const isSelected = specificInvitePlayers.includes(player.player_ID);
+                          const isInjured = player.is_injured;
                           return (
                             <div
                               key={player.player_ID}
-                              className={`p-2 border rounded cursor-pointer transition-all flex items-center gap-2 ${isSelected ? 'border-blue-500 bg-blue-50' : 'border-gray-200 hover:border-blue-300'
+                              className={`p-2 border rounded cursor-pointer transition-all flex items-center gap-2 ${isSelected ? 'border-blue-500 bg-blue-50' : isInjured ? 'border-orange-300 bg-orange-50' : 'border-gray-200 hover:border-blue-300'
                                 }`}
                               onClick={() => toggleSpecificInvitePlayer(player.player_ID)}
                             >
@@ -540,12 +541,17 @@ export default function TrainingPage() {
                               <div className="flex-1 min-w-0">
                                 <p className="font-medium text-sm truncate">{player.user_name}</p>
                                 <p className="text-xs text-gray-500">{player.position}</p>
+                                {isInjured && (
+                                  <p className="text-xs text-orange-600 font-medium flex items-center gap-1">
+                                    ⚠️ Injured
+                                  </p>
+                                )}
                               </div>
                             </div>
                           );
                         })}
                       </div>
-                      {squad.filter(p => !p.is_injured && !p.is_suspended).length === 0 && (
+                      {squad.filter(p => !p.is_suspended).length === 0 && (
                         <p className="text-center text-gray-500 py-4">No available players to invite</p>
                       )}
                     </div>

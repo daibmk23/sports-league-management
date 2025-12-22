@@ -185,7 +185,7 @@ export default function CoachMatchesPage() {
       const dateB = new Date(b.match_year, b.match_month - 1, b.match_day);
       return dateA.getTime() - dateB.getTime();
     });
-    
+
     let lastCompletedIndex = -1;
     for (let i = sortedMatches.length - 1; i >= 0; i--) {
       if (sortedMatches[i].status === 'completed') {
@@ -193,17 +193,17 @@ export default function CoachMatchesPage() {
         break;
       }
     }
-    
+
     const nextMatchIndex = lastCompletedIndex + 1;
     if (nextMatchIndex < sortedMatches.length && sortedMatches[nextMatchIndex].status !== 'completed') {
       return sortedMatches[nextMatchIndex].match_ID;
     }
-    
+
     return null;
   };
-  
+
   const nextAllowedMatchId = getNextAllowedMatchId();
-  
+
   const isLineupSubmissionAllowed = (matchId: string): boolean => {
     return matchId === nextAllowedMatchId;
   };
@@ -306,6 +306,7 @@ export default function CoachMatchesPage() {
                   <TableHead>Home</TableHead>
                   <TableHead>Away</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Result</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -316,7 +317,8 @@ export default function CoachMatchesPage() {
                     (!match.away_lineup_submitted && !match.is_home)
                   );
                   const canSubmitLineup = isLineupSubmissionAllowed(match.match_ID);
-                  
+                  const hasSubmittedLineup = Boolean((match.home_lineup_submitted && match.is_home) || (match.away_lineup_submitted && !match.is_home));
+
                   return (
                     <TableRow key={match.match_ID}>
                       <TableCell>{match.match_day}/{match.match_month}/{match.match_year}</TableCell>
@@ -328,24 +330,28 @@ export default function CoachMatchesPage() {
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        {needsLineup && canSubmitLineup && (
+                        {match.status === 'completed' ? (
+                          <span className="font-semibold text-lg">
+                            {match.home_score ?? 0} - {match.away_score ?? 0}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">-</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {needsLineup && canSubmitLineup ? (
                           <Button size="sm" onClick={() => handleSelectMatchForLineup(match)}>
                             Submit Lineup
                           </Button>
-                        )}
-                        {needsLineup && !canSubmitLineup && (
+                        ) : null}
+                        {needsLineup && !canSubmitLineup ? (
                           <span className="text-xs text-gray-400">Awaiting finalization</span>
-                        )}
-                        {((match.home_lineup_submitted && match.is_home) || (match.away_lineup_submitted && !match.is_home)) && (
+                        ) : null}
+                        {hasSubmittedLineup ? (
                           <Button size="sm" variant="outline" onClick={() => handleViewLineup(match)}>
                             View Lineup
                           </Button>
-                        )}
-                        {match.status === 'completed' && (
-                          <span className="text-sm text-gray-500">
-                            {match.home_score ?? 0} - {match.away_score ?? 0}
-                          </span>
-                        )}
+                        ) : null}
                       </TableCell>
                     </TableRow>
                   );
@@ -381,7 +387,7 @@ export default function CoachMatchesPage() {
                 <TableBody>
                   {viewLineupData.map((player: any) => (
                     <TableRow key={player.player_ID}>
-                      <TableCell>{player.player_name}</TableCell>
+                      <TableCell>{player.player_name || player.user_name}</TableCell>
                       <TableCell>{player.position}</TableCell>
                       <TableCell>
                         <Badge>{player.is_starter ? 'Starter' : 'Substitute'}</Badge>
