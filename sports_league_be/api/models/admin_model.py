@@ -1960,3 +1960,152 @@ class AdminModel(BaseModel):
                 """, [player_id])
         
         return {'success': True, 'message': 'Suspension lifted successfully'}, None
+    # =====================================================
+    # GOAL MANAGEMENT (For Admin Match Editing)
+    # =====================================================
+    
+    @staticmethod
+    def get_match_goals(match_id: str):
+        """
+        Get all goals for a specific match.
+        Returns goals with player info, team info, and event details.
+        """
+        match = execute_query("""
+            SELECT m.*, 
+                   ht.name as home_team_name, 
+                   at.name as away_team_name,
+                   s.season_ID
+            FROM `match` m
+            JOIN team ht ON m.home_team_ID = ht.team_ID
+            JOIN team at ON m.away_team_ID = at.team_ID
+            JOIN season s ON m.season_ID = s.season_ID
+            WHERE m.match_ID = %s
+        """, [match_id], fetch_one=True)
+        
+        if not match:
+            return None, "Match not found"
+        
+        goals = execute_query("""
+            SELECT 
+                me.event_ID,
+                me.event_type,
+                me.event_minute,
+                me.description,
+                me.player_ID,
+                u.user_name as player_name,
+                t.team_ID,
+                t.name as team_name,
+                CASE WHEN t.team_ID = %s THEN 'home' ELSE 'away' END as team_side
+            FROM match_event me
+            JOIN player p ON me.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN team t ON me.team_ID = t.team_ID
+            WHERE me.match_ID = %s AND me.event_type = 'goal'
+            ORDER BY me.event_minute ASC
+        """, [match['home_team_ID'], match_id])
+        
+        return {
+            'match_ID': match_id,
+            'home_team': match['home_team_name'],
+            'away_team': match['away_team_name'],
+            'home_team_id': match['home_team_ID'],
+            'away_team_id': match['away_team_ID'],
+            'home_score': match['home_score'],
+            'away_score': match['away_score'],
+            'status': match['status'],
+            'goals': goals or []
+        }, None
+    
+    @staticmethod
+    @transaction.atomic
+    def delete_goal(event_id: str):
+        """
+        Delete a goal from a match. This will:
+        1. Delete the goal event from match_event table
+        2. Delete associated assist event if exists
+        3. Update the match score (home_score or away_score)
+        4. The standings will be automatically recalculated since they're derived from match scores
+        
+        Note: This can be done even on completed matches (admin privilege).
+        The league standings will reflect the change immediately since standings
+        are calculated dynamically from match results.
+        """
+        # Get the goal event details
+        goal = execute_query("""
+            SELECT 
+                me.event_ID,
+                me.match_ID,
+                me.player_ID,
+                me.team_ID,
+                me.event_minute,
+                m.home_team_ID,
+                m.away_team_ID,
+                m.home_score,
+                m.away_score,
+                m.status,
+                m.season_ID,
+                u.user_name as player_name,
+                t.name as team_name
+            FROM match_event me
+            JOIN `match` m ON me.match_ID = m.match_ID
+            JOIN player p ON me.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN team t ON me.team_ID = t.team_ID
+            WHERE me.event_ID = %s AND me.event_type = 'goal'
+        """, [event_id], fetch_one=True)
+        
+        if not goal:
+            return None, "Goal event not found"
+        
+        match_id = goal['match_ID']
+        team_id = goal['team_ID']
+        is_home_goal = team_id == goal['home_team_ID']
+        
+        with connection.cursor() as cursor:
+            # 1. Delete any associated assist events for this goal
+            # Assists are typically linked by same match, same minute
+            cursor.execute("""
+                DELETE FROM match_event 
+                WHERE match_ID = %s 
+                  AND event_type = 'assist' 
+                  AND event_minute = %s
+            """, [match_id, goal['event_minute']])
+            
+            # 2. Delete the goal event itself
+            cursor.execute("""
+                DELETE FROM match_event WHERE event_ID = %s
+            """, [event_id])
+            
+            # 3. Update match score
+            if is_home_goal:
+                cursor.execute("""
+                    UPDATE `match` 
+                    SET home_score = GREATEST(0, home_score - 1)
+                    WHERE match_ID = %s
+                """, [match_id])
+            else:
+                cursor.execute("""
+                    UPDATE `match` 
+                    SET away_score = GREATEST(0, away_score - 1)
+                    WHERE match_ID = %s
+                """, [match_id])
+        
+        # Get updated match info
+        updated_match = execute_query("""
+            SELECT home_score, away_score FROM `match` WHERE match_ID = %s
+        """, [match_id], fetch_one=True)
+        
+        return {
+            'success': True,
+            'message': f"Goal by {goal['player_name']} ({goal['team_name']}) at minute {goal['event_minute']} deleted successfully",
+            'deleted_goal': {
+                'event_ID': event_id,
+                'player_name': goal['player_name'],
+                'team_name': goal['team_name'],
+                'minute': goal['event_minute']
+            },
+            'updated_score': {
+                'home_score': updated_match['home_score'],
+                'away_score': updated_match['away_score']
+            }
+        }, None

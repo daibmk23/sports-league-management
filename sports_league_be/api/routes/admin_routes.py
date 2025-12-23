@@ -54,6 +54,10 @@ urlpatterns = [
     path('matches/<str:match_id>/assign-referee', admin_controller.assign_referee, name='assign_referee'),
     path('matches/<str:match_id>/statistics', admin_controller.get_match_statistics, name='get_match_statistics'),
     path('matches/<str:match_id>/lineups', admin_controller.get_match_lineups, name='get_match_lineups'),
+    path('matches/<str:match_id>/goals', admin_controller.get_match_goals, name='get_match_goals'),
+    
+    # Goal management (admin can delete goals to fix mistakes)
+    path('goals/<str:event_id>', admin_controller.delete_goal, name='delete_goal'),
     
     # Suspension management
     path('suspensions', admin_controller.get_suspensions, name='get_suspensions'),

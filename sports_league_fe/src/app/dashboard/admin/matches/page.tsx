@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Calendar, Clock, MapPin, User, ChevronLeft, ChevronRight, Users, ChevronDown, ChevronUp, AlertTriangle, Ban, Zap } from 'lucide-react';
+import { Calendar, Clock, MapPin, User, ChevronLeft, ChevronRight, Users, ChevronDown, ChevronUp, AlertTriangle, Ban, Zap, Trash2, Goal, Edit3, AlertCircle } from 'lucide-react';
 import { adminApi } from '@/lib/api-helpers';
 
 interface Match {
@@ -95,6 +95,30 @@ interface League {
   team_count?: number;
 }
 
+interface GoalEvent {
+  event_ID: string;
+  event_type: string;
+  event_minute: number;
+  description?: string;
+  player_ID: string;
+  player_name: string;
+  team_ID: string;
+  team_name: string;
+  team_side: 'home' | 'away';
+}
+
+interface MatchGoals {
+  match_ID: string;
+  home_team: string;
+  away_team: string;
+  home_team_id: string;
+  away_team_id: string;
+  home_score: number;
+  away_score: number;
+  status: string;
+  goals: GoalEvent[];
+}
+
 export default function AdminMatchesPage() {
   const [matches, setMatches] = useState<Match[]>([]);
   const [referees, setReferees] = useState<Referee[]>([]);
@@ -108,6 +132,12 @@ export default function AdminMatchesPage() {
   // Lineup expansion state
   const [expandedLineups, setExpandedLineups] = useState<Record<string, MatchLineups | null>>({});
   const [loadingLineups, setLoadingLineups] = useState<Record<string, boolean>>({});
+
+  // Goal management state
+  const [expandedGoals, setExpandedGoals] = useState<Record<string, MatchGoals | null>>({});
+  const [loadingGoals, setLoadingGoals] = useState<Record<string, boolean>>({});
+  const [deletingGoal, setDeletingGoal] = useState<string | null>(null);
+  const [confirmDeleteGoal, setConfirmDeleteGoal] = useState<{ eventId: string; playerName: string; minute: number } | null>(null);
 
   const checkSeasonStarted = React.useCallback(async () => {
     try {
@@ -256,6 +286,60 @@ export default function AdminMatchesPage() {
       setExpandedLineups(prev => ({ ...prev, [matchId]: null }));
     } finally {
       setLoadingLineups(prev => ({ ...prev, [matchId]: false }));
+    }
+  };
+
+  const handleToggleGoals = async (matchId: string) => {
+    // If already expanded, collapse it
+    if (expandedGoals[matchId] !== undefined) {
+      setExpandedGoals(prev => {
+        const newState = { ...prev };
+        delete newState[matchId];
+        return newState;
+      });
+      return;
+    }
+    
+    // Load goals
+    setLoadingGoals(prev => ({ ...prev, [matchId]: true }));
+    try {
+      const data = await adminApi.getMatchGoals(matchId);
+      setExpandedGoals(prev => ({ ...prev, [matchId]: data }));
+    } catch (err) {
+      console.error('Failed to load goals:', err);
+      setExpandedGoals(prev => ({ ...prev, [matchId]: null }));
+    } finally {
+      setLoadingGoals(prev => ({ ...prev, [matchId]: false }));
+    }
+  };
+
+  const handleDeleteGoal = async (eventId: string) => {
+    setDeletingGoal(eventId);
+    try {
+      const result = await adminApi.deleteGoal(eventId);
+      
+      // Update local state with new scores
+      if (result.success) {
+        // Reload matches to reflect new scores
+        await loadMatches();
+        
+        // Update expanded goals for this match if still open
+        const matchId = Object.keys(expandedGoals).find(id => 
+          expandedGoals[id]?.goals.some(g => g.event_ID === eventId)
+        );
+        if (matchId) {
+          const data = await adminApi.getMatchGoals(matchId);
+          setExpandedGoals(prev => ({ ...prev, [matchId]: data }));
+        }
+        
+        alert(`Goal deleted successfully!\n\n${result.message}`);
+      }
+    } catch (err: unknown) {
+      const error = err as { response?: { data?: { error?: string } } };
+      alert(error.response?.data?.error || 'Failed to delete goal');
+    } finally {
+      setDeletingGoal(null);
+      setConfirmDeleteGoal(null);
     }
   };
 
@@ -507,14 +591,15 @@ export default function AdminMatchesPage() {
                   </div>
                 </div>
 
-                {/* Show Lineups Button */}
-                <div className="mt-4 pt-4 border-t">
+                {/* Action Buttons Row */}
+                <div className="mt-4 pt-4 border-t flex flex-wrap gap-2">
+                  {/* Show Lineups Button */}
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => handleToggleLineups(match.match_ID)}
                     disabled={loadingLineups[match.match_ID]}
-                    className="w-full flex items-center justify-center gap-2"
+                    className="flex-1 flex items-center justify-center gap-2"
                   >
                     {loadingLineups[match.match_ID] ? (
                       <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-600"></div>
@@ -527,8 +612,124 @@ export default function AdminMatchesPage() {
                     {expandedLineups[match.match_ID] !== undefined ? 'Hide Lineups' : 'Show Lineups'}
                   </Button>
 
-                  {/* Expanded Lineups Section */}
-                  {expandedLineups[match.match_ID] !== undefined && (
+                  {/* Edit Goals Button - Only for completed matches */}
+                  {match.status === 'completed' && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleToggleGoals(match.match_ID)}
+                      disabled={loadingGoals[match.match_ID]}
+                      className="flex-1 flex items-center justify-center gap-2 text-orange-600 hover:text-orange-700 hover:bg-orange-50"
+                    >
+                      {loadingGoals[match.match_ID] ? (
+                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-orange-600"></div>
+                      ) : expandedGoals[match.match_ID] !== undefined ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                      <Edit3 className="w-4 h-4" />
+                      {expandedGoals[match.match_ID] !== undefined ? 'Hide Goals' : 'Edit Goals'}
+                    </Button>
+                  )}
+                </div>
+
+                {/* Expanded Goals Section - Admin Can Delete Goals */}
+                {expandedGoals[match.match_ID] !== undefined && (
+                  <div className="mt-4 bg-orange-50 border border-orange-200 rounded-lg p-4">
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-2">
+                        <Edit3 className="w-5 h-5 text-orange-600" />
+                        <h4 className="font-semibold text-orange-900">Edit Match Goals</h4>
+                      </div>
+                      <div className="flex items-center gap-2 text-sm">
+                        <span className="text-orange-700 font-medium">
+                          {match.home_team} {expandedGoals[match.match_ID]?.home_score || 0} - {expandedGoals[match.match_ID]?.away_score || 0} {match.away_team}
+                        </span>
+                      </div>
+                    </div>
+                    
+                    <div className="mb-3 p-2 bg-red-50 border border-red-200 rounded text-red-700 text-sm flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                      <span>
+                        <strong>Warning:</strong> Deleting goals will change the match result and affect league standings. 
+                        This action cannot be undone.
+                      </span>
+                    </div>
+                    
+                    {expandedGoals[match.match_ID]?.goals.length ? (
+                      <div className="space-y-2">
+                        {expandedGoals[match.match_ID]?.goals.map((goal) => (
+                          <div 
+                            key={goal.event_ID} 
+                            className={`flex items-center justify-between rounded px-3 py-2 ${
+                              goal.team_side === 'home' ? 'bg-blue-100' : 'bg-red-100'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <span className="text-xs font-mono bg-white px-2 py-0.5 rounded">
+                                {goal.event_minute}'
+                              </span>
+                              <span className={`w-3 h-3 rounded-full ${goal.team_side === 'home' ? 'bg-blue-500' : 'bg-red-500'}`}></span>
+                              <div>
+                                <span className="font-medium text-sm">{goal.player_name}</span>
+                                <span className="text-gray-500 text-xs ml-2">({goal.team_name})</span>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {confirmDeleteGoal?.eventId === goal.event_ID ? (
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs text-red-600">Delete this goal?</span>
+                                  <Button
+                                    variant="destructive"
+                                    size="sm"
+                                    onClick={() => handleDeleteGoal(goal.event_ID)}
+                                    disabled={deletingGoal === goal.event_ID}
+                                    className="h-7 px-2"
+                                  >
+                                    {deletingGoal === goal.event_ID ? (
+                                      <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white"></div>
+                                    ) : (
+                                      'Confirm'
+                                    )}
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setConfirmDeleteGoal(null)}
+                                    className="h-7 px-2"
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              ) : (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setConfirmDeleteGoal({ 
+                                    eventId: goal.event_ID, 
+                                    playerName: goal.player_name, 
+                                    minute: goal.event_minute 
+                                  })}
+                                  className="h-7 px-2 text-red-600 hover:text-red-700 hover:bg-red-100"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-gray-500 italic text-center py-4">
+                        No goals recorded in this match
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Expanded Lineups Section */}
+                {expandedLineups[match.match_ID] !== undefined && (
                     <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Home Team Lineup */}
                       <div className="bg-blue-50 rounded-lg p-4">
@@ -651,7 +852,6 @@ export default function AdminMatchesPage() {
                       </div>
                     </div>
                   )}
-                </div>
               </CardContent>
             </Card>
           ))}

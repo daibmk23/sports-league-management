@@ -256,6 +256,16 @@ export const adminApi = {
     const response = await api.delete(`/admin/suspensions/${suspensionId}`);
     return response.data;
   },
+
+  // ===== GOAL MANAGEMENT (Admin) =====
+  getMatchGoals: async (matchId: string) => {
+    const response = await api.get(`/admin/matches/${matchId}/goals`);
+    return response.data;
+  },
+  deleteGoal: async (eventId: string) => {
+    const response = await api.delete(`/admin/goals/${eventId}`);
+    return response.data;
+  },
 };
 
 // ============================================

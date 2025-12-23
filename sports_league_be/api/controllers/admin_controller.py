@@ -844,3 +844,53 @@ def delete_suspension(request, suspension_id):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
+
+# =====================================================
+# GOAL MANAGEMENT (Match Editing)
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['admin'])
+def get_match_goals(request, match_id):
+    """
+    Get all goals for a specific match.
+    GET /api/admin/matches/<match_id>/goals
+    Returns list of goals with player and team info.
+    """
+    try:
+        result, error = AdminModel.get_match_goals(match_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=404)
+        
+        return JsonResponse(result)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["DELETE"])
+@require_role(['admin'])
+def delete_goal(request, event_id):
+    """
+    Delete a goal from a match. This will:
+    - Remove the goal event
+    - Remove associated assist
+    - Update the match score
+    - League standings will be recalculated automatically
+    
+    DELETE /api/admin/goals/<event_id>
+    
+    WARNING: This affects the match result and league standings!
+    """
+    try:
+        result, error = AdminModel.delete_goal(event_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=404)
+        
+        return JsonResponse(result)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
