@@ -620,8 +620,8 @@ export default function TransferMarketPage() {
 
         {/* Buy Player Modal */}
         {buyModalPlayer && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <Card className="w-full max-w-md">
+          <div className="fixed inset-0 bg-transparent backdrop-blur-sm flex items-center justify-center z-50">
+            <Card className="w-full max-w-lg">
               <CardHeader>
                 <CardTitle>Make Offer: {buyModalPlayer.player_name}</CardTitle>
               </CardHeader>
@@ -675,8 +675,8 @@ export default function TransferMarketPage() {
 
         {/* View Offer Details Modal */}
         {viewOfferPlayer && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <Card className="w-full max-w-md mx-4">
+          <div className="fixed inset-0 bg-transparent backdrop-blur-sm flex items-center justify-center z-50">
+            <Card className="w-full max-w-lg mx-4">
               <CardHeader>
                 <CardTitle className="flex items-center">
                   <CheckCircle className="h-5 w-5 mr-2 text-green-600" />

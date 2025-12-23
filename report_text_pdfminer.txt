@@ -1,0 +1,2642 @@
+Sekme 1 
+
+Database Systems 
+
+Design Report 
+
+Course: CS 353 
+
+Section: 01 
+
+Instructor: Özgür Ulusoy 
+
+Date: 12th November, 2025 
+
+Group Members: 
+
+Anıl Keskin    
+
+22201915 
+
+Barış Pamuksuz  
+
+22202238 
+
+Daib Malik    
+
+22201013 
+
+Emiralp İlgen  
+
+22203114 
+
+Perhat Amanlyyev   22201007 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+Table of Contents 
+
+1. Revised ER Diagram................................................................................................................................4 
+2. Schemas..................................................................................................................................................... 4 
+2.1.     User...............................................................................................................................................4 
+2.2     Medical_staff................................................................................................................................. 5 
+2.3     Referee...........................................................................................................................................6 
+2.4     Coach............................................................................................................................................. 6 
+2.5     Player............................................................................................................................................. 7 
+2.6     Admin............................................................................................................................................ 8 
+2.7     League........................................................................................................................................... 9 
+2.8     Match........................................................................................................................................... 10 
+2.9     Team.............................................................................................................................................11 
+2.10  Injury_history............................................................................................................................... 12 
+2.11  Statistic..........................................................................................................................................13 
+2.12  Training.........................................................................................................................................15 
+2.13  Stadium......................................................................................................................................... 16 
+2.14.  Player_Report.............................................................................................................................. 16 
+2.15  Direct............................................................................................................................................ 17 
+2.16  Player_in_team............................................................................................................................. 18 
+2.17 Match_roster_player...................................................................................................................... 19 
+2.18  Transfer_offer............................................................................................................................... 20 
+2.19  Player_card_history...................................................................................................................... 21 
+2.20 Training_roster...............................................................................................................................22 
+3. UI Design with corresponding SQL Statements..................................................................................23 
+3.1 Register Page................................................................................................................................... 23 
+3.2 Login Page....................................................................................................................................... 25 
+3.3 Dashboard Sample........................................................................................................................... 26 
+3.4 Referee Panel................................................................................................................................... 27 
+3.4.1 Referee views assigned matches............................................................................................ 27 
+3.4.2 Referee records goals/cards....................................................................................................28 
+3.5 Match Details...................................................................................................................................30 
+3.6 League Standings.............................................................................................................................31 
+3.7 Player Stats...................................................................................................................................... 32 
+3.7.1 Order players by goals (Top Scorers).....................................................................................33 
+3.7.2 Order players by assists..........................................................................................................35 
+3.7.3 Order players by total cards (discipline list).......................................................................... 36 
+3.8 Player Incidents............................................................................................................................... 37 
+3.9 Medical Staff Panel..........................................................................................................................41 
+3.9.1 Show Injured Players............................................................................................................. 42 
+3.9.2 Medical Staff Treatment Procedure....................................................................................... 42 
+
+3.9.3 Medical Staff Approval Page................................................................................................. 43 
+3.9.4 Insert a new injury (when staff records an injury manually)................................................. 43 
+3.10 Admin Match Management........................................................................................................... 43 
+Admin creates a match.................................................................................................................... 45 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+1. Revised ER Diagram 
+
+2. Schemas 
+
+2.1.  User 
+
+Relation: user(user_ID, first_name, last_name, password) 
+
+Candidate Keys: {user_ID} 
+
+Primary Key: user_ID 
+
+ 
+ 
+Foreign Keys: - 
+
+Table Definition: 
+
+CREATE TABLE user ( 
+
+user_ID VARCHAR(8), 
+
+user_name VARCHAR(50) NOT NULL, 
+
+password VARCHAR(100) NOT NULL, 
+
+PRIMARY KEY (user_ID) 
+
+); 
+
+2.2     Medical_staff 
+
+Relation: medical_staff(user_ID, year_of_experience, **team_ID**) 
+
+Candidate Keys: {user_ID}, {team_ID} 
+
+Primary Key: user_ID 
+
+Foreign Keys: 
+
+●  user_ID REFERENCES user(user_ID) 
+● 
+
+team_ID REFERENCES Team(team_ID) 
+
+Table Definition: 
+
+CREATE TABLE medical_staff ( 
+
+user_ID VARCHAR(8), 
+
+year_of_experience INT NOT NULL, 
+
+team_ID VARCHAR(8) UNIQUE, 
+
+PRIMARY KEY (user_ID), 
+
+FOREIGN KEY (user_ID) REFERENCES user(user_ID), 
+
+FOREIGN KEY (team_ID) REFERENCES Team(team_ID) 
+
+ON DELETE SET NULL, /* Staff is not deleted if team is */** 
+
+CHECK (year_of_experience >= 0) 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+     
+ 
+); 
+
+2.3     Referee 
+
+Relation: referee(user_ID, licence_no, managed_matches, years_of_experience) 
+
+Candidate Keys: {user_ID}, {licence_no} 
+
+Primary Key: user_ID 
+
+Foreign Keys: user_ID REFERENCES user(user_ID) 
+
+Table Definition: 
+
+CREATE TABLE referee ( 
+
+user_ID VARCHAR(8), 
+
+licence_no VARCHAR(50) UNIQUE NOT NULL, 
+
+managed_matches INT DEFAULT 0 NOT NULL, 
+
+years_of_experience INT NOT NULL, 
+
+PRIMARY KEY (user_ID), 
+
+FOREIGN KEY (user_ID) REFERENCES user(user_ID), 
+
+CHECK (managed_matches >= 0), 
+
+CHECK (years_of_experience >= 0) 
+
+); 
+
+2.4     Coach 
+
+Relation: coach(user_ID, prefferred_formation, winRate) 
+
+Candidate Keys: {user_ID} 
+
+Primary Key: user_ID 
+
+Foreign Keys: user_ID REFERENCES user(user_ID) 
+
+Table Definition: 
+
+CREATE TABLE coach ( 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+user_ID VARCHAR(8), 
+
+prefferred_formation VARCHAR(20), 
+
+winRate DECIMAL(5, 2) DEFAULT 0.00 NOT NULL, 
+
+PRIMARY KEY (user_ID), 
+
+FOREIGN KEY (user_ID) REFERENCES user(user_ID), 
+
+CHECK (winRate >= 0.00 AND winRate <= 100.00) 
+
+); 
+
+2.5     Player 
+
+Relation: player(user_ID, position, height, weight, age, nationality, wage, contract_date, 
+contract_end_date) 
+
+Primary Key: user_ID 
+
+Foreign Keys: user_ID REFERENCES user(user_ID) 
+
+CREATE TABLE player ( 
+
+user_ID VARCHAR(8), 
+
+position VARCHAR(30) NOT NULL, 
+
+canPlay BOOLEAN DEFAULT TRUE NOT NULL 
+
+height INT, 
+
+weight INT, 
+
+age INT NOT NULL, 
+
+nationality VARCHAR(50) NOT NULL, 
+
+wage DECIMAL(10, 2), 
+
+contract_date DATE, /* Can be NULL */ 
+
+contract_end_date DATE, /* Can be NULL */ 
+
+PRIMARY KEY (user_ID), 
+
+FOREIGN KEY (user_ID) REFERENCES user(user_ID), 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+    CHECK (height > 0), 
+
+    CHECK (weight > 0), 
+
+CHECK (age >= 0), 
+
+CHECK (wage >= 0.00), 
+
+CHECK ( 
+
+(contract_date IS NULL AND contract_end_date IS NULL) OR 
+
+(contract_date IS NOT NULL AND contract_end_date IS NOT NULL AND contract_end_date 
+
+> contract_date) 
+
+) 
+
+); 
+
+2.6     Admin 
+
+Relation: admin(user_ID, email, phone_number) 
+
+Candidate Keys: {user_ID}, {email} 
+
+Primary Key: user_ID 
+
+Foreign Keys: user_ID REFERENCES user(user_ID) 
+
+Table Definition: 
+
+CREATE TABLE admin ( 
+
+user_ID VARCHAR(8), 
+
+email VARCHAR(100) UNIQUE NOT NULL, 
+
+phone_number VARCHAR(15), 
+
+PRIMARY KEY (user_ID), 
+
+FOREIGN KEY (user_ID) REFERENCES user(user_ID) 
+
+); 
+
+ 
+ 
+ 
+     
+     
+ 
+ 
+ 
+ 
+ 
+ 
+2.7     League 
+
+Relation: league(leagueID, level, week, season, day,  start_day, start_month, start_year) 
+
+Candidate Keys: {leagueID} 
+
+Primary Key: leagueID 
+
+Foreign Keys: - 
+
+Table Definition: 
+
+CREATE TABLE league ( 
+
+leagueID VARCHAR(8), 
+
+level INT NOT NULL, 
+
+week INT DEFAULT 0 NOT NULL, 
+
+season VARCHAR(10) NOT NULL, 
+
+day INT NOT NULL, 
+
+start_day INT NOT NULL, 
+
+start_month INT NOT NULL, 
+
+start_year INT NOT NULL, 
+
+PRIMARY KEY (leagueID), 
+
+CHECK (level > 0), 
+
+CHECK (week >= 0), 
+
+CHECK (start_day > 0 AND start_day <= 31), 
+
+CHECK (start_month > 0 AND start_month <= 12), 
+
+CHECK (start_year >2000) 
+
+); 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+2.8     Match 
+
+Relation: match(match_id, host_team_score, away_team_score, day, month, year, week, season, 
+leagueID, host_team_ID) 
+
+Candidate Keys: {match_id} 
+
+PrimaryKey: match_id 
+
+Foreign Keys: 
+
+● 
+leagueID REFERENCES league(leagueID) 
+●  host_team_ID REFERENCES Team(team_ID) 
+●  Away_team_ID REFERENCES Team(team_ID) 
+
+Table Definition: 
+
+CREATE TABLE match ( 
+
+match_id VARCHAR(8), 
+
+host_team_score INT DEFAULT 0 NOT NULL, 
+
+away_team_score INT DEFAULT 0 NOT NULL, 
+
+day INT NOT NULL, 
+
+month INT NOT NULL, 
+
+year INT NOT NULL, 
+
+week INT NOT NULL, 
+
+season VARCHAR(10) NOT NULL, 
+
+leagueID VARCHAR(8) NOT NULL, 
+
+host_team_ID VARCHAR(8) NOT NULL, 
+
+away_team_ID VARCHAR(8) NOT NULL, 
+
+PRIMARY KEY (match_id), 
+
+FOREIGN KEY (leagueID) REFERENCES league(leagueID), 
+
+FOREIGN KEY (host_team_ID) REFERENCES Team(team_ID) 
+
+ON DELETE RESTRICT, /* A team with matches cannot be deleted */** 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+     
+FOREIGN KEY (away_team_ID) REFERENCES Team(team_ID) 
+
+ON DELETE RESTRICT, /* A team with matches cannot be deleted */** 
+
+    CHECK (host_team_score >= 0), 
+
+    CHECK (away_team_score >= 0), 
+
+CHECK (host_team_ID <> away_team_ID) 
+
+    CHECK (day > 0 AND day <= 31), 
+
+    CHECK (month > 0 AND month <= 12), 
+
+    CHECK (year > 2000), 
+
+    CHECK (week >= 0) 
+
+); 
+
+2.9     Team 
+
+Relation: Team(team_ID, name, league_point, budget, leagueID, stadium_ID, coach_ID) 
+
+Candidate Keys: {team_ID}, {name}, {stadium_ID}, {coach_ID} 
+
+Primary Key: team_ID 
+
+Foreign Keys: 
+
+leagueID REFERENCES league(leagueID) 
+
+● 
+●  stadium_ID REFERENCES stadium(stadium_ID) 
+●  coach_ID REFERENCES coach(user_ID) 
+
+Table Definition: 
+
+CREATE TABLE Team ( 
+
+team_ID VARCHAR(8), 
+
+name VARCHAR(100) UNIQUE NOT NULL, 
+
+league_point INT DEFAULT 0 NOT NULL, 
+
+budget DECIMAL(12, 2) DEFAULT 0.00 NOT NULL, 
+
+leagueID VARCHAR(8) NOT NULL, 
+
+  
+    
+ 
+ 
+ 
+ 
+ 
+ 
+stadium_ID VARCHAR(8) UNIQUE, /* Can be NULL */ 
+
+coach_ID VARCHAR(8) UNIQUE, /* Can be NULL */ 
+
+PRIMARY KEY (team_ID), 
+
+FOREIGN KEY (leagueID) REFERENCES league(leagueID) 
+
+ON DELETE RESTRICT, 
+
+FOREIGN KEY (stadium_ID) REFERENCES stadium(stadium_ID) 
+
+ON DELETE SET NULL, 
+
+FOREIGN KEY (coach_ID) REFERENCES coach(user_ID) 
+
+ON DELETE SET NULL, /* If coach is deleted, team just loses its coach */** 
+
+    CHECK (league_point >= 0), 
+
+CHECK (budget >= 0.00) 
+
+); 
+
+2.10  Injury_history 
+
+Relation: injury_history(user_ID, injury_ID, severity, recovery_time, injury_start_date, match_id) 
+
+Candidate Keys: {user_ID, injury_ID} 
+
+Primary Key: user_ID, injury_ID 
+
+Foreign Keys: 
+
+●  user_ID REFERENCES player(user_ID) 
+●  match_id REFERENCES match(match_id) 
+
+Table Definition: 
+
+CREATE TABLE injury_history ( 
+
+user_ID VARCHAR(8), 
+
+injury_ID INT, 
+
+severity VARCHAR(50) NOT NULL, 
+
+ 
+ 
+ 
+ 
+     
+ 
+     
+ 
+     
+ 
+  
+ 
+ 
+ 
+recovery_time INT NOT NULL, 
+
+injury_start_date DATE NOT NULL, 
+
+match_id VARCHAR(8), /* Can be NULL */ 
+
+PRIMARY KEY (user_ID, injury_ID), 
+
+FOREIGN KEY (user_ID) REFERENCES player(user_ID) 
+
+ON DELETE CASCADE, 
+
+FOREIGN KEY (match_id) REFERENCES match(match_id) 
+
+ON DELETE SET NULL, /* Keep injury record if match is deleted */ 
+
+CHECK (recovery_time >= 0), 
+
+CHECK (injury_start_date <= CURRENT_DATE) 
+
+); 
+
+2.11  Statistic 
+
+Relation: statistic(statistic_ID, goal, assist, pass, corner, throw_in) 
+
+Candidate Keys: {statistic_ID} 
+
+Primary Key: statistic_ID 
+
+Foreign Keys: - 
+
+Table Definition: 
+
+CREATE TABLE statistic ( 
+
+statistic_ID VARCHAR(8), 
+
+goal INT DEFAULT 0 NOT NULL, 
+
+assist INT DEFAULT 0 NOT NULL, 
+
+pass INT DEFAULT 0 NOT NULL, 
+
+corner INT DEFAULT 0 NOT NULL, 
+
+ 
+ 
+ 
+ 
+ 
+     
+ 
+     
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+throw_in INT DEFAULT 0 NOT NULL, 
+
+PRIMARY KEY (statistic_ID), 
+
+CHECK (goal >= 0), 
+
+CHECK (assist >= 0), 
+
+CHECK (pass >= 0), 
+
+CHECK (corner >= 0), 
+
+CHECK (throw_in >= 0) 
+
+); 
+
+– This VIEW dynamically aggregates all individual match statistics (goals, assists, passes, etc.) for every 
+player and groups them by league and season. It joins 'player', 'match_roster_player', 'statistic', 'match', 
+and 'league' to solve the N:N relationship between players and leagues.  
+
+CREATE VIEW league_player_statistics AS 
+
+SELECT 
+
+    l.leagueID, 
+
+    l.season AS league_season, 
+
+    p.user_ID AS player_ID, 
+
+    u.user_name AS player_name 
+
+    SUM(s.goal) AS total_goals, 
+
+    SUM(s.assist) AS total_assists, 
+
+    SUM(s.pass) AS total_passes, 
+
+    SUM(s.corner) AS total_corners, 
+
+    SUM(s.throw_in) AS total_throw_ins 
+
+FROM 
+
+    player AS p 
+
+JOIN 
+
+    user AS u ON p.user_ID = u.user_ID 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+JOIN 
+
+    match_roster_player AS mrp ON p.user_ID = mrp.player_ID 
+
+JOIN 
+
+    statistic AS s ON mrp.statistic_ID = s.statistic_ID 
+
+JOIN 
+
+    match AS m ON mrp.match_id = m.match_id 
+
+JOIN 
+
+    league AS l ON m.leagueID = l.leagueID 
+
+GROUP BY 
+
+    l.leagueID, p.user_ID, u.user_name, l.season; 
+
+2.12  Training 
+
+Relation: Training(training_ID, type, day, month, year, week, season) 
+
+Candidate Keys: {training_ID} 
+
+Primary Key: training_ID 
+
+Foreign Keys: - 
+
+Table Definition: 
+
+CREATE TABLE Training ( 
+
+training_ID VARCHAR(8), 
+
+type VARCHAR(50) NOT NULL, 
+
+day INT NOT NULL, 
+
+month INT NOT NULL, 
+
+year INT NOT NULL, 
+
+week INT NOT NULL, 
+
+season VARCHAR(10) NOT NULL, 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+PRIMARY KEY (training_ID), 
+
+CHECK (day > 0 AND day <= 31), 
+
+CHECK (month > 0 AND month <= 12), 
+
+CHECK (year > 1900), 
+
+    CHECK (week >= 0) 
+
+); 
+
+2.13  Stadium 
+
+Relation: stadium(stadium_ID, city, capacity) 
+
+Candidate Keys: {stadium_ID} 
+
+Primary Key: stadium_ID 
+
+Foreign Keys: - 
+
+Table Definition: 
+
+CREATE TABLE stadium ( 
+
+stadium_ID VARCHAR(8), 
+
+city VARCHAR(100) NOT NULL, 
+
+capacity INT NOT NULL, 
+
+PRIMARY KEY (stadium_ID), 
+
+    CHECK (capacity > 0) 
+
+); 
+
+2.14.  Player_Report 
+
+Relation: player_report(report_ID, description, admin_ID) 
+
+Candidate Keys: {report_ID} 
+
+Primary Key: report_ID 
+
+ 
+ 
+ 
+ 
+  
+ 
+ 
+ 
+ 
+Foreign Keys: admin_ID REFERENCES admin(user_ID)** 
+
+Table Definition: 
+
+CREATE TABLE player_report ( 
+
+report_ID VARCHAR(8), 
+
+description TEXT NOT NULL, 
+
+admin_ID VARCHAR(8) NOT NULL,** 
+
+PRIMARY KEY (report_ID), 
+
+FOREIGN KEY (admin_ID) REFERENCES admin(user_ID) 
+
+ON DELETE RESTRICT /* An admin cannot be deleted if they have reports */** 
+
+); 
+
+2.15  Direct 
+
+Relation: direct(match_id, referee_ID) 
+
+Candidate Keys: {match_id} 
+
+Primary Key: match_id 
+
+Foreign Keys: 
+
+●  match_id REFERENCES match(match_id) 
+● 
+referee_ID REFERENCES referee(user_ID) 
+
+Table Definition: 
+
+CREATE TABLE direct ( 
+
+match_id VARCHAR(8), 
+
+referee_ID VARCHAR(8) NOT NULL, 
+
+PRIMARY KEY (match_id), 
+
+FOREIGN KEY (match_id) REFERENCES match(match_id) 
+
+ON DELETE CASCADE, 
+
+FOREIGN KEY (referee_ID) REFERENCES referee(user_ID) 
+
+ 
+ 
+ 
+ 
+ 
+     
+ 
+ 
+ 
+ 
+     
+ 
+ON DELETE RESTRICT /* A referee cannot be deleted if they have matches */ 
+
+); 
+
+2.16  Player_in_team 
+
+Relation: player_in_team(player_ID, team_ID, jersey_number) 
+
+Candidate Keys: {player_ID} 
+
+Primary Key: player_ID 
+
+Foreign Keys: 
+
+●  player_ID REFERENCES player(user_ID) 
+● 
+
+team_ID REFERENCES Team(team_ID) 
+
+Table Definition: 
+
+CREATE TABLE player_in_team ( 
+
+player_ID VARCHAR(8), 
+
+team_ID VARCHAR(8) NOT NULL, 
+
+jersey_number INT NOT NULL, 
+
+PRIMARY KEY (player_ID), 
+
+FOREIGN KEY (player_ID) REFERENCES player(user_ID) 
+
+ON DELETE CASCADE, 
+
+FOREIGN KEY (team_ID) REFERENCES Team(team_ID) 
+
+ON DELETE RESTRICT, /* A team with players cannot be deleted */ 
+
+UNIQUE (team_ID, jersey_number), 
+
+CHECK (jersey_number >= 0) 
+
+); 
+
+– This VIEW acts just like a table, but it only shows players who are in a team AND whose 
+
+ contracts are currently active. 
+
+CREATE VIEW current_team_players AS 
+
+     
+ 
+ 
+ 
+ 
+ 
+     
+ 
+     
+ 
+ 
+SELECT 
+
+pit.player_ID, 
+
+pit.team_ID, 
+
+pit.jersey_number 
+
+FROM 
+
+JOIN 
+
+player_in_team AS pit 
+
+player AS p ON pit.player_ID = p.user_ID 
+
+WHERE 
+
+p.contract_end_date >= CURRENT_DATE; 
+
+2.17 Match_roster_player 
+
+Relation: match_roster_player(match_id, player_ID, statistic_ID, report_ID) 
+
+Candidate Keys: {match_id, player_ID}, {statistic_ID}, **{report_ID}** 
+
+Primary Key: match_id, player_ID 
+
+Foreign Keys: 
+
+●  match_id REFERENCES match(match_id) 
+●  player_ID REFERENCES player_in_team(player_ID) 
+●  statistic_ID REFERENCES statistic(statistic_ID) 
+● 
+
+report_ID REFERENCES player_report(report_ID) 
+
+Table Definition: 
+
+CREATE TABLE match_roster_player ( 
+
+match_id VARCHAR(8), 
+
+player_ID VARCHAR(8), 
+
+statistic_ID VARCHAR(8) UNIQUE, /* Can be NULL */ 
+
+report_ID VARCHAR(8) UNIQUE, /* Can be NULL */ 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+PRIMARY KEY (match_id, player_ID), 
+
+FOREIGN KEY (match_id) REFERENCES match(match_id) 
+
+ON DELETE CASCADE, 
+
+FOREIGN KEY (player_ID) REFERENCES player_in_team(player_ID) 
+
+ON DELETE CASCADE, 
+
+FOREIGN KEY (statistic_ID) REFERENCES statistic(statistic_ID) 
+
+ON DELETE SET NULL, 
+
+FOREIGN KEY (report_ID) REFERENCES player_report(report_ID) 
+
+ON DELETE SET NULL /* If report is deleted, don't delete the roster entry */** 
+
+); 
+
+2.18  Transfer_offer 
+
+Relation: transfer_offer(offer_ID, player_ID, coach_ID, fee, contract_date, offered_contract_end_date) 
+
+Candidate Keys: {offer_ID} 
+
+Primary Key: offer_ID 
+
+Foreign Keys: 
+
+●  player_ID REFERENCES player(user_ID) 
+●  coach_ID REFERENCES coach(user_ID) 
+
+Table Definition: 
+
+CREATE TABLE transfer_offer ( 
+
+offer_ID VARCHAR(8), 
+
+player_ID VARCHAR(8) NOT NULL, 
+
+coach_ID VARCHAR(8) NOT NULL, 
+
+fee DECIMAL(12, 2) NOT NULL, 
+
+contract_date DATE NOT NULL, 
+
+offered_contract_end_date DATE NOT NULL, 
+
+ 
+ 
+     
+ 
+     
+ 
+     
+ 
+     
+ 
+ 
+ 
+ 
+ 
+ 
+PRIMARY KEY (offer_ID), 
+
+FOREIGN KEY (player_ID) REFERENCES player(user_ID) 
+
+ON DELETE CASCADE, 
+
+FOREIGN KEY (coach_ID) REFERENCES coach(user_ID) 
+
+ON DELETE CASCADE, 
+
+CHECK (fee >= 0.00), 
+
+CHECK (offered_contract_end_date > contract_date) 
+
+); 
+
+2.19  Player_card_history 
+
+Relation: player_card_history(card_ID, player_ID, match_id, card_type) 
+
+Candidate Keys: {card_ID} 
+
+Primary Key: card_ID 
+
+Foreign Keys: 
+
+●  player_ID REFERENCES player(user_ID) 
+●  match_id REFERENCES direct(match_id) 
+
+Table Definition: 
+
+CREATE TABLE player_card_history ( 
+
+card_ID VARCHAR(8), 
+
+player_ID VARCHAR(8) NOT NULL, 
+
+match_id VARCHAR(8) NOT NULL, 
+
+card_type VARCHAR(10) NOT NULL, /* e.g., 'Yellow', 'Red' */ 
+
+PRIMARY KEY (card_ID), 
+
+FOREIGN KEY (player_ID) REFERENCES player(user_ID) 
+
+ON DELETE CASCADE, 
+
+ 
+ 
+     
+ 
+     
+ 
+ 
+  
+ 
+ 
+ 
+ 
+ 
+ 
+     
+FOREIGN KEY (match_id) REFERENCES direct(match_id) 
+
+ON DELETE CASCADE, 
+
+    CHECK (card_type IN ('Yellow', 'Red', 'Yellow-Red')) 
+
+); 
+
+2.20  Training_roster 
+
+Relation: training_roster(player_ID, training_ID, attended) 
+
+Candidate Keys: {player_ID, training_ID} 
+
+Primary Key: player_ID, training_ID 
+
+Foreign Keys: 
+
+●  player_ID REFERENCES player_in_team(player_ID) 
+● 
+training_ID REFERENCES Training(training_ID) 
+
+Table Definition: 
+
+CREATE TABLE training_roster ( 
+
+player_ID VARCHAR(8), 
+
+training_ID VARCHAR(8), 
+
+attended BOOLEAN DEFAULT FALSE NOT NULL, 
+
+PRIMARY KEY (player_ID, training_ID), 
+
+FOREIGN KEY (player_ID) REFERENCES player_in_team(player_ID) 
+
+ON DELETE CASCADE, /* If player leaves team, remove from rosters */ 
+
+FOREIGN KEY (training_ID) REFERENCES Training(training_ID) 
+
+ON DELETE CASCADE  /* If training is deleted, roster is deleted */ 
+
+); 
+
+ 
+     
+ 
+ 
+ 
+ 
+ 
+     
+ 
+     
+  
+  
+  
+3. UI Design with corresponding SQL Statements 
+
+3.1 Register Page 
+
+ 
+ 
+ 
+ 
+Registers a new user and inserts into the specialized table. 
+
+-- Prevent duplicate usernames 
+INSERT INTO user (user_ID, user_name, password) 
+SELECT :user_ID, :user_name, :password 
+WHERE NOT EXISTS ( 
+    SELECT 1 FROM user WHERE user_ID = :user_ID 
+); 
+
+-- Example: create role 
+-- For a coach 
+INSERT INTO coach (user_ID, prefferred_formation, winRate) 
+VALUES (:user_ID, '4-3-3', 0.00); 
+
+-- For a referee 
+INSERT INTO referee (user_ID, licence_no, managed_matches, years_of_experience) 
+VALUES (:user_ID, :licence_no, 0, 0); 
+
+-- For a player 
+INSERT INTO player (user_ID, position, height, weight, age, nationality, wage) 
+VALUES (:user_ID, 'Midfielder', 180, 75, 25, 'Turkey', 1500.00); 
+
+Each role-specific insert is protected by the FK constraint referencing user(user_ID), so if user insert fails 
+(duplicate), these also fail. 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+3.2 Login Page 
+
+ 
+Checks password, returns role by joining specialized tables. 
+
+SELECT u.user_ID, 
+       u.user_name, 
+       CASE 
+         WHEN EXISTS (SELECT 1 FROM coach c WHERE c.user_ID = u.user_ID) THEN 'Coach' 
+         WHEN EXISTS (SELECT 1 FROM player p WHERE p.user_ID = u.user_ID) THEN 'Player' 
+         WHEN EXISTS (SELECT 1 FROM referee r WHERE r.user_ID = u.user_ID) THEN 'Referee' 
+         WHEN EXISTS (SELECT 1 FROM admin a WHERE a.user_ID = u.user_ID) THEN 'Admin' 
+         WHEN EXISTS (SELECT 1 FROM medical_staff m WHERE m.user_ID = u.user_ID) THEN 
+'Medical' 
+         ELSE 'Unknown' 
+       END AS role 
+FROM user u 
+WHERE u.user_name = :username 
+  AND u.password = :password; 
+
+3.3 Dashboard Sample 
+
+  
+ 
+ 
+3.4 Referee Panel 
+
+3.4.1 Referee views assigned matches 
+
+SELECT m.match_id, m.day, m.month, m.year, 
+       t1.name AS host_team, t2.name AS away_team, 
+       m.host_team_score, m.away_team_score 
+FROM match m 
+JOIN Team t1 ON t1.team_ID = m.host_team_ID 
+JOIN Team t2 ON t2.team_ID = m.away_team_ID 
+JOIN direct d ON d.match_id = m.match_id 
+WHERE d.referee_ID = :referee_ID 
+  AND m.year = YEAR(CURRENT_DATE) 
+ORDER BY m.week; 
+
+ 
+ 
+ 
+ 
+3.4.2 Referee records goals/cards 
+
+-- Goal Event 
+UPDATE match 
+SET host_team_score = host_team_score + 1 
+WHERE match_id = :match_id 
+  AND host_team_ID = :scoring_team_ID; 
+
+-- Card Event 
+INSERT INTO player_card_history (card_ID, player_ID, match_id, card_type) 
+VALUES (:card_ID, :player_ID, :match_id, :card_type); 
+DELIMITER $$ 
+
+ 
+ 
+ 
+ 
+ 
+ 
+CREATE TRIGGER trg_red_card_suspend 
+AFTER INSERT ON player_card_history 
+FOR EACH ROW 
+BEGIN 
+    IF NEW.card_type = 'Red' THEN 
+canPlay = FALSE olarak ayarla  
+        UPDATE player 
+        SET canPlay = FALSE 
+        WHERE user_ID = NEW.player_ID; 
+        INSERT INTO player_report (report_ID, description, admin_ID) 
+        VALUES (CONCAT('REP', NEW.card_ID), 
+                CONCAT('Player ', NEW.player_ID, ' suspended due to red card'), 
+                'ADM001'); 
+    END IF; 
+END$$ 
+
+DELIMITER ; 
+
+UPDATE Team 
+SET league_point = league_point + 
+    CASE 
+      WHEN match.host_team_score > match.away_team_score AND Team.team_ID = 
+match.host_team_ID THEN 3 
+      WHEN match.host_team_score = match.away_team_score THEN 1 
+      ELSE 0 
+    END 
+FROM match 
+WHERE Team.team_ID IN (match.host_team_ID, match.away_team_ID) 
+  AND match.match_id = :match_id; 
+
+ 
+ 
+Trigger to ensure no negative score: 
+
+DELIMITER $$ 
+CREATE TRIGGER trg_check_nonnegative_score 
+BEFORE UPDATE ON match 
+FOR EACH ROW 
+BEGIN 
+    IF NEW.host_team_score < 0 OR NEW.away_team_score < 0 THEN 
+        SIGNAL SQLSTATE '45000' 
+        SET MESSAGE_TEXT = 'Score cannot be negative'; 
+    END IF; 
+END$$ 
+DELIMITER ; 
+
+3.5 Match Details 
+
+Match header: 
+SELECT m.match_id, 
+       m.day, m.month, m.year, 
+       ht.name AS host_team_name, 
+       at.name AS away_team_name, 
+       m.host_team_score, 
+       m.away_team_score, 
+       m.week 
+FROM match m 
+JOIN Team ht ON ht.team_ID = m.host_team_ID 
+JOIN Team at ON at.team_ID = m.away_team_ID 
+WHERE m.match_id = :match_id; 
+
+ 
+ 
+Players selected for this match: 
+SELECT mr.player_ID, 
+       u.user_name AS player_name, 
+       p.position, 
+       pit.team_ID 
+FROM match_roster_player mr 
+JOIN player p        ON p.user_ID = mr.player_ID 
+JOIN user u          ON u.user_ID = p.user_ID 
+LEFT JOIN player_in_team pit ON pit.player_ID = mr.player_ID 
+WHERE mr.match_id = :match_id 
+ORDER BY player_name; 
+
+Cards:  
+SELECT pch.card_ID, pch.player_ID, u.user_name AS player_name, pch.card_type 
+FROM player_card_history pch 
+JOIN user u ON u.user_ID = pch.player_ID 
+WHERE pch.match_id = :match_id 
+ORDER BY pch.card_ID; 
+
+Medical Approval Made For that match: 
+SELECT ma.approval_ID, ma.player_ID, u.user_name AS player_name, 
+       ma.approved, ma.note, ma.staff_ID 
+FROM medical_approval ma 
+JOIN user u ON u.user_ID = ma.player_ID 
+WHERE ma.match_id = :match_id; 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+3.6 League Standings 
+
+CREATE OR REPLACE VIEW league_standing_view AS 
+SELECT l.leagueID, 
+       t.team_ID, 
+       t.name AS team_name, 
+       COUNT(m.match_id) AS played, 
+       SUM(CASE WHEN t.team_ID = m.host_team_ID AND m.host_team_score > m.away_team_score 
+THEN 1 
+                WHEN t.team_ID = m.away_team_ID AND m.away_team_score > m.host_team_score THEN 
+1 ELSE 0 END) AS wins, 
+       SUM(CASE WHEN m.host_team_score = m.away_team_score THEN 1 ELSE 0 END) AS draws, 
+       SUM(CASE WHEN t.team_ID = m.host_team_ID AND m.host_team_score < m.away_team_score 
+THEN 1 
+                WHEN t.team_ID = m.away_team_ID AND m.away_team_score < m.host_team_score THEN 
+1 ELSE 0 END) AS losses, 
+       SUM(CASE WHEN t.team_ID = m.host_team_ID THEN m.host_team_score ELSE 
+m.away_team_score END) AS goals_for, 
+       SUM(CASE WHEN t.team_ID = m.host_team_ID THEN m.away_team_score ELSE 
+m.host_team_score END) AS goals_against, 
+       SUM(CASE 
+             WHEN (t.team_ID = m.host_team_ID AND m.host_team_score > m.away_team_score) 
+               OR (t.team_ID = m.away_team_ID AND m.away_team_score > m.host_team_score) 
+             THEN 3 
+             WHEN m.host_team_score = m.away_team_score THEN 1 
+             ELSE 0 
+           END) AS points 
+FROM Team t 
+JOIN match m ON t.team_ID IN (m.host_team_ID, m.away_team_ID) 
+JOIN league l ON l.leagueID = t.leagueID 
+GROUP BY l.leagueID, t.team_ID, t.name; 
+
+ 
+3.7 Player Stats 
+
+ 
+ 
+ 
+3.7.1 Order players by goals (Top Scorers) 
+
+SELECT p.user_ID AS player_id, 
+       u.user_name, 
+       t.name AS team_name, 
+       p.goals, 
+       p.assists, 
+       COALESCE(SUM(CASE WHEN pch.card_type = 'Yellow' THEN 1 ELSE 0 END), 0) AS 
+yellow_cards, 
+       COALESCE(SUM(CASE WHEN pch.card_type = 'Red' THEN 1 ELSE 0 END), 0)    AS red_cards 
+FROM player p 
+JOIN user u ON u.user_ID = p.user_ID 
+LEFT JOIN player_in_team pit ON pit.player_ID = p.user_ID 
+LEFT JOIN Team t ON t.team_ID = pit.team_ID 
+LEFT JOIN player_card_history pch ON pch.player_ID = p.user_ID 
+GROUP BY p.user_ID, u.user_name, t.name, p.goals, p.assists 
+ORDER BY p.goals DESC, p.assists DESC, u.user_name; 
+
+CREATE TRIGGER trg_roster_stat_after_insert $$ 
+AFTER INSERT ON roster_statistic 
+FOR EACH ROW 
+BEGIN 
+  DECLARE v_league VARCHAR(8); 
+  DECLARE v_goal INT; DECLARE v_assist INT; DECLARE v_pass INT; DECLARE v_corner INT; 
+DECLARE v_throw INT; 
+
+  SELECT m.leagueID INTO v_league FROM match m WHERE m.match_id = NEW.match_id LIMIT 1; 
+  SELECT s.goal, s.assist, s.pass, s.corner, s.throw_in 
+    INTO v_goal, v_assist, v_pass, v_corner, v_throw 
+    FROM statistic s WHERE s.statistic_ID = NEW.statistic_ID LIMIT 1; 
+
+  INSERT INTO league_player_statistics (player_ID, leagueID, goals, assists, passes, corners, throw_ins) 
+  VALUES (NEW.player_ID, v_league, v_goal, v_assist, v_pass, v_corner, v_throw) 
+  ON DUPLICATE KEY UPDATE 
+    goals     = goals     + v_goal, 
+    assists   = assists   + v_assist, 
+    passes    = passes    + v_pass, 
+    corners   = corners   + v_corner, 
+    throw_ins = throw_ins + v_throw; 
+END$$ 
+
+CREATE TRIGGER trg_roster_stat_after_update $$ 
+AFTER UPDATE ON roster_statistic 
+
+ 
+ 
+ 
+ 
+ 
+ 
+FOR EACH ROW 
+BEGIN 
+  DECLARE v_old_league VARCHAR(8); 
+  DECLARE v_new_league VARCHAR(8); 
+
+  DECLARE og INT; DECLARE oa INT; DECLARE op INT; DECLARE oc INT; DECLARE ot INT; 
+  DECLARE ng INT; DECLARE na INT; DECLARE np INT; DECLARE nc INT; DECLARE nt INT; 
+
+  SELECT m.leagueID INTO v_old_league FROM match m WHERE m.match_id = OLD.match_id 
+LIMIT 1; 
+  SELECT m.leagueID INTO v_new_league FROM match m WHERE m.match_id = NEW.match_id 
+LIMIT 1; 
+
+  SELECT s.goal, s.assist, s.pass, s.corner, s.throw_in INTO og, oa, op, oc, ot 
+    FROM statistic s WHERE s.statistic_ID = OLD.statistic_ID LIMIT 1; 
+
+  SELECT s.goal, s.assist, s.pass, s.corner, s.throw_in INTO ng, na, np, nc, nt 
+    FROM statistic s WHERE s.statistic_ID = NEW.statistic_ID LIMIT 1; 
+
+  INSERT INTO league_player_statistics (player_ID, leagueID) VALUES (OLD.player_ID, 
+v_old_league) 
+  ON DUPLICATE KEY UPDATE 
+    goals     = GREATEST(0, goals     - og), 
+    assists   = GREATEST(0, assists   - oa), 
+    passes    = GREATEST(0, passes    - op), 
+    corners   = GREATEST(0, corners   - oc), 
+    throw_ins = GREATEST(0, throw_ins - ot); 
+
+  INSERT INTO league_player_statistics (player_ID, leagueID) VALUES (NEW.player_ID, 
+v_new_league) 
+  ON DUPLICATE KEY UPDATE 
+    goals     = goals     + ng, 
+    assists   = assists   + na, 
+    passes    = passes    + np, 
+    corners   = corners   + nc, 
+    throw_ins = throw_ins + nt; 
+END$$ 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+3.7.2 Order players by assists 
+
+SELECT p.user_ID AS player_id, 
+       u.user_name, 
+       t.name AS team_name, 
+       p.goals, 
+       p.assists, 
+       COALESCE(SUM(CASE WHEN pch.card_type = 'Yellow' THEN 1 ELSE 0 END), 0) AS 
+yellow_cards, 
+       COALESCE(SUM(CASE WHEN pch.card_type = 'Red' THEN 1 ELSE 0 END), 0)    AS red_cards 
+FROM player p 
+JOIN user u ON u.user_ID = p.user_ID 
+LEFT JOIN player_in_team pit ON pit.player_ID = p.user_ID 
+LEFT JOIN Team t ON t.team_ID = pit.team_ID 
+LEFT JOIN player_card_history pch ON pch.player_ID = p.user_ID 
+GROUP BY p.user_ID, u.user_name, t.name, p.goals, p.assists 
+ORDER BY p.assists DESC, p.goals DESC, u.user_name; 
+
+3.7.3 Order players by total cards (discipline list) 
+
+SELECT p.user_ID AS player_id, 
+       u.user_name, 
+       t.name AS team_name, 
+       p.goals, 
+       p.assists, 
+       COALESCE(SUM(CASE WHEN pch.card_type = 'Yellow' THEN 1 ELSE 0 END), 0) AS 
+yellow_cards, 
+       COALESCE(SUM(CASE WHEN pch.card_type = 'Red' THEN 1 ELSE 0 END), 0)    AS red_cards 
+FROM player p 
+JOIN user u ON u.user_ID = p.user_ID 
+
+ 
+ 
+ 
+LEFT JOIN player_in_team pit ON pit.player_ID = p.user_ID 
+LEFT JOIN Team t ON t.team_ID = pit.team_ID 
+LEFT JOIN player_card_history pch ON pch.player_ID = p.user_ID 
+GROUP BY p.user_ID, u.user_name, t.name, p.goals, p.assists 
+ORDER BY (COALESCE(SUM(CASE WHEN pch.card_type = 'Yellow' THEN 1 ELSE 0 END), 0) 
+        + COALESCE(SUM(CASE WHEN pch.card_type = 'Red' THEN 1 ELSE 0 END), 0)) DESC, 
+         u.user_name; 
+
+SELECT u.user_ID, u.user_name, p.position, p.age, p.nationality, 
+       pit.team_ID, t.name AS team_name 
+FROM player p 
+JOIN user u ON u.user_ID = p.user_ID 
+LEFT JOIN player_in_team pit ON pit.player_ID = p.user_ID 
+LEFT JOIN Team t ON t.team_ID = pit.team_ID 
+WHERE p.user_ID = :player_ID; 
+
+Matches 
+SELECT COUNT(*) AS matches_played 
+FROM match_roster_player 
+WHERE player_ID = :player_ID; 
+
+Cards 
+SELECT SUM(CASE WHEN card_type = 'Yellow' THEN 1 ELSE 0 END) AS yellow_cards, 
+       SUM(CASE WHEN card_type = 'Red' THEN 1 ELSE 0 END)    AS red_cards 
+FROM player_card_history 
+WHERE player_ID = :player_ID; 
+
+Injuries 
+SELECT ih.injury_ID, ih.description, ih.severity, ih.recovery_time 
+FROM injury_history ih 
+WHERE ih.user_ID = :player_ID 
+  AND ih.recovery_time > 0; 
+
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+3.8 Player Incidents 
+
+Cards 
+SELECT pch.match_id, 
+       pch.card_type, 
+       m.day, m.month, m.year 
+FROM player_card_history pch 
+JOIN match m ON m.match_id = pch.match_id 
+WHERE pch.player_ID = :player_ID 
+ORDER BY m.year DESC, m.week DESC; 
+
+Injuries 
+SELECT ih.injury_ID, 
+       ih.description, 
+       ih.injury_start_date, 
+       ih.severity, 
+       ih.recovery_time 
+FROM injury_history ih 
+WHERE ih.user_ID = :player_ID 
+
+ 
+ 
+ORDER BY ih.injury_start_date DESC; 
+
+Reports created by triggers (suspensions) 
+SELECT pr.report_ID, 
+       pr.description, 
+       pr.admin_ID 
+FROM player_report pr 
+WHERE pr.player_ID = :player_ID 
+ORDER BY pr.report_ID DESC; 
+
+Update canPlay attribute considering card events and injury times 
+CREATE TRIGGER trg_league_date_change_update_canplay $$ 
+AFTER UPDATE ON league 
+FOR EACH ROW 
+BEGIN 
+  DECLARE done INT DEFAULT 0; 
+  DECLARE v_player VARCHAR(8); 
+  DECLARE v_team VARCHAR(8); 
+  DECLARE cur CURSOR FOR  
+    SELECT p.user_ID, pit.team_ID 
+    FROM player_in_team pit 
+    JOIN player p ON p.user_ID = pit.player_ID 
+    JOIN team t ON t.team_ID = pit.team_ID 
+    WHERE t.leagueID = NEW.leagueID; 
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1; 
+
+  OPEN cur; 
+  read_loop: LOOP 
+    FETCH cur INTO v_player, v_team; 
+    IF done THEN 
+      LEAVE read_loop; 
+    END IF; 
+
+    IF EXISTS ( 
+      SELECT 1 
+      FROM injury_history ih 
+      WHERE ih.user_ID = v_player 
+        AND ih.recovery_time > 0 
+    ) THEN 
+      UPDATE player SET canPlay = FALSE WHERE user_ID = v_player; 
+    ELSEIF EXISTS ( 
+      SELECT 1 
+      FROM player_card_history pch 
+
+ 
+ 
+ 
+ 
+ 
+      JOIN match m ON m.match_id = pch.match_id 
+      WHERE pch.player_ID = v_player 
+        AND pch.card_type = 'Red' 
+        AND m.leagueID = NEW.leagueID 
+        AND m.week = (NEW.week - 1) 
+    ) THEN 
+      UPDATE player SET canPlay = FALSE WHERE user_ID = v_player; 
+    ELSE 
+      UPDATE player SET canPlay = TRUE WHERE user_ID = v_player; 
+    END IF; 
+  END LOOP; 
+  CLOSE cur; 
+END$$ 
+
+ 
+3.9 Medical Staff Panel 
+
+ 
+ 
+ 
+ 
+3.9.1 Show Injured Players 
+
+SELECT ih.injury_ID, 
+       ih.user_ID AS player_ID, 
+       u.user_name AS player_name, 
+       ih.description, 
+       ih.severity, 
+       ih.recovery_time 
+FROM injury_history ih 
+JOIN user u ON u.user_ID = ih.user_ID 
+WHERE ih.recovery_time > 0 
+ORDER BY ih.severity DESC; 
+
+3.9.2 Medical Staff Treatment Procedure 
+
+Severity = experience-based improvement algorithm 
+
+UPDATE injury_history ih 
+JOIN medical_staff ms ON ms.user_ID = :staff_ID 
+SET ih.recovery_time = GREATEST(ih.recovery_time - FLOOR(ms.year_of_experience / 2), 0) 
+WHERE ih.user_ID = :player_ID 
+  AND ih.injury_ID = :injury_ID; 
+
+If recovery_time reaches 0 → healed: 
+
+UPDATE injury_history 
+SET severity = 'Recovered' 
+WHERE user_ID = :player_ID 
+  AND injury_ID = :injury_ID 
+  AND recovery_time <= 0; 
+
+3.9.3 Medical Staff Approval Page 
+
+UPDATE player 
+SET canPlay = TRUE 
+WHERE 
+    -- 1. Koşul: Güncellenecek spesifik oyuncu 
+    user_ID = 'injured_player_to_be_approved' 
+    AND user_ID IN ( 
+        SELECT 
+            pit.player_ID 
+        FROM 
+            player_in_team AS pit 
+        JOIN 
+            -- Medikal personelin takımını bul 
+
+            medical_staff AS ms ON pit.team_ID = ms.team_ID 
+        WHERE 
+            ms.user_ID = 'medical_staff_id' 
+    ); 
+
+3.9.4 Insert a new injury (when staff records an injury manually) 
+
+INSERT INTO injury_history (injury_ID, user_ID, description, severity, injury_start_date, 
+recovery_time) 
+VALUES (:injury_ID, :player_ID, :description, :severity, CURRENT_DATE, :recovery_time); 
+
+ 
+ 
+ 
+3.10 Admin Match Management 
+
+ 
+ 
+ 
+ 
+ 
+Admin creates a match 
+
+INSERT INTO match (match_id, host_team_ID, away_team_ID, day, month, year, week) 
+VALUES (:match_id, :host_team_ID, :away_team_ID, :day, :month, :year, :week); 
+
+Admin referee assign 
+INSERT INTO direct (match_id, referee_ID) 
+VALUES (:match_id, :referee_ID); 
+
+Update Match Info 
+UPDATE `match` 
+SET 
+    host_team_score = :host_team_score, 
+    away_team_score = :away_team_score, 
+    day = DAY(:match_date), 
+    month = MONTH(:match_date), 
+    year = YEAR(:match_date), 
+    week = :round, 
+    season = :season, 
+    leagueID = :league_id, 
+    host_team_ID = :home_team_id, 
+    away_team_ID = :away_team_id 
+WHERE match_id = :match_id; 
+
+Update / Assign Referee 
+INSERT INTO direct (match_id, referee_ID) 
+VALUES (:match_id, :referee_ID) 
+ON DUPLICATE KEY UPDATE referee_ID = VALUES(referee_ID); 
+
+Insert Goal Statistics 
+INSERT INTO statistic (statistic_ID, goal, assist, pass, corner, throw_in) 
+VALUES (:stat_id, 1, 0, 0, 0, 0); 
+
+Link Player to Match with Statistic 
+INSERT INTO match_roster_player (match_id, player_ID, statistic_ID) 
+VALUES (:match_id, :player_ID, :stat_id) 
+ON DUPLICATE KEY UPDATE statistic_ID = VALUES(statistic_ID); 
+
+Insert Player Card 
+INSERT INTO player_card_history (card_ID, player_ID, match_id, card_type) 
+VALUES (:card_id, :player_ID, :match_id, :card_type); 
+
+ 
+ 
+ 
+ 
+ 
+ 
+Sekme 2 
+
+Nice, thanks for the diagram — it’s actually pretty clean for this project 😊 
+
+I’ll translate your exact E/R (not the generic one I invented before) to SQL, keeping in mind the 
+CS353 spec: 
+
+1.  you already have User → needed for login 
+2.  main topic is league / match / players / referee / reports 
+3.  your extra functionality = Medical_Staff attached to teams (so I’ll make that properly 
+
+M:N) 
+
+4.  injuries must point to players (you already have Injury_History) 
+
+I’ll give you DDL in a sensible order so FK creation works. 
+
+1. Users & Admin 
+
+Your diagram has a simple User(user_id, name, password) and a separate 
+Admin(email, phone_number) that is related to player_report. Easiest fix: make Admin a 
+role over User. 
+
+-- 1) base users (for login) 
+CREATE TABLE User ( 
+    user_id     INT PRIMARY KEY, 
+    name        VARCHAR(80) NOT NULL, 
+    password    VARCHAR(255) NOT NULL 
+); 
+
+-- 2) admins – each admin is also a user 
+CREATE TABLE Admin ( 
+    admin_id    INT PRIMARY KEY, 
+    user_id     INT NOT NULL UNIQUE, 
+    email       VARCHAR(120) NOT NULL, 
+    phone_number VARCHAR(30), 
+    FOREIGN KEY (user_id) REFERENCES User(user_id) 
+        ON DELETE CASCADE 
+); 
+
+2. League, Stadium, Team (and team–league, 
+team–stadium) 
+
+ 
+ 
+ 
+ 
+From your diagram: 
+
+●  League(league_id, level, week, season, start_day, start_month, 
+
+start_year) 
+
+●  Team has has_league and also has_stadium 
+
+CREATE TABLE League ( 
+    league_id    INT PRIMARY KEY, 
+    level        VARCHAR(30), 
+    week         INT, 
+    season       VARCHAR(20), 
+    start_day    INT, 
+    start_month  INT, 
+    start_year   INT 
+); 
+
+CREATE TABLE Stadium ( 
+    stadium_id   INT PRIMARY KEY, 
+    city         VARCHAR(60), 
+    capacity     INT 
+); 
+
+CREATE TABLE Team ( 
+    team_id      INT PRIMARY KEY, 
+    name         VARCHAR(80) NOT NULL, 
+    league_point INT DEFAULT 0, 
+    budget       DECIMAL(12,2), 
+    league_id    INT,          -- from "has_league" 
+    stadium_id   INT,          -- from "has_stadium" 
+    FOREIGN KEY (league_id) REFERENCES League(league_id) 
+        ON DELETE SET NULL, 
+    FOREIGN KEY (stadium_id) REFERENCES Stadium(stadium_id) 
+        ON DELETE SET NULL 
+); 
+
+3. Medical Staff (your extra functionality) 
+
+Diagram: Medical_Staff(year_of_experience) and a “has” relationship with Team → 
+that’s M:N. 
+
+-- medical people 
+CREATE TABLE Medical_Staff ( 
+
+ 
+ 
+ 
+ 
+    staff_id            INT PRIMARY KEY, 
+    year_of_experience  INT NOT NULL 
+); 
+
+-- assignment of med staff to teams 
+CREATE TABLE Team_Medical_Staff ( 
+    team_id   INT NOT NULL, 
+    staff_id  INT NOT NULL, 
+    assigned_since DATE, 
+    PRIMARY KEY (team_id, staff_id), 
+    FOREIGN KEY (team_id) REFERENCES Team(team_id) 
+        ON DELETE CASCADE, 
+    FOREIGN KEY (staff_id) REFERENCES Medical_Staff(staff_id) 
+        ON DELETE CASCADE 
+); 
+
+That table is what you show in the “extra functionality” section: “assign a medical staff to a 
+team”, “list medical staff of a team”, “reassign / remove”. 
+
+4. Players 
+
+Your box has: position, height, weight, age, nationality, wage, contract_date, roster_number and 
+a relationship “join” to Team (1 team, many players). I’ll store team_id in Player. 
+
+CREATE TABLE Player ( 
+    player_id      INT PRIMARY KEY, 
+    team_id        INT,                      -- player belongs to exactly one team in your diagram 
+    position       VARCHAR(30), 
+    height         INT, 
+    weight         INT, 
+    age            INT, 
+    nationality    VARCHAR(40), 
+    wage           DECIMAL(10,2), 
+    contract_date  DATE, 
+    roster_number  INT, 
+    FOREIGN KEY (team_id) REFERENCES Team(team_id) 
+        ON DELETE SET NULL 
+); 
+
+ 
+ 
+ 
+ 
+ 
+5. Injury_History (already in your diagram) 
+
+It’s clearly tied to Player with “player_injuries”. 
+
+CREATE TABLE Injury_History ( 
+    injury_id        INT PRIMARY KEY, 
+    player_id        INT NOT NULL, 
+    severity         VARCHAR(20), 
+    recovery_time    INT,          -- maybe in days 
+    injury_start_date DATE, 
+    description      VARCHAR(255), 
+    FOREIGN KEY (player_id) REFERENCES Player(player_id) 
+        ON DELETE CASCADE 
+); 
+
+If you want to connect medical staff to a specific injury they treated (optional but nice for “extra 
+functionality”), add a bridge: 
+
+CREATE TABLE Injury_Treatment ( 
+    injury_id   INT NOT NULL, 
+    staff_id    INT NOT NULL, 
+    notes       VARCHAR(255), 
+    PRIMARY KEY (injury_id, staff_id), 
+    FOREIGN KEY (injury_id) REFERENCES Injury_History(injury_id) 
+        ON DELETE CASCADE, 
+    FOREIGN KEY (staff_id) REFERENCES Medical_Staff(staff_id) 
+        ON DELETE CASCADE 
+); 
+
+This lets you show: “this injury was handled by Dr. X of team Y”. 
+
+6. Referee 
+
+Your ER has: license_no, managed_matches, years_of_experience. 
+
+CREATE TABLE Referee ( 
+    license_no         INT PRIMARY KEY, 
+    managed_matches    INT DEFAULT 0, 
+    years_of_experience INT 
+); 
+
+ 
+ 
+ 
+7. Match (with host/away, league, referee) 
+
+Your match box: match_id, host_team_score, away_team_score, day, month, year, week, 
+season. And it is connected to League (happens_in) and to Team twice (host_team, 
+away_team) and to Referee (direct). 
+
+CREATE TABLE Match ( 
+    match_id        INT PRIMARY KEY, 
+    league_id       INT NOT NULL, 
+    host_team_id    INT NOT NULL, 
+    away_team_id    INT NOT NULL, 
+    host_team_score INT DEFAULT 0, 
+    away_team_score INT DEFAULT 0, 
+    day             INT, 
+    month           INT, 
+    year            INT, 
+    week            INT, 
+    season          VARCHAR(20), 
+    referee_license_no INT,   -- from "direct" 
+    FOREIGN KEY (league_id) REFERENCES League(league_id) 
+        ON DELETE CASCADE, 
+    FOREIGN KEY (host_team_id) REFERENCES Team(team_id) 
+        ON DELETE RESTRICT, 
+    FOREIGN KEY (away_team_id) REFERENCES Team(team_id) 
+        ON DELETE RESTRICT, 
+    FOREIGN KEY (referee_license_no) REFERENCES Referee(license_no) 
+        ON DELETE SET NULL 
+); 
+
+8. Match roster – the diamond match_roster_player 
+
+That relationship says: one match has many players (from either team) and a player can appear 
+in many matches → M:N with attributes (you had “roster_number” already in Player, but 
+per-match number is often here). We’ll store team_id too so we know which side he played for. 
+
+CREATE TABLE Match_Roster ( 
+    match_id    INT NOT NULL, 
+    player_id   INT NOT NULL, 
+
+ 
+ 
+ 
+ 
+    team_id     INT NOT NULL, 
+    is_starting BOOLEAN DEFAULT TRUE, 
+    PRIMARY KEY (match_id, player_id), 
+    FOREIGN KEY (match_id) REFERENCES Match(match_id) 
+        ON DELETE CASCADE, 
+    FOREIGN KEY (player_id) REFERENCES Player(player_id) 
+        ON DELETE CASCADE, 
+    FOREIGN KEY (team_id) REFERENCES Team(team_id) 
+        ON DELETE CASCADE 
+); 
+
+9. Card history (your right-side diamond) 
+
+The diagram shows something like player_card_History (card_type) between Player 
+and (implicitly) Match. I’ll model it as one table: 
+
+CREATE TABLE Card_History ( 
+    card_id     INT PRIMARY KEY, 
+    match_id    INT NOT NULL, 
+    player_id   INT NOT NULL, 
+    card_type   ENUM('YELLOW','RED') NOT NULL, 
+    minute      INT, 
+    FOREIGN KEY (match_id) REFERENCES Match(match_id) 
+        ON DELETE CASCADE, 
+    FOREIGN KEY (player_id) REFERENCES Player(player_id) 
+        ON DELETE CASCADE 
+); 
+
+10. Statistic (per player) 
+
+Your Statistic has: statistic_id, goal, assist, pass, corner, throw_in and is linked to Player via 
+“roster_statistic”. Easiest: put player_id inside. 
+
+CREATE TABLE Statistic ( 
+    statistic_id  INT PRIMARY KEY, 
+    player_id     INT NOT NULL, 
+    goal          INT DEFAULT 0, 
+    assist        INT DEFAULT 0, 
+    pass          INT DEFAULT 0, 
+
+ 
+ 
+ 
+ 
+    corner        INT DEFAULT 0, 
+    throw_in      INT DEFAULT 0, 
+    FOREIGN KEY (player_id) REFERENCES Player(player_id) 
+        ON DELETE CASCADE 
+); 
+
+(If you later want “per match” stats, add match_id and make the PK (player_id, match_id).) 
+
+11. Player report (admin → player) 
+
+Your diagram has player_report(report_id, description) linked to Admin and to 
+Player. 
+
+CREATE TABLE Player_Report ( 
+    report_id    INT PRIMARY KEY, 
+    player_id    INT NOT NULL, 
+    admin_id     INT NOT NULL, 
+    description  VARCHAR(255), 
+    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP, 
+    FOREIGN KEY (player_id) REFERENCES Player(player_id) 
+        ON DELETE CASCADE, 
+    FOREIGN KEY (admin_id) REFERENCES Admin(admin_id) 
+        ON DELETE CASCADE 
+); 
+
+12. Training and attendance 
+
+Bottom of diagram: Training(training_id, type, day, month, year, season) and 
+a diamond training_roster / attended to players → M:N. 
+
+CREATE TABLE Training ( 
+    training_id  INT PRIMARY KEY, 
+    type         VARCHAR(40), 
+    day          INT, 
+    month        INT, 
+    year         INT, 
+    season       VARCHAR(20) 
+); 
+
+ 
+ 
+ 
+ 
+CREATE TABLE Training_Attendance ( 
+    training_id  INT NOT NULL, 
+    player_id    INT NOT NULL, 
+    attended     BOOLEAN DEFAULT TRUE, 
+    PRIMARY KEY (training_id, player_id), 
+    FOREIGN KEY (training_id) REFERENCES Training(training_id) 
+        ON DELETE CASCADE, 
+    FOREIGN KEY (player_id) REFERENCES Player(player_id) 
+        ON DELETE CASCADE 
+); 
+
+13. Transfer offer (coach ↔ player) 
+
+Your diagram shows attributes near that relation: active_offer_duration, 
+offered_contract_date, fee. That’s a relationship between Coach and Player, but I don’t 
+see a Coach table defined in your screenshot text. There is a Coach entity (manages Team). 
+So: 
+
+CREATE TABLE Coach ( 
+    coach_id          INT PRIMARY KEY, 
+    preferred_formation VARCHAR(30), 
+    winRate           DECIMAL(5,2) 
+); 
+
+-- team is managed by a coach (1 coach, N teams) 
+ALTER TABLE Team 
+ADD COLUMN coach_id INT, 
+ADD CONSTRAINT fk_team_coach 
+    FOREIGN KEY (coach_id) REFERENCES Coach(coach_id); 
+
+-- transfer offers 
+CREATE TABLE Transfer_Offer ( 
+    coach_id             INT NOT NULL, 
+    player_id            INT NOT NULL, 
+    fee                  DECIMAL(12,2), 
+    active_offer_duration INT, 
+    offered_contract_date DATE, 
+    PRIMARY KEY (coach_id, player_id), 
+    FOREIGN KEY (coach_id) REFERENCES Coach(coach_id) 
+        ON DELETE CASCADE, 
+
+ 
+ 
+ 
+ 
+ 
+    FOREIGN KEY (player_id) REFERENCES Player(player_id) 
+        ON DELETE CASCADE 
+); 
+
+14. A few SQLs to show the extra functionality (Medical 
+Staff) 
+
+These are not DDL, but the TAs like to see them. 
+
+Assign medical staff to a team 
+
+INSERT INTO Team_Medical_Staff (team_id, staff_id, assigned_since) 
+VALUES (:team_id, :staff_id, CURRENT_DATE); 
+
+List all medical staff for a team 
+
+SELECT ms.staff_id, ms.year_of_experience, t.name AS team_name 
+FROM Team_Medical_Staff tms 
+JOIN Medical_Staff ms ON ms.staff_id = tms.staff_id 
+JOIN Team t ON t.team_id = tms.team_id 
+WHERE t.team_id = :team_id; 
+
+Show injuries of players of a team + who treated them 
+
+SELECT p.player_id, 
+       u.name AS player_name, 
+       ih.injury_id, 
+       ih.severity, 
+       ih.injury_start_date, 
+       it.staff_id 
+FROM Player p 
+JOIN User u ON u.user_id = p.player_id   -- if you make players also users; if not, drop this join 
+JOIN Injury_History ih ON ih.player_id = p.player_id 
+LEFT JOIN Injury_Treatment it ON it.injury_id = ih.injury_id 
+WHERE p.team_id = :team_id 
+ORDER BY ih.injury_start_date DESC; 
+
+(If your players are not users, drop that join — I kept it to be closer to project’s “login” logic.) 
+
+ 
+ 
+ 
+ 
+ 
+That’s the full SQL skeleton for your diagram + medical staff as extra + aligns with the project 
+idea (login entity, match entity, reporting, injuries). You can copy these into your design report 
+and just adjust column types/sizes or PK names if your instructor wants serial/identity. 
+
+ 
+ 
+Sekme 3 
+
+Excellent — now we’ll derive all possible functional SQL logic directly from your 
+sqlSchema.docx design, reusing its exact field names and structure. 
+This means: 
+
+●  We keep VARCHAR(8) IDs (not INT autoincrement). 
+●  We use the same table/column names: user_ID, match_id, team_ID, coach_ID, 
+
+player_in_team, etc. 
+
+●  We keep realistic columns like age, nationality, budget, etc. 
+●  We derive all functional SQL logic (queries, updates, triggers) from your schema without 
+
+redefining tables. 
+
+⚙ BASELINE: Major Tables Used (from 
+sqlSchema.docx) 
+
+Tables Used 
+
+user, coach, player, referee, admin, medical_staff 
+
+match, player_in_team, match_roster_player, league, Team, 
+league_point, player_card_history 
+
+medical_staff, injury_history, training, training_roster, 
+match, player_in_team 
+
+Purpose 
+
+Login/Regi
+ster 
+
+Match 
+Managem
+ent 
+
+Additional 
+Feature 
+(Medical 
+Staff) 
+
+🧩 1. LOGIN & REGISTRATION 
+
+1.1 Registration 
+
+Registers a new user and inserts into the specialized table. 
+
+-- Prevent duplicate usernames 
+INSERT INTO user (user_ID, user_name, password) 
+SELECT :user_ID, :user_name, :password 
+WHERE NOT EXISTS ( 
+    SELECT 1 FROM user WHERE user_ID = :user_ID 
+
+ 
+ 
+); 
+
+-- Example: create role 
+-- For a coach 
+INSERT INTO coach (user_ID, prefferred_formation, winRate) 
+VALUES (:user_ID, '4-3-3', 0.00); 
+
+-- For a referee 
+INSERT INTO referee (user_ID, licence_no, managed_matches, years_of_experience) 
+VALUES (:user_ID, :licence_no, 0, 0); 
+
+-- For a player 
+INSERT INTO player (user_ID, position, height, weight, age, nationality, wage) 
+VALUES (:user_ID, 'Midfielder', 180, 75, 25, 'Turkey', 1500.00); 
+
+Edge Case: 
+Each role-specific insert is protected by the FK constraint referencing user(user_ID), so if 
+user insert fails (duplicate), these also fail. 
+
+1.2 Login 
+
+Checks password, returns role by joining specialized tables. 
+
+SELECT u.user_ID, 
+       u.user_name, 
+       CASE 
+         WHEN EXISTS (SELECT 1 FROM coach c WHERE c.user_ID = u.user_ID) THEN 
+'Coach' 
+         WHEN EXISTS (SELECT 1 FROM player p WHERE p.user_ID = u.user_ID) THEN 
+'Player' 
+         WHEN EXISTS (SELECT 1 FROM referee r WHERE r.user_ID = u.user_ID) THEN 
+'Referee' 
+         WHEN EXISTS (SELECT 1 FROM admin a WHERE a.user_ID = u.user_ID) THEN 
+'Admin' 
+         WHEN EXISTS (SELECT 1 FROM medical_staff m WHERE m.user_ID = u.user_ID) 
+THEN 'Medical' 
+         ELSE 'Unknown' 
+       END AS role 
+FROM user u 
+WHERE u.user_name = :username 
+  AND u.password = :password; 
+
+ 
+ 
+ 
+ 
+ 
+🏥 2. ADDITIONAL FEATURE — MEDICAL STAFF 
+APPROVAL SYSTEM 
+
+Derived directly from your medical_staff, injury_history, and training_roster 
+structure. 
+
+2.1 Coach requests player participation (approval request) 
+
+If a player is injured in injury_history, we must prevent insertion into roster unless 
+approved. 
+
+Create an approval request table (logical, you can inline as view) 
+
+CREATE TABLE medical_approval ( 
+    approval_ID VARCHAR(8) PRIMARY KEY, 
+    player_ID VARCHAR(8) NOT NULL, 
+    injury_ID INT NOT NULL, 
+    match_id VARCHAR(8), 
+    training_ID VARCHAR(8), 
+    coach_ID VARCHAR(8) NOT NULL, 
+    staff_ID VARCHAR(8), 
+    approved BOOLEAN DEFAULT FALSE NOT NULL, 
+    note TEXT, 
+    FOREIGN KEY (player_ID) REFERENCES player(user_ID), 
+    FOREIGN KEY (injury_ID) REFERENCES injury_history(injury_ID), 
+    FOREIGN KEY (match_id) REFERENCES match(match_id), 
+    FOREIGN KEY (training_ID) REFERENCES Training(training_ID), 
+    FOREIGN KEY (coach_ID) REFERENCES coach(user_ID), 
+    FOREIGN KEY (staff_ID) REFERENCES medical_staff(user_ID) 
+); 
+
+2.2 Coach creates request 
+
+INSERT INTO medical_approval (approval_ID, player_ID, injury_ID, match_id, coach_ID, note) 
+SELECT :approval_ID, :player_ID, :injury_ID, :match_id, :coach_ID, :note 
+WHERE NOT EXISTS ( 
+    SELECT 1 FROM medical_approval 
+    WHERE player_ID = :player_ID 
+      AND match_id = :match_id 
+
+ 
+ 
+ 
+ 
+      AND approved = FALSE 
+); 
+
+2.3 Medical staff reviews 
+
+SELECT ma.approval_ID, ma.player_ID, u.user_name AS player_name, ma.match_id, 
+ma.training_ID, ma.note 
+FROM medical_approval ma 
+JOIN player p ON p.user_ID = ma.player_ID 
+JOIN user u ON u.user_ID = p.user_ID 
+WHERE ma.approved = FALSE; 
+
+Approve: 
+
+UPDATE medical_approval 
+SET approved = TRUE, 
+    staff_ID = :staff_ID 
+WHERE approval_ID = :approval_ID; 
+
+2.4 Trigger: prevent unapproved player from joining a match 
+
+This comes directly from your match_roster_player table, where a player joins a match 
+roster. 
+
+DELIMITER $$ 
+CREATE TRIGGER trg_check_injured_before_insert_roster 
+BEFORE INSERT ON match_roster_player 
+FOR EACH ROW 
+BEGIN 
+    -- If player is injured 
+    IF EXISTS ( 
+        SELECT 1 FROM injury_history ih 
+        WHERE ih.user_ID = NEW.player_ID 
+          AND ih.recovery_time > 0 
+          AND ih.injury_start_date <= CURRENT_DATE 
+    ) THEN 
+        -- Require approved medical clearance 
+        IF NOT EXISTS ( 
+            SELECT 1 FROM medical_approval ma 
+            WHERE ma.player_ID = NEW.player_ID 
+
+ 
+ 
+ 
+ 
+ 
+              AND ma.match_id = NEW.match_id 
+              AND ma.approved = TRUE 
+        ) THEN 
+            SIGNAL SQLSTATE '45000' 
+            SET MESSAGE_TEXT = 'Player is injured and has no medical approval'; 
+        END IF; 
+    END IF; 
+END$$ 
+DELIMITER ; 
+
+2.5 Medical Staff Treatment Procedure 
+
+Severity = experience-based improvement (year_of_experience column). 
+
+UPDATE injury_history ih 
+JOIN medical_staff ms ON ms.user_ID = :staff_ID 
+SET ih.recovery_time = GREATEST(ih.recovery_time - FLOOR(ms.year_of_experience / 2), 0) 
+WHERE ih.user_ID = :player_ID 
+  AND ih.injury_ID = :injury_ID; 
+
+If recovery_time reaches 0 → healed: 
+
+UPDATE injury_history 
+SET severity = 'Recovered' 
+WHERE user_ID = :player_ID 
+  AND injury_ID = :injury_ID 
+  AND recovery_time <= 0; 
+
+⚽ 3. RECORDING A MATCH RESULT & UPDATING 
+STANDINGS 
+
+Using your match, Team, and player_card_history. 
+
+3.1 Referee views assigned matches 
+
+SELECT m.match_id, m.day, m.month, m.year, 
+       t1.name AS host_team, t2.name AS away_team, 
+
+ 
+ 
+ 
+ 
+ 
+ 
+       m.host_team_score, m.away_team_score 
+FROM match m 
+JOIN Team t1 ON t1.team_ID = m.host_team_ID 
+JOIN Team t2 ON t2.team_ID = m.away_team_ID 
+JOIN direct d ON d.match_id = m.match_id 
+WHERE d.referee_ID = :referee_ID 
+  AND m.year = YEAR(CURRENT_DATE) 
+ORDER BY m.week; 
+
+3.2 Referee records goals / cards 
+
+-- Goal Event 
+UPDATE match 
+SET host_team_score = host_team_score + 1 
+WHERE match_id = :match_id 
+  AND host_team_ID = :scoring_team_ID; 
+
+-- Card Event 
+INSERT INTO player_card_history (card_ID, player_ID, match_id, card_type) 
+VALUES (:card_ID, :player_ID, :match_id, :card_type); 
+
+Trigger: automatic suspension after red card 
+
+DELIMITER $$ 
+CREATE TRIGGER trg_red_card_suspend 
+AFTER INSERT ON player_card_history 
+FOR EACH ROW 
+BEGIN 
+    IF NEW.card_type = 'Red' THEN 
+        UPDATE player_in_team 
+        SET team_ID = NULL 
+        WHERE player_ID = NEW.player_ID; 
+        INSERT INTO player_report (report_ID, description, admin_ID) 
+        VALUES (CONCAT('REP', NEW.card_ID), 
+                CONCAT('Player ', NEW.player_ID, ' suspended due to red card'), 
+                'ADM001'); 
+    END IF; 
+END$$ 
+DELIMITER ; 
+
+ 
+ 
+ 
+ 
+ 
+ 
+3.3 Finalize match and update points in Team 
+
+UPDATE Team 
+SET league_point = league_point + 
+    CASE 
+      WHEN match.host_team_score > match.away_team_score AND Team.team_ID = 
+match.host_team_ID THEN 3 
+      WHEN match.host_team_score = match.away_team_score THEN 1 
+      ELSE 0 
+    END 
+FROM match 
+WHERE Team.team_ID IN (match.host_team_ID, match.away_team_ID) 
+  AND match.match_id = :match_id; 
+
+Trigger to ensure no negative score: 
+
+DELIMITER $$ 
+CREATE TRIGGER trg_check_nonnegative_score 
+BEFORE UPDATE ON match 
+FOR EACH ROW 
+BEGIN 
+    IF NEW.host_team_score < 0 OR NEW.away_team_score < 0 THEN 
+        SIGNAL SQLSTATE '45000' 
+        SET MESSAGE_TEXT = 'Score cannot be negative'; 
+    END IF; 
+END$$ 
+DELIMITER ; 
+
+3.4 League auto-update (ranking recalculation) 
+
+CREATE OR REPLACE VIEW league_standing_view AS 
+SELECT l.leagueID, 
+       t.team_ID, 
+       t.name AS team_name, 
+       COUNT(m.match_id) AS played, 
+       SUM(CASE WHEN t.team_ID = m.host_team_ID AND m.host_team_score > 
+m.away_team_score THEN 1 
+                WHEN t.team_ID = m.away_team_ID AND m.away_team_score > 
+m.host_team_score THEN 1 ELSE 0 END) AS wins, 
+       SUM(CASE WHEN m.host_team_score = m.away_team_score THEN 1 ELSE 0 END) AS 
+draws, 
+
+ 
+ 
+ 
+       SUM(CASE WHEN t.team_ID = m.host_team_ID AND m.host_team_score < 
+m.away_team_score THEN 1 
+                WHEN t.team_ID = m.away_team_ID AND m.away_team_score < 
+m.host_team_score THEN 1 ELSE 0 END) AS losses, 
+       SUM(CASE WHEN t.team_ID = m.host_team_ID THEN m.host_team_score ELSE 
+m.away_team_score END) AS goals_for, 
+       SUM(CASE WHEN t.team_ID = m.host_team_ID THEN m.away_team_score ELSE 
+m.host_team_score END) AS goals_against, 
+       SUM(CASE 
+             WHEN (t.team_ID = m.host_team_ID AND m.host_team_score > m.away_team_score) 
+               OR (t.team_ID = m.away_team_ID AND m.away_team_score > m.host_team_score) 
+             THEN 3 
+             WHEN m.host_team_score = m.away_team_score THEN 1 
+             ELSE 0 
+           END) AS points 
+FROM Team t 
+JOIN match m ON t.team_ID IN (m.host_team_ID, m.away_team_ID) 
+JOIN league l ON l.leagueID = t.leagueID 
+GROUP BY l.leagueID, t.team_ID, t.name; 
+
+This automatically recalculates standings when queried. 
+
+🔒 3.5 Admin Unlock / Correct Match 
+UPDATE match 
+SET host_team_score = NULL, 
+    away_team_score = NULL 
+WHERE match_id = :match_id; 
+
+✅ 4. EDGE-CASE SUMMARY (Triggers & Safety) 
+
+Trigger Name 
+
+Purpose 
+
+trg_check_injured_before_insert_r
+oster 
+
+Blocks injured players without medical 
+approval 
+
+trg_red_card_suspend 
+
+Suspends player and auto-creates report 
+after red card 
+
+ 
+ 
+ 
+ 
+trg_check_nonnegative_score 
+
+Prevents negative scores 
+
+(Optional) 
+trg_auto_update_team_points 
+
+Updates Team.league_point after 
+match finalization 
+
+✅ Conclusion 
+
+These SQL queries derive directly from your original DOCX schema, keeping all its realistic 
+columns, primary key types, and FK relations, while implementing: 
+
+●  ✅ Login & Register 
+●  ✅ Medical Staff Approval system (with triggers & experience-based healing) 
+●  ✅ Match Recording & Standings Update (with red card handling, safety triggers) 
+
+If you’d like, I can now assemble all of this into a “Functionality SQL File” (one .sql 
+document ready to attach to the report). 
+Would you like me to generate that .sql file? 
+
+ 
+ 
+ 
+
