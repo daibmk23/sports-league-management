@@ -312,16 +312,28 @@ class RefereeModel(BaseModel):
                 if not will_be_recovered and not has_clearance:
                     return None, "Substitute player is injured and not cleared for this match"
         
+        # Track if this is a second yellow (will trigger suspension)
+        is_second_yellow = False
+        
         # Validate cards
         if event_type in ['yellow_card', 'red_card']:
-            # Check max 1 yellow, 1 red per player per match
+            # Check existing cards for this player in this match
             existing_cards = execute_query("""
                 SELECT event_type FROM match_event
-                WHERE match_ID = %s AND player_ID = %s AND event_type = %s
-            """, [match_id, player_id, event_type])
+                WHERE match_ID = %s AND player_ID = %s AND event_type IN ('yellow_card', 'red_card')
+            """, [match_id, player_id])
             
-            if existing_cards:
-                return None, f"Player already has a {event_type.replace('_', ' ')} in this match"
+            existing_yellows = sum(1 for c in existing_cards if c['event_type'] == 'yellow_card')
+            existing_reds = sum(1 for c in existing_cards if c['event_type'] == 'red_card')
+            
+            if event_type == 'red_card' and existing_reds > 0:
+                return None, "Player already has a red card in this match"
+            
+            if event_type == 'yellow_card' and existing_yellows >= 2:
+                return None, "Player already has 2 yellow cards in this match"
+            
+            # Flag: will this yellow card be the second one? (triggers suspension like red card)
+            is_second_yellow = (event_type == 'yellow_card' and existing_yellows == 1)
         
         event_id = f"EVT{uuid.uuid4().hex[:8].upper()}"
         
@@ -432,6 +444,42 @@ class RefereeModel(BaseModel):
                 next_match = cursor.fetchone()
                 if next_match:
                     # Create suspension record
+                    suspension_id = f"SUSP{uuid.uuid4().hex[:8].upper()}"
+                    cursor.execute("""
+                        INSERT INTO red_card_suspension 
+                        (suspension_ID, player_ID, team_ID, red_card_match_ID, 
+                         referee_ID, red_card_event_ID, suspended_for_match_ID, status)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, 'active')
+                    """, [suspension_id, player_id, team_id, match_id,
+                          referee['referee_ID'], event_id, next_match[0]])
+            
+            # Handle second yellow card - triggers same suspension as red card
+            if event_type == 'yellow_card' and player_id and is_second_yellow:
+                cursor.execute("""
+                    UPDATE player SET is_suspended = TRUE WHERE player_ID = %s
+                """, [player_id])
+                
+                # Find the player's team's NEXT scheduled match in the same season
+                cursor.execute("""
+                    SELECT match_ID
+                    FROM `match`
+                    WHERE season_ID = %s
+                      AND (home_team_ID = %s OR away_team_ID = %s)
+                      AND status IN ('scheduled', 'lineup_pending', 'lineup_submitted')
+                      AND (
+                          (match_year > %s) OR
+                          (match_year = %s AND match_month > %s) OR
+                          (match_year = %s AND match_month = %s AND match_day > %s)
+                      )
+                    ORDER BY match_year, match_month, match_day
+                    LIMIT 1
+                """, [match['season_ID'], team_id, team_id,
+                      match['match_year'], match['match_year'], match['match_month'],
+                      match['match_year'], match['match_month'], match['match_day']])
+                
+                next_match = cursor.fetchone()
+                if next_match:
+                    # Create suspension record (for second yellow)
                     suspension_id = f"SUSP{uuid.uuid4().hex[:8].upper()}"
                     cursor.execute("""
                         INSERT INTO red_card_suspension 

@@ -152,12 +152,15 @@ export default function RefereeDashboard() {
     }
   };
 
-  // Get active players (lineup + substituted in - substituted out - red carded)
+  // Get active players (lineup + substituted in - substituted out - red carded - double yellow)
   // Note: Injured players can still play
   const getActivePlayers = () => {
     const allEvents = [...events, ...pendingEvents];
     const activePlayerIds = new Set<string>();
     const inactivePlayers = new Set<string>();
+    
+    // Track yellow cards per player to detect double yellow (sent off)
+    const yellowCardCount = new Map<string, number>();
 
     // Start with lineup players
     availablePlayers.forEach(p => {
@@ -180,6 +183,15 @@ export default function RefereeDashboard() {
         // Red carded player becomes inactive
         activePlayerIds.delete(event.player_ID);
         inactivePlayers.add(event.player_ID);
+      } else if (event.event_type === 'yellow_card') {
+        // Track yellow cards - 2 yellows = sent off
+        const currentCount = yellowCardCount.get(event.player_ID) || 0;
+        yellowCardCount.set(event.player_ID, currentCount + 1);
+        if (currentCount + 1 >= 2) {
+          // Second yellow = sent off
+          activePlayerIds.delete(event.player_ID);
+          inactivePlayers.add(event.player_ID);
+        }
       }
       // Injury does NOT remove player from active status
     });
@@ -236,12 +248,18 @@ export default function RefereeDashboard() {
     // Check card limits
     if (eventType === 'yellow_card' || eventType === 'red_card') {
       const cards = getPlayerCards(eventPlayerId);
-      if (eventType === 'yellow_card' && cards.yellowCards >= 1) {
-        setError('Player already has a yellow card in this match');
+      // Allow up to 2 yellow cards (2nd yellow = sent off, triggers suspension)
+      if (eventType === 'yellow_card' && cards.yellowCards >= 2) {
+        setError('Player already has 2 yellow cards in this match (sent off)');
         return;
       }
       if (eventType === 'red_card' && cards.redCards >= 1) {
         setError('Player already has a red card in this match');
+        return;
+      }
+      // Cannot give red card if player already has 2 yellows (already sent off)
+      if (eventType === 'red_card' && cards.yellowCards >= 2) {
+        setError('Player already sent off (2 yellow cards)');
         return;
       }
     }

@@ -1638,7 +1638,7 @@ class AdminModel(BaseModel):
     def get_match_lineups(match_id: str):
         """
         Get both teams' submitted lineups for a match with player status indicators.
-        Returns home and away lineup with injury/suspension/red card info.
+        Returns home and away lineup with injury/suspension/yellow card/red card info.
         """
         # Get match details
         match = execute_query("""
@@ -1656,7 +1656,40 @@ class AdminModel(BaseModel):
         if not match:
             return None, "Match not found"
         
-        # Get home team lineup
+        # Get players suspended specifically for THIS match (from red_card_suspension table)
+        suspended_for_this_match = execute_query("""
+            SELECT player_ID FROM red_card_suspension
+            WHERE suspended_for_match_ID = %s AND status = 'active'
+        """, [match_id]) or []
+        suspended_player_ids = {s['player_ID'] for s in suspended_for_this_match}
+        
+        # Get yellow card counts for players in this season
+        yellow_cards_this_season = execute_query("""
+            SELECT me.player_ID, COUNT(*) as yellow_count
+            FROM match_event me
+            JOIN `match` m ON me.match_ID = m.match_ID
+            WHERE m.season_ID = %s AND me.event_type = 'yellow_card'
+            GROUP BY me.player_ID
+        """, [match['season_ID']]) or []
+        yellow_card_counts = {yc['player_ID']: int(yc['yellow_count']) for yc in yellow_cards_this_season}
+        
+        # Get yellow cards in THIS match (to detect double yellow = red)
+        yellow_cards_this_match = execute_query("""
+            SELECT player_ID, COUNT(*) as yellow_count
+            FROM match_event
+            WHERE match_ID = %s AND event_type = 'yellow_card'
+            GROUP BY player_ID
+        """, [match_id]) or []
+        yellow_in_match_counts = {yc['player_ID']: int(yc['yellow_count']) for yc in yellow_cards_this_match}
+        
+        # Get red cards from this match (players who got red card in this game - for completed matches)
+        red_cards_in_match = execute_query("""
+            SELECT player_ID FROM match_event
+            WHERE match_ID = %s AND event_type = 'red_card'
+        """, [match_id]) or []
+        red_card_player_ids = {rc['player_ID'] for rc in red_cards_in_match}
+        
+        # Get home team lineup with player details
         home_lineup = execute_query("""
             SELECT ml.lineup_ID, ml.is_starter, ml.position_order,
                    p.player_ID, p.position, p.is_injured, p.is_suspended, p.injury_description,
@@ -1680,22 +1713,29 @@ class AdminModel(BaseModel):
             ORDER BY ml.position_order
         """, [match_id, match['away_team_ID']]) or []
         
-        # Get red cards from this match (players who got red card in this game)
-        red_cards_in_match = execute_query("""
-            SELECT player_ID FROM match_event
-            WHERE match_ID = %s AND event_type = 'red_card'
-        """, [match_id]) or []
-        red_card_player_ids = {rc['player_ID'] for rc in red_cards_in_match}
-        
         # Enrich lineup data with status info
         def enrich_player(player):
+            player_id = player['player_ID']
+            yellow_count_season = yellow_card_counts.get(player_id, 0)
+            yellow_count_this_match = yellow_in_match_counts.get(player_id, 0)
+            is_suspended_for_this = player_id in suspended_player_ids
+            has_red = player_id in red_card_player_ids
+            has_double_yellow = yellow_count_this_match >= 2  # 2 yellows in this match = sent off
+            
             return {
                 **player,
-                'has_red_card_this_match': player['player_ID'] in red_card_player_ids,
+                'yellow_cards_season': yellow_count_season,
+                'yellow_cards_this_match': yellow_count_this_match,
+                'suspended_for_this_match': is_suspended_for_this,
+                'has_red_card_this_match': has_red,
+                'has_double_yellow_this_match': has_double_yellow,
                 'status_flags': {
                     'injured': bool(player.get('is_injured')),
-                    'suspended': bool(player.get('is_suspended')),
-                    'red_card': player['player_ID'] in red_card_player_ids
+                    'suspended': is_suspended_for_this,  # Suspended specifically for THIS match
+                    'yellow_cards': yellow_count_season,
+                    'yellow_cards_this_match': yellow_count_this_match,
+                    'red_card': has_red,
+                    'double_yellow': has_double_yellow  # 2 yellows in this match = sent off
                 }
             }
         

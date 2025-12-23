@@ -37,10 +37,17 @@ interface LineupPlayer {
   is_suspended: boolean;
   injury_description?: string;
   has_red_card_this_match: boolean;
+  has_double_yellow_this_match: boolean;
+  yellow_cards_season: number;
+  yellow_cards_this_match: number;
+  suspended_for_this_match: boolean;
   status_flags: {
     injured: boolean;
     suspended: boolean;
+    yellow_cards: number;
+    yellow_cards_this_match: number;
     red_card: boolean;
+    double_yellow: boolean;
   };
 }
 
@@ -544,7 +551,13 @@ export default function AdminMatchesPage() {
                                   <span className="font-medium text-sm">{player.player_name}</span>
                                   <Badge variant="outline" className="text-xs">{player.position}</Badge>
                                 </div>
-                                <div className="flex items-center gap-1">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {player.status_flags.yellow_cards > 0 && !player.status_flags.double_yellow && (
+                                    <span title={`${player.status_flags.yellow_cards} yellow card(s) this season`} className="flex items-center gap-1 px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs">
+                                      <span className="w-3 h-3 bg-yellow-400 rounded-sm"></span>
+                                      {player.status_flags.yellow_cards}
+                                    </span>
+                                  )}
                                   {player.status_flags.injured && (
                                     <span title={player.injury_description || 'Injured'} className="flex items-center gap-1 px-2 py-0.5 bg-yellow-100 text-yellow-700 rounded text-xs">
                                       <AlertTriangle className="w-3 h-3" />
@@ -552,15 +565,22 @@ export default function AdminMatchesPage() {
                                     </span>
                                   )}
                                   {player.status_flags.suspended && (
-                                    <span title="Suspended" className="flex items-center gap-1 px-2 py-0.5 bg-orange-100 text-orange-700 rounded text-xs">
+                                    <span title="Suspended for this match" className="flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs">
                                       <Ban className="w-3 h-3" />
                                       Suspended
                                     </span>
                                   )}
+                                  {player.status_flags.double_yellow && (
+                                    <span title="2 yellow cards = sent off (suspended next match)" className="flex items-center gap-1 px-2 py-0.5 bg-orange-100 text-orange-800 rounded text-xs">
+                                      <span className="w-3 h-3 bg-yellow-400 rounded-sm"></span>
+                                      <span className="w-3 h-3 bg-yellow-400 rounded-sm -ml-2"></span>
+                                      <span className="ml-1">2Y → Suspended</span>
+                                    </span>
+                                  )}
                                   {player.status_flags.red_card && (
-                                    <span title="Red Card (this match)" className="flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs">
-                                      <Zap className="w-3 h-3" />
-                                      Red Card
+                                    <span title="Red card - sent off (suspended next match)" className="flex items-center gap-1 px-2 py-0.5 bg-red-200 text-red-800 rounded text-xs">
+                                      <span className="w-3 h-3 bg-red-600 rounded-sm"></span>
+                                      <span className="ml-1">Red → Suspended</span>
                                     </span>
                                   )}
                                 </div>
@@ -591,7 +611,13 @@ export default function AdminMatchesPage() {
                                   <span className="font-medium text-sm">{player.player_name}</span>
                                   <Badge variant="outline" className="text-xs">{player.position}</Badge>
                                 </div>
-                                <div className="flex items-center gap-1">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {player.status_flags.yellow_cards > 0 && !player.status_flags.double_yellow && (
+                                    <span title={`${player.status_flags.yellow_cards} yellow card(s) this season`} className="flex items-center gap-1 px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs">
+                                      <span className="w-3 h-3 bg-yellow-400 rounded-sm"></span>
+                                      {player.status_flags.yellow_cards}
+                                    </span>
+                                  )}
                                   {player.status_flags.injured && (
                                     <span title={player.injury_description || 'Injured'} className="flex items-center gap-1 px-2 py-0.5 bg-yellow-100 text-yellow-700 rounded text-xs">
                                       <AlertTriangle className="w-3 h-3" />
@@ -599,15 +625,22 @@ export default function AdminMatchesPage() {
                                     </span>
                                   )}
                                   {player.status_flags.suspended && (
-                                    <span title="Suspended" className="flex items-center gap-1 px-2 py-0.5 bg-orange-100 text-orange-700 rounded text-xs">
+                                    <span title="Suspended for this match" className="flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs">
                                       <Ban className="w-3 h-3" />
                                       Suspended
                                     </span>
                                   )}
+                                  {player.status_flags.double_yellow && (
+                                    <span title="2 yellow cards = sent off (suspended next match)" className="flex items-center gap-1 px-2 py-0.5 bg-orange-100 text-orange-800 rounded text-xs">
+                                      <span className="w-3 h-3 bg-yellow-400 rounded-sm"></span>
+                                      <span className="w-3 h-3 bg-yellow-400 rounded-sm -ml-2"></span>
+                                      <span className="ml-1">2Y → Suspended</span>
+                                    </span>
+                                  )}
                                   {player.status_flags.red_card && (
-                                    <span title="Red Card (this match)" className="flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 rounded text-xs">
-                                      <Zap className="w-3 h-3" />
-                                      Red Card
+                                    <span title="Red card - sent off (suspended next match)" className="flex items-center gap-1 px-2 py-0.5 bg-red-200 text-red-800 rounded text-xs">
+                                      <span className="w-3 h-3 bg-red-600 rounded-sm"></span>
+                                      <span className="ml-1">Red → Suspended</span>
                                     </span>
                                   )}
                                 </div>
