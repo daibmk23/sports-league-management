@@ -205,7 +205,7 @@ export default function DashboardLayout({
     if (!user || isLoading) return;
 
     const roleRouteMap: Record<UserRole, string[]> = {
-      admin: ["/dashboard/admin", "/dashboard/admin/matches", "/dashboard/admin/match-stats", "/dashboard/admin/player-stats", "/dashboard/admin/standings"],
+      admin: ["/dashboard/admin", "/dashboard/admin/matches", "/dashboard/admin/match-stats", "/dashboard/admin/player-stats", "/dashboard/admin/standings", "/dashboard/admin/suspensions"],
       coach: ["/dashboard/coach", "/dashboard/coach/squad", "/dashboard/coach/matches", "/dashboard/coach/transfer-market", "/dashboard/coach/training", "/dashboard/coach/injury-clearance", "/dashboard/standings"],
       player: ["/dashboard/player", "/dashboard/player/statistics", "/dashboard/player/trainings", "/dashboard/player/matches", "/dashboard/player/transfer-offers", "/dashboard/standings"],
       referee: ["/dashboard/referee", "/dashboard/standings"],
@@ -280,6 +280,12 @@ export default function DashboardLayout({
         text: "League Standings",
         href: "/dashboard/admin/standings",
         icon: Trophy,
+        roles: ["admin"],
+      },
+      {
+        text: "Suspensions",
+        href: "/dashboard/admin/suspensions",
+        icon: ShieldCheck,
         roles: ["admin"],
       },
       // Coach Links

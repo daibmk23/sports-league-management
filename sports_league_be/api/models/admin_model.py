@@ -1639,6 +1639,7 @@ class AdminModel(BaseModel):
         """
         Get both teams' submitted lineups for a match with player status indicators.
         Returns home and away lineup with injury/suspension/yellow card/red card info.
+        For completed matches, shows status at the TIME of the match, not current status.
         """
         # Get match details
         match = execute_query("""
@@ -1656,6 +1657,12 @@ class AdminModel(BaseModel):
         if not match:
             return None, "Match not found"
         
+        # Build match date for historical comparison
+        match_day = match['match_day']
+        match_month = match['match_month']
+        match_year = match['match_year']
+        is_completed = match['status'] == 'completed'
+        
         # Get players suspended specifically for THIS match (from red_card_suspension table)
         suspended_for_this_match = execute_query("""
             SELECT player_ID FROM red_card_suspension
@@ -1663,14 +1670,52 @@ class AdminModel(BaseModel):
         """, [match_id]) or []
         suspended_player_ids = {s['player_ID'] for s in suspended_for_this_match}
         
-        # Get yellow card counts for players in this season
-        yellow_cards_this_season = execute_query("""
-            SELECT me.player_ID, COUNT(*) as yellow_count
-            FROM match_event me
-            JOIN `match` m ON me.match_ID = m.match_ID
-            WHERE m.season_ID = %s AND me.event_type = 'yellow_card'
-            GROUP BY me.player_ID
-        """, [match['season_ID']]) or []
+        # For completed matches, get players who were injured AT THE TIME of the match
+        # For upcoming/scheduled matches, use current injury status
+        if is_completed:
+            # Check injury records: player was injured if match date falls between injury date and recovery date
+            injured_at_match_time = execute_query("""
+                SELECT DISTINCT i.player_ID 
+                FROM injury i
+                WHERE i.status = 'active' OR i.status = 'recovered'
+                AND (
+                    -- Match date is on or after injury date
+                    (i.injury_year < %s OR 
+                     (i.injury_year = %s AND i.injury_month < %s) OR
+                     (i.injury_year = %s AND i.injury_month = %s AND i.injury_day <= %s))
+                    AND
+                    -- Match date is on or before recovery date
+                    (i.recovery_year > %s OR 
+                     (i.recovery_year = %s AND i.recovery_month > %s) OR
+                     (i.recovery_year = %s AND i.recovery_month = %s AND i.recovery_day >= %s))
+                )
+            """, [match_year, match_year, match_month, match_year, match_month, match_day,
+                  match_year, match_year, match_month, match_year, match_month, match_day]) or []
+            injured_player_ids_at_match = {i['player_ID'] for i in injured_at_match_time}
+        else:
+            injured_player_ids_at_match = None  # Will use current is_injured flag
+        
+        # Get yellow card counts for players in this season UP TO this match (for completed matches)
+        # or all season yellows (for upcoming matches)
+        if is_completed:
+            yellow_cards_this_season = execute_query("""
+                SELECT me.player_ID, COUNT(*) as yellow_count
+                FROM match_event me
+                JOIN `match` m ON me.match_ID = m.match_ID
+                WHERE m.season_ID = %s AND me.event_type = 'yellow_card'
+                AND (m.match_year < %s OR 
+                     (m.match_year = %s AND m.match_month < %s) OR
+                     (m.match_year = %s AND m.match_month = %s AND m.match_day <= %s))
+                GROUP BY me.player_ID
+            """, [match['season_ID'], match_year, match_year, match_month, match_year, match_month, match_day]) or []
+        else:
+            yellow_cards_this_season = execute_query("""
+                SELECT me.player_ID, COUNT(*) as yellow_count
+                FROM match_event me
+                JOIN `match` m ON me.match_ID = m.match_ID
+                WHERE m.season_ID = %s AND me.event_type = 'yellow_card'
+                GROUP BY me.player_ID
+            """, [match['season_ID']]) or []
         yellow_card_counts = {yc['player_ID']: int(yc['yellow_count']) for yc in yellow_cards_this_season}
         
         # Get yellow cards in THIS match (to detect double yellow = red)
@@ -1722,6 +1767,13 @@ class AdminModel(BaseModel):
             has_red = player_id in red_card_player_ids
             has_double_yellow = yellow_count_this_match >= 2  # 2 yellows in this match = sent off
             
+            # For completed matches, check if player was injured at match time
+            # For upcoming matches, use current is_injured flag
+            if is_completed and injured_player_ids_at_match is not None:
+                was_injured = player_id in injured_player_ids_at_match
+            else:
+                was_injured = bool(player.get('is_injured'))
+            
             return {
                 **player,
                 'yellow_cards_season': yellow_count_season,
@@ -1730,7 +1782,7 @@ class AdminModel(BaseModel):
                 'has_red_card_this_match': has_red,
                 'has_double_yellow_this_match': has_double_yellow,
                 'status_flags': {
-                    'injured': bool(player.get('is_injured')),
+                    'injured': was_injured,  # Historical for completed, current for upcoming
                     'suspended': is_suspended_for_this,  # Suspended specifically for THIS match
                     'yellow_cards': yellow_count_season,
                     'yellow_cards_this_match': yellow_count_this_match,
@@ -1754,3 +1806,137 @@ class AdminModel(BaseModel):
                 'players': [enrich_player(p) for p in away_lineup]
             }
         }, None
+
+    # =====================================================
+    # RED CARD SUSPENSION MANAGEMENT (Admin)
+    # =====================================================
+    
+    @staticmethod
+    def get_all_suspensions(league_id: str = None, status: str = None):
+        """
+        Get all red card suspensions, optionally filtered by league and status.
+        Returns suspension details with player, team, and match info.
+        """
+        query = """
+            SELECT 
+                rcs.suspension_ID,
+                rcs.player_ID,
+                rcs.team_ID,
+                rcs.red_card_match_ID,
+                rcs.suspended_for_match_ID,
+                rcs.status,
+                rcs.created_at,
+                u.user_name as player_name,
+                t.name as team_name,
+                l.league_ID,
+                l.name as league_name,
+                -- Red card match info
+                rcm.match_day as red_card_day,
+                rcm.match_month as red_card_month,
+                rcm.match_year as red_card_year,
+                rcht.name as red_card_home_team,
+                rcat.name as red_card_away_team,
+                -- Suspended for match info
+                sfm.match_day as suspended_day,
+                sfm.match_month as suspended_month,
+                sfm.match_year as suspended_year,
+                sfht.name as suspended_home_team,
+                sfat.name as suspended_away_team,
+                sfm.status as suspended_match_status,
+                -- Check if from double yellow
+                (SELECT COUNT(*) FROM match_event me 
+                 WHERE me.match_ID = rcs.red_card_match_ID 
+                   AND me.player_ID = rcs.player_ID 
+                   AND me.event_type = 'yellow_card') as yellow_cards_in_match
+            FROM red_card_suspension rcs
+            JOIN player p ON rcs.player_ID = p.player_ID
+            JOIN user u ON p.user_ID = u.user_ID
+            JOIN team t ON rcs.team_ID = t.team_ID
+            JOIN league l ON t.league_ID = l.league_ID
+            JOIN `match` rcm ON rcs.red_card_match_ID = rcm.match_ID
+            JOIN team rcht ON rcm.home_team_ID = rcht.team_ID
+            JOIN team rcat ON rcm.away_team_ID = rcat.team_ID
+            JOIN `match` sfm ON rcs.suspended_for_match_ID = sfm.match_ID
+            JOIN team sfht ON sfm.home_team_ID = sfht.team_ID
+            JOIN team sfat ON sfm.away_team_ID = sfat.team_ID
+            WHERE 1=1
+        """
+        params = []
+        
+        if league_id:
+            query += " AND l.league_ID = %s"
+            params.append(league_id)
+        
+        if status:
+            query += " AND rcs.status = %s"
+            params.append(status)
+        
+        query += " ORDER BY rcs.created_at DESC"
+        
+        suspensions = execute_query(query, params) or []
+        
+        # Format the results
+        result = []
+        for s in suspensions:
+            result.append({
+                'suspension_ID': s['suspension_ID'],
+                'player_ID': s['player_ID'],
+                'player_name': s['player_name'],
+                'team_ID': s['team_ID'],
+                'team_name': s['team_name'],
+                'league_ID': s['league_ID'],
+                'league_name': s['league_name'],
+                'status': s['status'],
+                'is_double_yellow': int(s['yellow_cards_in_match'] or 0) >= 2,
+                'red_card_match': {
+                    'match_ID': s['red_card_match_ID'],
+                    'date': f"{s['red_card_day']}/{s['red_card_month']}/{s['red_card_year']}",
+                    'teams': f"{s['red_card_home_team']} vs {s['red_card_away_team']}"
+                },
+                'suspended_for_match': {
+                    'match_ID': s['suspended_for_match_ID'],
+                    'date': f"{s['suspended_day']}/{s['suspended_month']}/{s['suspended_year']}",
+                    'teams': f"{s['suspended_home_team']} vs {s['suspended_away_team']}",
+                    'status': s['suspended_match_status']
+                },
+                'created_at': str(s['created_at'])
+            })
+        
+        return result, None
+    
+    @staticmethod
+    def delete_suspension(suspension_id: str):
+        """
+        Delete/lift a red card suspension. 
+        Also clears the is_suspended flag on the player if no other active suspensions.
+        """
+        # Get the suspension first
+        suspension = execute_query("""
+            SELECT * FROM red_card_suspension WHERE suspension_ID = %s
+        """, [suspension_id], fetch_one=True)
+        
+        if not suspension:
+            return None, "Suspension not found"
+        
+        player_id = suspension['player_ID']
+        
+        with connection.cursor() as cursor:
+            # Delete the suspension
+            cursor.execute("""
+                DELETE FROM red_card_suspension WHERE suspension_ID = %s
+            """, [suspension_id])
+            
+            # Check if player has any other active suspensions
+            cursor.execute("""
+                SELECT COUNT(*) as count FROM red_card_suspension 
+                WHERE player_ID = %s AND status = 'active'
+            """, [player_id])
+            remaining = cursor.fetchone()
+            
+            # If no other active suspensions, clear player's is_suspended flag
+            if remaining and remaining[0] == 0:
+                cursor.execute("""
+                    UPDATE player SET is_suspended = FALSE WHERE player_ID = %s
+                """, [player_id])
+        
+        return {'success': True, 'message': 'Suspension lifted successfully'}, None

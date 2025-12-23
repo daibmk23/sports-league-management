@@ -798,3 +798,49 @@ def get_match_lineups(request, match_id):
         return JsonResponse(result)
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+
+# =====================================================
+# SUSPENSION MANAGEMENT
+# =====================================================
+
+@csrf_exempt
+@require_http_methods(["GET"])
+@require_role(['admin'])
+def get_suspensions(request):
+    """
+    Get all red card suspensions, optionally filtered by league and status.
+    GET /api/admin/suspensions?league_id=X&status=active|served
+    """
+    try:
+        league_id = request.GET.get('league_id')
+        status = request.GET.get('status')
+        
+        result, error = AdminModel.get_all_suspensions(league_id, status)
+        
+        if error:
+            return JsonResponse({'error': error}, status=400)
+        
+        return JsonResponse({'suspensions': result})
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["DELETE"])
+@require_role(['admin'])
+def delete_suspension(request, suspension_id):
+    """
+    Delete/lift a red card suspension.
+    DELETE /api/admin/suspensions/<suspension_id>
+    """
+    try:
+        result, error = AdminModel.delete_suspension(suspension_id)
+        
+        if error:
+            return JsonResponse({'error': error}, status=404)
+        
+        return JsonResponse(result)
+    except Exception as e:
+        return JsonResponse({'error': str(e)}, status=500)
+

@@ -242,6 +242,20 @@ export const adminApi = {
     const response = await api.get(url);
     return response.data;
   },
+
+  // ===== SUSPENSION MANAGEMENT (Admin) =====
+  getSuspensions: async (leagueId?: string, status?: string) => {
+    const params = new URLSearchParams();
+    if (leagueId) params.append('league_id', leagueId);
+    if (status) params.append('status', status);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    const response = await api.get(`/admin/suspensions${query}`);
+    return response.data;
+  },
+  deleteSuspension: async (suspensionId: string) => {
+    const response = await api.delete(`/admin/suspensions/${suspensionId}`);
+    return response.data;
+  },
 };
 
 // ============================================
