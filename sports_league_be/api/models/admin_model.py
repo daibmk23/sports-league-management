@@ -155,6 +155,9 @@ class AdminModel(BaseModel):
             # Check and clear player suspensions (red card = 1 match ban)
             AdminModel._clear_suspensions_after_match(cursor, current)
             
+            # Check and auto-recover injured players whose recovery date has passed
+            AdminModel._auto_recover_injured_players(cursor, tomorrow)
+            
             # Check and finish seasons automatically if all matches completed
             AdminModel._auto_finish_seasons(cursor, current)
         
@@ -228,6 +231,48 @@ class AdminModel(BaseModel):
               )
         """, [match_date.day, match_date.month, match_date.year,
               match_date.day, match_date.month, match_date.year])
+    
+    @staticmethod
+    def _auto_recover_injured_players(cursor, current_date):
+        """
+        Auto-recover injured players whose recovery date has been reached or passed.
+        Updates both the player table (is_injured flag) and injury table (status).
+        """
+        # Find all injured players whose recovery date is on or before current_date
+        cursor.execute("""
+            UPDATE player p
+            SET p.is_injured = FALSE, 
+                p.injury_description = NULL,
+                p.injury_recovery_day = NULL,
+                p.injury_recovery_month = NULL,
+                p.injury_recovery_year = NULL
+            WHERE p.is_injured = TRUE
+              AND p.injury_recovery_year IS NOT NULL
+              AND (
+                  p.injury_recovery_year < %s OR
+                  (p.injury_recovery_year = %s AND p.injury_recovery_month < %s) OR
+                  (p.injury_recovery_year = %s AND p.injury_recovery_month = %s AND p.injury_recovery_day <= %s)
+              )
+        """, [current_date.year, current_date.year, current_date.month,
+              current_date.year, current_date.month, current_date.day])
+        
+        # Also update the injury table to mark injuries as 'recovered'
+        cursor.execute("""
+            UPDATE injury i
+            SET i.status = 'recovered',
+                i.actual_recovery_day = %s,
+                i.actual_recovery_month = %s,
+                i.actual_recovery_year = %s
+            WHERE i.status = 'active'
+              AND i.recovery_year IS NOT NULL
+              AND (
+                  i.recovery_year < %s OR
+                  (i.recovery_year = %s AND i.recovery_month < %s) OR
+                  (i.recovery_year = %s AND i.recovery_month = %s AND i.recovery_day <= %s)
+              )
+        """, [current_date.day, current_date.month, current_date.year,
+              current_date.year, current_date.year, current_date.month,
+              current_date.year, current_date.month, current_date.day])
     
     @staticmethod
     def _auto_finish_seasons(cursor, current_date):
@@ -1695,30 +1740,8 @@ class AdminModel(BaseModel):
         else:
             injured_player_ids_at_match = None  # Will use current is_injured flag
         
-        # Get yellow card counts for players in this season UP TO this match (for completed matches)
-        # or all season yellows (for upcoming matches)
-        if is_completed:
-            yellow_cards_this_season = execute_query("""
-                SELECT me.player_ID, COUNT(*) as yellow_count
-                FROM match_event me
-                JOIN `match` m ON me.match_ID = m.match_ID
-                WHERE m.season_ID = %s AND me.event_type = 'yellow_card'
-                AND (m.match_year < %s OR 
-                     (m.match_year = %s AND m.match_month < %s) OR
-                     (m.match_year = %s AND m.match_month = %s AND m.match_day <= %s))
-                GROUP BY me.player_ID
-            """, [match['season_ID'], match_year, match_year, match_month, match_year, match_month, match_day]) or []
-        else:
-            yellow_cards_this_season = execute_query("""
-                SELECT me.player_ID, COUNT(*) as yellow_count
-                FROM match_event me
-                JOIN `match` m ON me.match_ID = m.match_ID
-                WHERE m.season_ID = %s AND me.event_type = 'yellow_card'
-                GROUP BY me.player_ID
-            """, [match['season_ID']]) or []
-        yellow_card_counts = {yc['player_ID']: int(yc['yellow_count']) for yc in yellow_cards_this_season}
-        
-        # Get yellow cards in THIS match (to detect double yellow = red)
+        # Get yellow cards in THIS match only (to detect double yellow = red)
+        # Note: We no longer track accumulated yellows across matches since that's not a rule violation
         yellow_cards_this_match = execute_query("""
             SELECT player_ID, COUNT(*) as yellow_count
             FROM match_event
@@ -1761,7 +1784,6 @@ class AdminModel(BaseModel):
         # Enrich lineup data with status info
         def enrich_player(player):
             player_id = player['player_ID']
-            yellow_count_season = yellow_card_counts.get(player_id, 0)
             yellow_count_this_match = yellow_in_match_counts.get(player_id, 0)
             is_suspended_for_this = player_id in suspended_player_ids
             has_red = player_id in red_card_player_ids
@@ -1776,7 +1798,6 @@ class AdminModel(BaseModel):
             
             return {
                 **player,
-                'yellow_cards_season': yellow_count_season,
                 'yellow_cards_this_match': yellow_count_this_match,
                 'suspended_for_this_match': is_suspended_for_this,
                 'has_red_card_this_match': has_red,
@@ -1784,9 +1805,8 @@ class AdminModel(BaseModel):
                 'status_flags': {
                     'injured': was_injured,  # Historical for completed, current for upcoming
                     'suspended': is_suspended_for_this,  # Suspended specifically for THIS match
-                    'yellow_cards': yellow_count_season,
-                    'yellow_cards_this_match': yellow_count_this_match,
-                    'red_card': has_red,
+                    'yellow_cards_this_match': yellow_count_this_match,  # Only show yellows in THIS match
+                    'red_card': has_red,  # Red card received in THIS match
                     'double_yellow': has_double_yellow  # 2 yellows in this match = sent off
                 }
             }

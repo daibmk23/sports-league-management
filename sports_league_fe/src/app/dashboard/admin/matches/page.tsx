@@ -38,13 +38,11 @@ interface LineupPlayer {
   injury_description?: string;
   has_red_card_this_match: boolean;
   has_double_yellow_this_match: boolean;
-  yellow_cards_season: number;
   yellow_cards_this_match: number;
   suspended_for_this_match: boolean;
   status_flags: {
     injured: boolean;
     suspended: boolean;
-    yellow_cards: number;
     yellow_cards_this_match: number;
     red_card: boolean;
     double_yellow: boolean;
@@ -552,10 +550,10 @@ export default function AdminMatchesPage() {
                                   <Badge variant="outline" className="text-xs">{player.position}</Badge>
                                 </div>
                                 <div className="flex items-center gap-1 flex-wrap">
-                                  {player.status_flags.yellow_cards > 0 && !player.status_flags.double_yellow && (
-                                    <span title={`${player.status_flags.yellow_cards} yellow card(s) this season`} className="flex items-center gap-1 px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs">
+                                  {player.status_flags.yellow_cards_this_match === 1 && !player.status_flags.double_yellow && (
+                                    <span title="1 yellow card in this match" className="flex items-center gap-1 px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs">
                                       <span className="w-3 h-3 bg-yellow-400 rounded-sm"></span>
-                                      {player.status_flags.yellow_cards}
+                                      1Y
                                     </span>
                                   )}
                                   {player.status_flags.injured && (
@@ -612,10 +610,10 @@ export default function AdminMatchesPage() {
                                   <Badge variant="outline" className="text-xs">{player.position}</Badge>
                                 </div>
                                 <div className="flex items-center gap-1 flex-wrap">
-                                  {player.status_flags.yellow_cards > 0 && !player.status_flags.double_yellow && (
-                                    <span title={`${player.status_flags.yellow_cards} yellow card(s) this season`} className="flex items-center gap-1 px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs">
+                                  {player.status_flags.yellow_cards_this_match === 1 && !player.status_flags.double_yellow && (
+                                    <span title="1 yellow card in this match" className="flex items-center gap-1 px-2 py-0.5 bg-amber-100 text-amber-700 rounded text-xs">
                                       <span className="w-3 h-3 bg-yellow-400 rounded-sm"></span>
-                                      {player.status_flags.yellow_cards}
+                                      1Y
                                     </span>
                                   )}
                                   {player.status_flags.injured && (

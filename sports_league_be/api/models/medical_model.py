@@ -67,10 +67,17 @@ class MedicalModel(BaseModel):
     
     @staticmethod
     def get_team_players(user_id: str):
-        """Get all players in the team with their health status."""
+        """Get all players in the team with their health status.
+        
+        Dynamically checks if recovery date has passed to show accurate injury status.
+        """
         medical = MedicalModel.get_medical_by_user_id(user_id)
         if not medical:
             return None, "Medical staff not found"
+        
+        # Get current system date
+        sys_date = BaseModel.get_system_date()
+        current_date = date(sys_date['year'], sys_date['month'], sys_date['day'])
         
         players = execute_query("""
             SELECT p.player_ID, u.user_name as name, '' as surname, p.position,
@@ -83,15 +90,35 @@ class MedicalModel(BaseModel):
             ORDER BY p.is_injured DESC, u.user_name
         """, [medical['team_ID']])
         
+        # Check each player's recovery date and override is_injured if recovery date has passed
+        for player in (players or []):
+            if player.get('is_injured') and player.get('injury_recovery_year'):
+                recovery_date = date(
+                    player['injury_recovery_year'],
+                    player['injury_recovery_month'],
+                    player['injury_recovery_day']
+                )
+                if current_date >= recovery_date:
+                    # Recovery date has passed, player should be considered recovered
+                    player['is_injured'] = False
+                    player['recovered_automatically'] = True
+        
         return players, None
     
     @staticmethod
     def get_injured_players(user_id: str):
-        """Get all injured players in the team."""
+        """Get all injured players in the team.
+        
+        Only returns players whose recovery date has NOT yet passed.
+        """
         medical = MedicalModel.get_medical_by_user_id(user_id)
         if not medical:
             return None, "Medical staff not found"
         
+        # Get current system date
+        sys_date = BaseModel.get_system_date()
+        
+        # Only return players who are injured AND recovery date has not passed yet
         return execute_query("""
             SELECT p.player_ID, u.user_name as name, '' as surname, p.position,
                    p.injury_description as current_injury,
@@ -103,8 +130,15 @@ class MedicalModel(BaseModel):
             JOIN user u ON p.user_ID = u.user_ID
             LEFT JOIN injury i ON p.player_ID = i.player_ID AND i.status = 'active'
             WHERE p.team_ID = %s AND p.is_injured = TRUE
+              AND (
+                  p.injury_recovery_year > %s OR
+                  (p.injury_recovery_year = %s AND p.injury_recovery_month > %s) OR
+                  (p.injury_recovery_year = %s AND p.injury_recovery_month = %s AND p.injury_recovery_day > %s)
+              )
             ORDER BY p.injury_recovery_year, p.injury_recovery_month, p.injury_recovery_day
-        """, [medical['team_ID']]), None
+        """, [medical['team_ID'], 
+              sys_date['year'], sys_date['year'], sys_date['month'],
+              sys_date['year'], sys_date['month'], sys_date['day']]), None
     
     @staticmethod
     def get_all_injuries(user_id: str):
