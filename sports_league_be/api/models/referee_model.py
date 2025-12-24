@@ -335,6 +335,15 @@ class RefereeModel(BaseModel):
             # Flag: will this yellow card be the second one? (triggers suspension like red card)
             is_second_yellow = (event_type == 'yellow_card' and existing_yellows == 1)
         
+        # Prevent multiple injury events for the same player in the same match
+        if event_type == 'injury' and player_id:
+            existing_injury = execute_query("""
+                SELECT event_ID FROM match_event
+                WHERE match_ID = %s AND player_ID = %s AND event_type = 'injury'
+            """, [match_id, player_id], fetch_one=True)
+            if existing_injury:
+                return None, "Injury already recorded for this player in this match"
+        
         event_id = f"EVT{uuid.uuid4().hex[:8].upper()}"
         
         # Get team_ID for the player

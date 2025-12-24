@@ -49,14 +49,24 @@ export default function LeagueStandingsPage() {
     const fetchStandings = async () => {
       try {
         setLoading(true);
+        setError('');
         // Get user role from localStorage to determine which endpoint to use
         const userJson = localStorage.getItem('sport_league_user');
         let endpoint = '/coach/standings'; // default
+        let roleData: any = {};
         
         if (userJson) {
           const user = JSON.parse(userJson);
           const role = (user.role || '').toLowerCase();
+          roleData = user.role_data || {};
+
           if (role === 'player') {
+            // Players without a team/league should not request standings
+            if (!roleData.team_ID || !roleData.league_ID) {
+              setStandings([]);
+              setError('You are not assigned to a team yet, so league standings are unavailable.');
+              return;
+            }
             endpoint = '/player/standings';
           } else if (role === 'medical_staff' || role === 'medical staff') {
             endpoint = '/medical/standings';

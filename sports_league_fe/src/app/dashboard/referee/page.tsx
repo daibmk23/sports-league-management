@@ -245,6 +245,18 @@ export default function RefereeDashboard() {
       return;
     }
 
+    // Allow only a single injury event per player per match (pending or saved)
+    if (eventType === 'injury') {
+      const alreadyHasInjury = allEvents.some(e =>
+        e.event_type === 'injury' &&
+        ((e.player_ID || e.player_id) === eventPlayerId)
+      );
+      if (alreadyHasInjury) {
+        setError('Injury already recorded for this player in this match.');
+        return;
+      }
+    }
+
     // Check card limits
     if (eventType === 'yellow_card' || eventType === 'red_card') {
       const cards = getPlayerCards(eventPlayerId);
@@ -348,9 +360,16 @@ export default function RefereeDashboard() {
 
   const isToday = (match: Match) => {
     if (!systemDate) return false;
-    return match.match_day === systemDate.day &&
-      match.match_month === systemDate.month &&
-      match.match_year === systemDate.year;
+        return match.match_day === systemDate.day &&
+          match.match_month === systemDate.month &&
+          match.match_year === systemDate.year;
+      };
+
+  const hasInjuryConflict = () => {
+    if (eventType !== 'injury' || !eventPlayerId) return false;
+    return [...events, ...pendingEvents].some(e =>
+      e.event_type === 'injury' && ((e.player_ID || e.player_id) === eventPlayerId)
+    );
   };
 
   const todayMatches = matches.filter(isToday);
@@ -797,6 +816,12 @@ export default function RefereeDashboard() {
                         placeholder="Additional notes..."
                       />
                     </div>
+
+                    {hasInjuryConflict() && (
+                      <div className="md:col-span-2 p-3 border border-red-200 bg-red-50 text-sm text-red-700 rounded">
+                        An injury event is already recorded for this player in this match. Only one injury can be logged per player.
+                      </div>
+                    )}
 
                     <div className="md:col-span-2 flex gap-2">
                       <Button
