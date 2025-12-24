@@ -546,6 +546,28 @@ class CoachModel(BaseModel):
         """Complete a transfer after acceptance."""
         sys_date = CoachModel.get_system_date()
         
+        
+        # Get current buyer team budget (fresh from DB)
+        buyer_team_check = execute_query("""
+            SELECT budget FROM team WHERE team_ID = %s
+        """, [offer['offering_team_ID']], fetch_one=True)
+        
+        if not buyer_team_check:
+            return None, "Buying team not found"
+        
+        # Re-check budget at completion time
+        if offer['offered_price'] > buyer_team_check['budget']:
+            return None, f"Transfer failed: Insufficient budget. The buying team's current budget (${buyer_team_check['budget']:,.0f}) is less than the offered price (${offer['offered_price']:,.0f}). This may have occurred due to other transfers being completed."
+        
+        # Re-check team size limit (maximum 10 players)
+        current_player_count = execute_query("""
+            SELECT COUNT(*) as player_count FROM player WHERE team_ID = %s
+        """, [offer['offering_team_ID']], fetch_one=True)
+        
+        if current_player_count and current_player_count['player_count'] >= 10:
+            return None, "Transfer failed: Team roster limit reached (maximum 10 players). Release a player before completing this transfer."
+        
+        
         # Get player info for logging
         player_info = execute_query("""
             SELECT p.*, u.user_name as player_name
