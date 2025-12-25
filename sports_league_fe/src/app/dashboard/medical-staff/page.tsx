@@ -73,6 +73,7 @@ export default function MedicalDashboard() {
     estimated_recovery_days: 14,
     medical_notes: '',
   });
+  const [originalRecoveryDays, setOriginalRecoveryDays] = useState<number | null>(null);
 
   useEffect(() => {
     const storedUser = localStorage.getItem('sport_league_user');
@@ -145,9 +146,11 @@ export default function MedicalDashboard() {
     const existingRecord = getPlayerInjuryRecord(player.player_ID);
     setExistingInjury(existingRecord);
     setIsUpdateMode(updateMode);
+    const recoveryDays = existingRecord?.recovery_days || 14;
+    setOriginalRecoveryDays(updateMode ? recoveryDays : null);
     setInjuryForm({
       injury_type: existingRecord?.injury_type || '',
-      estimated_recovery_days: existingRecord?.recovery_days || 14,
+      estimated_recovery_days: recoveryDays,
       medical_notes: '',
     });
     setModalError('');
@@ -160,6 +163,7 @@ export default function MedicalDashboard() {
     setSelectedPlayer(null);
     setExistingInjury(null);
     setIsUpdateMode(false);
+    setOriginalRecoveryDays(null);
     setModalError('');
     setModalSuccess('');
   };
@@ -167,6 +171,12 @@ export default function MedicalDashboard() {
   const handleSubmitInjuryDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPlayer || !systemDate) return;
+
+    // Validation: When updating, don't allow lengthening recovery period
+    if (isUpdateMode && originalRecoveryDays !== null && injuryForm.estimated_recovery_days > originalRecoveryDays) {
+      setModalError('You can only shorten the recovery period, not lengthen it.');
+      return;
+    }
 
     setModalLoading(true);
     setModalError('');
@@ -371,17 +381,7 @@ export default function MedicalDashboard() {
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          {player.is_injured && !hasDetails && (
-                            <Button
-                              size="sm"
-                              onClick={() => openAddDetailsModal(player, false)}
-                              className="bg-orange-500 hover:bg-orange-600 text-white"
-                            >
-                              <Plus className="w-4 h-4 mr-1" />
-                              Add Details
-                            </Button>
-                          )}
-                          {player.is_injured && hasDetails && (
+                           {player.is_injured && hasDetails ? (
                             <div className="flex flex-col items-start gap-1">
                               <span className="text-xs text-green-600">✓ Details recorded</span>
                               <Button
@@ -394,10 +394,18 @@ export default function MedicalDashboard() {
                                 Update
                               </Button>
                             </div>
-                          )}
-                          {!player.is_injured && (
-                            <span className="text-xs text-gray-400">—</span>
-                          )}
+                          ): <span className="text-xs text-gray-400">—</span>}
+                          {player.is_injured && !hasDetails ? (
+                            <Button
+                              size="sm"
+                              onClick={() => openAddDetailsModal(player, false)}
+                              className="bg-orange-500 hover:bg-orange-600 text-white"
+                            >
+                              <Plus className="w-4 h-4 mr-1" />
+                              Add Details
+                            </Button>
+                          ) : <span className="text-xs text-gray-400">—</span>
+                          }
                         </td>
                       </tr>
                     );
@@ -496,6 +504,11 @@ export default function MedicalDashboard() {
                               injuryForm.estimated_recovery_days <= 14 ? 'Serious' :
                               injuryForm.estimated_recovery_days <= 30 ? 'Severe' : 'Critical'}
                   </p>
+                  {isUpdateMode && originalRecoveryDays !== null && injuryForm.estimated_recovery_days > originalRecoveryDays && (
+                    <p className="text-xs text-red-600 mt-2">
+                      ⚠️ You can only shorten recovery time ({originalRecoveryDays} days), not extend it.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -521,7 +534,7 @@ export default function MedicalDashboard() {
                   <Button
                     type="submit"
                     className="flex-1"
-                    disabled={modalLoading || !injuryForm.injury_type}
+                    disabled={modalLoading || !injuryForm.injury_type || (isUpdateMode && originalRecoveryDays !== null && injuryForm.estimated_recovery_days > originalRecoveryDays)}
                   >
                     {modalLoading ? 'Saving...' : (isUpdateMode ? 'Update Details' : 'Save Details')}
                   </Button>
