@@ -1927,8 +1927,12 @@ class AdminModel(BaseModel):
     @staticmethod
     def delete_suspension(suspension_id: str):
         """
-        Delete/lift a red card suspension. 
-        Also clears the is_suspended flag on the player if no other active suspensions.
+        Delete/lift a red card suspension. This will:
+        1. Delete the red card event from match_event table
+        2. Delete the suspension record
+        3. Clear player's is_suspended flag if no other active suspensions remain
+        
+        Note: This is consistent with goal deletion behavior - removes the event from match history.
         """
         # Get the suspension first
         suspension = execute_query("""
@@ -1939,14 +1943,21 @@ class AdminModel(BaseModel):
             return None, "Suspension not found"
         
         player_id = suspension['player_ID']
+        red_card_event_id = suspension['red_card_event_ID']
         
         with connection.cursor() as cursor:
-            # Delete the suspension
+            # 1. Delete the red card event from match_event table
+            # This removes it from match history (consistent with goal deletion)
+            cursor.execute("""
+                DELETE FROM match_event WHERE event_ID = %s
+            """, [red_card_event_id])
+            
+            # 2. Delete the suspension record
             cursor.execute("""
                 DELETE FROM red_card_suspension WHERE suspension_ID = %s
             """, [suspension_id])
             
-            # Check if player has any other active suspensions
+            # 3. Check if player has any other active suspensions
             cursor.execute("""
                 SELECT COUNT(*) as count FROM red_card_suspension 
                 WHERE player_ID = %s AND status = 'active'
@@ -1959,7 +1970,10 @@ class AdminModel(BaseModel):
                     UPDATE player SET is_suspended = FALSE WHERE player_ID = %s
                 """, [player_id])
         
-        return {'success': True, 'message': 'Suspension lifted successfully'}, None
+        return {
+            'success': True, 
+            'message': 'Suspension lifted successfully. Red card event removed from match history.'
+        }, None
     # =====================================================
     # GOAL MANAGEMENT (For Admin Match Editing)
     # =====================================================
